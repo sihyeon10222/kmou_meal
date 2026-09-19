@@ -1,0 +1,6 @@
+.snack .sections { top: 468px; display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: var(--snack-row-1, 1fr) var(--snack-row-2, 1fr); gap: 44px; column-gap: 44px; }
+.story.snack .night { display: none; }
+.story.snack footer { color: var(--ink); border-color: #183d4440; }
+.snack h2 { font-size: 44px; letter-spacing: -2px; }
+.snack .meal-heading { gap: 18px; }
+.snack .menu { letter-spacing: -1.5px; }
