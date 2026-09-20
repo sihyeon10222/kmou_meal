@@ -1,4 +1,6 @@
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { escapeHtml, readTemplate, loadFont } from './render-assets.js';
+export { escapeHtml } from './render-assets.js';
 import { resolve } from 'node:path';
 import { chromium, type Browser, type Page } from 'playwright';
 import type { MenuSection, StoryRenderData } from './story-data.js';
@@ -9,9 +11,6 @@ const JPEG_QUALITY = 94;
 const MIN_MENU_FONT_SIZE = 28;
 const MAX_MENU_FONT_SIZE = 60;
 const OVERFLOW_TOLERANCE = 1;
-const HTML_ESCAPES: Record<string, string> = {
-  '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
-};
 
 interface TemplateAssets {
   template: string;
@@ -24,28 +23,11 @@ export interface StoryRenderer {
   close(): Promise<void>;
 }
 
-// The bundled font is immutable and large; retain its encoded form across renders.
-let fontBase64: Promise<string> | undefined;
-
-function readTemplate(name: string): Promise<string> {
-  return readFile(new URL(`../templates/${name}`, import.meta.url), 'utf8');
-}
-
 async function loadTemplateAssets(): Promise<TemplateAssets> {
-  fontBase64 ??= readFile(new URL('../assets/fonts/NotoSansKR.ttf', import.meta.url))
-    .then(font => font.toString('base64'))
-    .catch(error => {
-      fontBase64 = undefined;
-      throw error;
-    });
   const [template, css, font] = await Promise.all([
-    readTemplate('story.html'), readTemplate('shared.css'), fontBase64,
+    readTemplate('story.html'), readTemplate('shared.css'), loadFont(),
   ]);
   return { template, css, font };
-}
-
-export function escapeHtml(value: string): string {
-  return value.replace(/[&<>"']/g, char => HTML_ESCAPES[char] ?? char);
 }
 
 function sectionHtml(section: MenuSection): string {
@@ -67,7 +49,7 @@ function buildStoryHtml(data: StoryRenderData, assets: TemplateAssets, layout: s
   const replacements: Record<string, string> = {
     FONT: assets.font,
     CSS: `${assets.css}\n${layout}`,
-    CLASSES: `${request.restaurant} ${request.scope}`,
+    CLASSES: `${request.restaurant === 'badaro' ? 'badaro dormitory' : request.restaurant} ${request.scope}`,
     DATE: escapeHtml(request.dateLabel),
     TITLE: escapeHtml(request.title),
     SECTIONS: sections.map(sectionHtml).join(''),
@@ -77,7 +59,7 @@ function buildStoryHtml(data: StoryRenderData, assets: TemplateAssets, layout: s
 
 export async function storyHtml(data: StoryRenderData): Promise<string> {
   const [assets, layout] = await Promise.all([
-    loadTemplateAssets(), readTemplate(`${data.request.restaurant}.css`),
+    loadTemplateAssets(), readTemplate(`${data.request.restaurant === 'badaro' ? 'dormitory' : data.request.restaurant}.css`),
   ]);
   return buildStoryHtml(data, assets, layout);
 }
@@ -193,7 +175,7 @@ export function createStoryRenderer(): StoryRenderer {
       if (closed) throw new Error('Story 렌더러가 이미 종료되었습니다.');
       assets ??= loadTemplateAssets();
       const restaurant = data.request.restaurant;
-      const layout = layouts.get(restaurant) ?? readTemplate(`${restaurant}.css`);
+      const layout = layouts.get(restaurant) ?? readTemplate(`${restaurant === 'badaro' ? 'dormitory' : restaurant}.css`);
       layouts.set(restaurant, layout);
       const [common, restaurantCss] = await Promise.all([assets, layout]);
       const html = buildStoryHtml(data, common, restaurantCss);
