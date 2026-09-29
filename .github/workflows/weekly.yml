@@ -9,7 +9,7 @@ on:
         options: [all, combined, badaro, dormitory]
         default: all
       date:
-        description: '기준일의 다음 주 YYYY-MM-DD (비우면 한국시간 오늘)'
+        description: '월~토는 해당 주, 일요일은 다음 주의 기준일 YYYY-MM-DD (비우면 한국시간 오늘)'
         type: string
       preview:
         description: '이미지만 생성'
@@ -25,6 +25,7 @@ on:
 
 permissions:
   contents: read
+  issues: write
 
 concurrency:
   group: kmou-instagram-story
@@ -55,6 +56,7 @@ jobs:
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
           SUPABASE_BUCKET: ${{ secrets.SUPABASE_BUCKET }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           args=()
           if [ -n "$DATE" ]; then args+=(--date "$DATE"); fi

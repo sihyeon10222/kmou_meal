@@ -31,7 +31,7 @@ export function isoWeek(date: string): string {
   const week = Math.ceil(((value.getTime() - start.getTime()) / 86400000 + 1) / 7);
   return `${year}-W${String(week).padStart(2, '0')}`;
 }
-/** Default/base date means the following calendar week. Explicit YYYY-Www overrides it. */
+/** Monday–Saturday use their calendar week; Sunday uses the following week. Explicit YYYY-Www overrides it. */
 export function weeklyRange(baseDate = seoulDate(), targetWeek?: string): WeeklyRange {
   validateDate(baseDate);
   let monday: string;
@@ -44,19 +44,23 @@ export function weeklyRange(baseDate = seoulDate(), targetWeek?: string): Weekly
     if (isoWeek(monday) !== targetWeek) throw new Error('존재하지 않는 ISO 주차입니다.');
   } else {
     const weekday = new Date(`${baseDate}T12:00:00Z`).getUTCDay() || 7;
-    monday = addDays(baseDate, 8 - weekday);
+    monday = addDays(baseDate, weekday === 7 ? 1 : 1 - weekday);
   }
   return { monday, week: isoWeek(monday), dates: Array.from({ length: 7 }, (_, index) => addDays(monday, index)) };
 }
-export function weeklyCaption(kind: WeeklyKind, dates: string[]): string {
+export function weeklyCaption(kind: WeeklyKind, dates: string[], onlyCombinedPage?: WeeklyPageKind): string {
   const start = dates[0]!;
   const end = dates.at(-1)!;
   const [year, month, day] = start.split('-').map(Number);
   const [endYear, endMonth, endDay] = end.split('-').map(Number);
   const last = `${year !== endYear ? `${endYear}년 ` : ''}${endMonth}월 ${endDay}일`;
-  const name = { combined: '학식 및 교직원 식당 식단', badaro: '승선생활관 식단', dormitory: '기숙사 식단' }[kind];
-  const tag = { combined: '해양대학식 #해양대교직원식당', badaro: '해양대승선생활관', dormitory: '해양대기숙사' }[kind];
-  return `${year}년 ${month}월 ${day}일 ~ ${last} ${name}입니다.\n\n#해양대학교 #${tag}`;
+  const name = onlyCombinedPage === 'snack' ? '학식 식단'
+    : onlyCombinedPage === 'teacher' ? '교직원 식당 식단'
+    : { combined: '학식 및 교직원 식당 식단', badaro: '승선생활관 식단', dormitory: '기숙사 식단' }[kind];
+  const tag = onlyCombinedPage === 'snack' ? '해양대학식'
+    : onlyCombinedPage === 'teacher' ? '해양대교직원식당'
+    : { combined: '해양대학식 #해양대교직원식당', badaro: '해양대승선생활관', dormitory: '해양대기숙사' }[kind];
+  return `${year}년 ${month}월 ${day}일 ~ ${last} ${name}입니다.\n\n학교 측의 식단 업데이트가 늦을 경우, 식단표에 '메뉴 없음'으로 표시될 수 있습니다.\n\n#해양대학교 #${tag}`;
 }
 export function createWeeklyFetcher(deps = { dormitory: fetchDailyMenu, badaro: fetchBadaroMenu, coop: fetchCoopDailyMenu }) {
   const coop = new Map<string, ReturnType<typeof fetchCoopDailyMenu>>();
