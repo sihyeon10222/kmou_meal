@@ -59,14 +59,20 @@ for (const kind of ['combined', 'badaro', 'dormitory'] as const) {
               const text = document.createRange(); text.selectNodeContents(node);
               return [...text.getClientRects()].some(rect => rect.left < 1080 && rect.right > 1080);
             });
-            return { geometry, crossesCenter, titleBottom: title.bottom, titleLeft: title.left, rangeTop: range.top, rangeLeft: range.left };
+            return { geometry, crossesCenter, titleTop: title.top, titleRight: title.right, titleBottom: title.bottom, titleLeft: title.left, rangeTop: range.top, rangeLeft: range.left, rangeRight: range.right, rangeAlign: getComputedStyle(document.querySelector('.range')!).textAlign, titleSize: getComputedStyle(document.querySelector('h1')!).fontSize };
           });
           assert.equal(layout.geometry.length, 7);
-          for (const day of layout.geometry) assert.deepEqual(day, layout.geometry[0]);
+          for (const day of layout.geometry) {
+            const first = layout.geometry[0]!;
+            assert.ok(Math.abs(day.width - first.width) < 1, 'columns differ only by subpixel rounding');
+            assert.deepEqual({ ...day, width: first.width }, first);
+          }
           assert.equal(layout.crossesCenter, true, 'Thursday menu must not avoid the center crop');
-          assert.equal(layout.rangeLeft, layout.titleLeft);
-          assert.ok(layout.rangeTop >= layout.titleBottom);
-          assert.ok(layout.rangeTop - layout.titleBottom < 20);
+          assert.equal(layout.rangeAlign, 'left');
+          assert.equal(layout.titleSize, '72px');
+          assert.ok(layout.rangeRight <= 1080);
+          assert.ok(Math.abs(layout.rangeTop - layout.titleTop) <= 1);
+          assert.ok(Math.abs(layout.rangeLeft - layout.titleRight - 24) <= 1);
         } finally { await browser.close(); }
       }
     } finally { await rm(dir, { recursive: true, force: true }); }
@@ -78,7 +84,7 @@ test('empty weekday/holiday areas and HTML escaping survive rendering', async ()
     const data = await fetcher('combined', range);
     const page = data.pages[1]!;
     page.days.forEach(day => day.sections.forEach(section => { section.items = []; }));
-    assert.equal(((await weeklyHtml(page)).match(/메뉴 없음/g) ?? []).length, 15);
+    assert.equal(((await weeklyHtml(page)).match(/등록된 식단 없음/g) ?? []).length, 15);
     await renderWeekly(data, dir);
     page.days[0]!.sections[0]!.items = ['<script>alert("test")</script>'];
     assert.ok(!(await weeklyHtml(page)).includes('<script>'));
@@ -112,4 +118,36 @@ test('overflow fails before returning publishable images', async () => {
     data.pages[1]!.days[0]!.sections[1]!.items = Array.from({ length: 90 }, () => '메뉴');
     await assert.rejects(renderWeekly(data, dir), /초과/);
   } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
+test('compact ranges and update notices fit within the first panorama image', async () => {
+  const data = await fetcher('dormitory', range);
+  const html = await weeklyHtml(data.pages[0]!, '2026-09-23');
+  assert.match(html, /9\/21 ~ 9\/27/);
+  assert.match(html, /9\/23\(수\)에 식단표 변경됨/);
+  assert.doesNotMatch(await weeklyHtml(data.pages[0]!), /식단표 변경됨/);
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage({ viewport: { width: 2160, height: 1440 } });
+    await page.setContent(html);
+    await page.addScriptTag({ content: 'globalThis.__name ??= value => value;' });
+    await page.evaluate(() => document.fonts.ready);
+    const boxes = await page.evaluate(() => {
+      const rect = (selector: string) => {
+        const r = document.querySelector(selector)!.getBoundingClientRect();
+        return { left: r.left, right: r.right, top: r.top, bottom: r.bottom };
+      };
+      return { notice: rect('.update-notice'), calendar: rect('.calendar'), range: rect('.range'), title: rect('h1') };
+    });
+    assert.ok(boxes.notice.right < 1080 && boxes.notice.left >= 0);
+    assert.ok(boxes.notice.top >= boxes.title.bottom);
+    assert.equal(boxes.notice.left, boxes.title.left);
+    assert.ok(boxes.notice.bottom < boxes.calendar.top);
+    assert.doesNotMatch(html, /@kmou_meal|<footer/);
+    assert.equal(boxes.calendar.left, 24);
+    assert.equal(2160 - boxes.calendar.right, 24);
+    assert.equal(1440 - boxes.calendar.bottom, 24);
+    assert.ok(boxes.range.bottom < boxes.calendar.top);
+    assert.ok(boxes.title.right < 1080);
+  } finally { await browser.close(); }
 });
