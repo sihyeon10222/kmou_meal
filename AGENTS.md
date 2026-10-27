@@ -19,7 +19,7 @@
 - 실행 환경은 `.nvmrc`와 `package.json`에 맞는 Node.js 24, `npm ci`로 설치한 잠금 파일 기준 의존성을 사용한다. CI의 Chromium 설치 방식은 `.github/actions/setup/action.yml`을 따른다.
 - 실패 로그는 마지막 종료 코드만 보지 말고 실패한 단계, 테스트 이름, assertion과 관련 소스를 함께 읽는다. 오류 처리 테스트에서 의도적으로 출력한 HTTP 오류·재시도 메시지를 실제 실패 원인으로 오인하지 않는다.
 - 렌더링 CSS를 변경하기 전에 관련 `tests/frontend/render*.test.ts`를 읽고 색상·레이아웃 계약과 CSS 선택자 우선순위를 확인한다. 테스트 실행은 사용자가 요청한 경우에만 수행한다.
-- 주간 재게시의 `.changed-menu`는 추가·수정된 메뉴만 이탤릭체로 표시하고 최초 게시와 같은 글자색을 상속한다. 조식·중식·학식은 기존 짙은 색, 석식은 흰색을 유지한다. 배경은 투명하게 유지하고 일반 메뉴·빈 식단 안내·최초 게시에는 이탤릭 강조를 적용하지 않는다. 기울어진 글자의 실제 경계도 폭 측정에 포함한다. 재게시 날짜와 `.update-notice`만 기존 `var(--changed)` (`#ff5f5f`)를 사용한다.
-- 2026-10-20 제공 로그(`logs_106864389820.zip`)의 과거 실패 사례: 당시 빨간 메뉴 표시 계약에서 typecheck와 lint는 통과했으나 `tests/render-weekly.test.ts`의 `replacement colors only changed dishes red, matching the update notice`가 실패했다(205개 중 204개 통과). `templates/weekly.css`의 석식 전용 `#ff7a73` 규칙이 공통 색상을 덮어쓴 것이 원인이었다. 현재는 사용자 요청으로 변경 메뉴의 색상 강조를 이탤릭체로 대체했다. 현재 계약 위반도 원인 CSS에서 수정하며, 통과시키기 위해 assertion을 삭제하거나 CI 검증을 생략하지 않는다.
+- 주간 재게시의 `.changed-menu`는 추가·수정된 메뉴 앞에 `var(--changed)` (`#ff5f5f`) 색상의 원형 점을 한 개 표시한다. 메뉴 글자는 기본체와 최초 게시의 글자색을 유지한다. 조식·중식·학식은 기존 짙은 색, 석식은 흰색이며 배경은 투명하다. 일반 메뉴·빈 식단 안내·최초 게시에는 점을 표시하지 않는다. 점과 글자 사이 공간을 폭 측정에 포함하고, 줄바꿈한 메뉴도 같은 들여쓰기를 유지한다. 재게시 날짜와 `.update-notice`는 기존 빨간색과 기본체를 유지한다.
+- 2026-10-20 제공 로그(`logs_106864389820.zip`)의 과거 실패 사례: 당시 빨간 메뉴 표시 계약에서 typecheck와 lint는 통과했으나 `tests/render-weekly.test.ts`의 `replacement colors only changed dishes red, matching the update notice`가 실패했다(205개 중 204개 통과). `templates/weekly.css`의 석식 전용 `#ff7a73` 규칙이 공통 색상을 덮어쓴 것이 원인이었다. 현재는 사용자 요청으로 변경 메뉴의 색상·이탤릭 강조를 메뉴 앞 빨간 점으로 대체했다. 현재 계약 위반도 원인 CSS에서 수정하며, 통과시키기 위해 assertion을 삭제하거나 CI 검증을 생략하지 않는다.
 
 - 구조 개편 후 주간 CSS는 `src/frontend/weekly/styles.css`, 해당 회귀 검증은 `tests/frontend/render-weekly.test.ts`에 있다. 위 실패 사례의 옛 경로는 당시 기록이다.

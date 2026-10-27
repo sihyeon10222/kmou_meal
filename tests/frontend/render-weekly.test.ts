@@ -265,10 +265,10 @@ test('all four restaurants keep balanced margins and shared meal rows in every d
         for (let row = 0; row < layout.days[0]!.cells.length; row++) {
           const populated = layout.days.map(day => day.cells[row]!).filter(cell => !cell.emptyFont);
           const sizes = [...new Set(populated.map(cell => cell.font))].sort((a, b) => a - b);
-          assert.ok(sizes.length <= 2, 'at most two menu sizes per meal row');
-          if (sizes.length === 2) assert.ok(sizes[1]! - sizes[0]! >= 3, 'two modes differ by at least 3px');
+          assert.ok(sizes.length <= 3, 'at most three menu sizes per meal row');
+          sizes.slice(1).forEach((size, index) => assert.ok(size - sizes[index]! >= 3, 'adjacent modes differ by at least 3px'));
           for (const cell of populated) {
-            assert.equal(cell.mode, cell.font === sizes.at(-1) ? 'normal' : 'small');
+            assert.equal(cell.mode, cell.font === sizes.at(-1) ? 'normal' : cell.font === sizes[0] ? 'small' : 'medium');
             assert.ok(cell.font <= cell.cap, 'group size never exceeds the individual fit');
             assert.ok(cell.itemFonts.every(font => font === cell.font), 'one size within each day/meal');
           }
@@ -327,6 +327,16 @@ test('all four restaurants keep balanced margins and shared meal rows in every d
           assert.equal(new Set(cells.map(cell => cell.font)).size, 1, '1–2px differences use a single mode');
           assert.ok(cells[0]!.font >= 28);
         }
+        if (scenario === 'three-size') {
+          for (const [row, smallDay, mediumDay] of [[0, 0, 1], [1, 2, 3]] as const) {
+            const cells = layout.days.map(day => day.cells[row]!);
+            assert.equal(new Set(cells.map(cell => cell.font)).size, 3);
+            assert.equal(cells[smallDay]!.mode, 'small');
+            assert.equal(cells[mediumDay]!.mode, 'medium');
+            assert.ok(cells.filter((_, day) => day !== smallDay && day !== mediumDay)
+              .every(cell => cell.mode === 'normal' && cell.font === 30));
+          }
+        }
       });
     }
   } finally { await browser.close(); await rm(dir, { recursive: true, force: true }); }
@@ -342,7 +352,11 @@ test('weekly font grouping minimizes day-weighted shrinkage with deterministic t
       { caps: [28, 29, 30, 30, 30, 30, 30], sizes: [28, 28, 28, 28, 28, 28, 28] },
       { caps: [27, 30, 30, 30, 30, 30, 30], sizes: [27, 30, 30, 30, 30, 30, 30] },
       { caps: [22, 22, 24, 30, 30, null, null], sizes: [22, 22, 22, 30, 30, null, null] },
-      { caps: [18, 21, 24, null, null, null, null], sizes: [18, 21, 21, null, null, null, null] },
+      { caps: [18, 21, 24, null, null, null, null], sizes: [18, 21, 24, null, null, null, null] },
+      { caps: [30, 30, 19, 27, 30, null, null], sizes: [30, 30, 19, 27, 30, null, null] },
+      { caps: [30, 30, 18, 21, null, null, null], sizes: [30, 30, 18, 21, null, null, null] },
+      { caps: [18, 21, 24, 27, null, null, null], sizes: [18, 21, 24, 24, null, null, null] },
+      { caps: [18, 21, 24, 27, 30, null, null], sizes: [18, 21, 21, 27, 27, null, null] },
       { caps: [24, 24, 24, 24, 24, 24, 24], sizes: [24, 24, 24, 24, 24, 24, 24] },
       { caps: [null, 30, null, null, null, null, null], sizes: [null, 30, null, null, null, null, null] },
       { caps: [null, null, null, null, null, null, null], sizes: [null, null, null, null, null, null, null] },
@@ -402,7 +416,7 @@ test('plus add-ons can move to their own line without splitting the main dish', 
   } finally { await browser.close(); await rm(dir, { recursive: true, force: true }); }
 });
 
-test('replacement italicizes only changed dishes while preserving original meal colors', async () => {
+test('replacement marks only changed dishes with red dots while preserving original meal text', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'kmou-highlight-'));
   const browser = await chromium.launch({ headless: true });
   try {
@@ -415,8 +429,10 @@ test('replacement italicizes only changed dishes while preserving original meal 
         const menuStyle = (node: Element) => {
           const style = getComputedStyle(node);
           const cell = getComputedStyle(node.closest('.cell')!);
-          return { color: style.color, expectedColor: cell.color, italic: style.fontStyle,
-            background: style.backgroundColor, font: style.fontFamily };
+          const dot = getComputedStyle(node, '::before');
+          return { color: style.color, expectedColor: cell.color, fontStyle: style.fontStyle,
+            background: style.backgroundColor, font: style.fontFamily,
+            dot: { content: dot.content, color: dot.backgroundColor, width: dot.width, height: dot.height, radius: dot.borderRadius } };
         };
         return {
           notice: getComputedStyle(document.querySelector('.update-notice')!).color,
@@ -429,34 +445,40 @@ test('replacement italicizes only changed dishes while preserving original meal 
         };
       });
       assert.equal(styles.notice, 'rgb(255, 95, 95)');
-      assert.equal(styles.noticeStyle, 'italic');
+      assert.equal(styles.noticeStyle, 'normal');
       assert.equal(styles.range, styles.notice);
       assert.equal(styles.rangeStyle, 'normal');
       assert.ok(styles.changed.length > 1);
       styles.changed.forEach(item => {
-        assert.equal(item.italic, 'italic');
+        assert.equal(item.fontStyle, 'normal');
         assert.equal(item.color, item.expectedColor);
         assert.notEqual(item.color, styles.notice);
         assert.equal(item.background, 'rgba(0, 0, 0, 0)');
         assert.match(item.font, /Meal/);
+        assert.equal(item.dot.content, '""');
+        assert.equal(item.dot.color, styles.notice);
+        assert.ok(parseFloat(item.dot.width) > 0);
+        assert.equal(item.dot.width, item.dot.height);
+        assert.equal(item.dot.radius, '50%');
       });
       if (kind !== 'snack') {
         assert.ok(styles.dinnerChanged.length > 0);
         assert.ok(styles.dinnerChanged.every(item => item.color === 'rgb(255, 255, 255)'));
       }
       assert.ok(styles.normal.length > 0);
-      assert.ok(styles.normal.every(item => item.italic === 'normal' && item.color === item.expectedColor));
+      assert.ok(styles.normal.every(item => item.fontStyle === 'normal' && item.color === item.expectedColor && item.dot.content === 'none'));
       const initial = await weeklyHtml(data.pages[0]!, undefined, data.menuChanges);
       assert.ok(!initial.includes('class="changed-menu"'));
       data.pages[0]!.days[0]!.sections[0]!.items = [];
       await page.setContent(await weeklyHtml(data.pages[0]!, data.updatedOn, data.menuChanges));
-      assert.equal(await page.locator('.empty').evaluate(node => getComputedStyle(node).fontStyle), 'normal');
+      assert.deepEqual(await page.locator('.empty').evaluate(node => ({ font: getComputedStyle(node).fontStyle,
+        dot: getComputedStyle(node, '::before').content })), { font: 'normal', dot: 'none' });
     }
   } finally { await browser.close(); await rm(dir, { recursive: true, force: true }); }
 });
 
-test('italic ink stays inside menu columns for long names and plus add-ons', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'kmou-italic-ink-'));
+test('change dots leave room for long names and plus add-ons inside menu columns', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'kmou-change-dots-'));
   const browser = await chromium.launch({ headless: true });
   try {
     const page = await browser.newPage();
@@ -464,35 +486,32 @@ test('italic ink stays inside menu columns for long names and plus add-ons', asy
       const data = weeklyDesignData(kind, 'repost-long');
       await renderWeekly(data, dir);
       await page.setContent(await readFile(join(dir, `${data.week}-${kind}-weekly.html`), 'utf8'));
-      const ink = await page.evaluate(async () => {
+      const layout = await page.evaluate(async () => {
         await document.fonts.ready;
-        const context = document.createElement('canvas').getContext('2d')!;
         const violations: string[] = [];
         for (const item of document.querySelectorAll('.changed-menu')) {
           const style = getComputedStyle(item);
-          context.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+          const dot = getComputedStyle(item, '::before');
           const box = item.closest('.menu')!.getBoundingClientRect();
-          const walker = document.createTreeWalker(item, NodeFilter.SHOW_TEXT);
+          const itemBox = item.getBoundingClientRect();
+          const dotLeft = itemBox.left + parseFloat(dot.left);
+          const dotRight = dotLeft + parseFloat(dot.width);
+          const dotMiddle = itemBox.top + parseFloat(dot.top);
+          const dotTop = dotMiddle - parseFloat(dot.height) / 2;
+          const dotBottom = dotMiddle + parseFloat(dot.height) / 2;
+          const textLeft = itemBox.left + parseFloat(style.paddingInlineStart);
+          if (dotLeft < box.left - 1 || dotRight > textLeft - parseFloat(style.fontSize) * .28 + 1
+            || dotTop < itemBox.top || dotBottom > itemBox.top + parseFloat(style.lineHeight)) violations.push(item.textContent!);
           const range = document.createRange();
-          for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-            let offset = 0;
-            for (const character of node.textContent!) {
-              range.setStart(node, offset);
-              offset += character.length;
-              range.setEnd(node, offset);
-              const rect = range.getBoundingClientRect();
-              const metrics = context.measureText(character);
-              if (rect.left - metrics.actualBoundingBoxLeft < box.left - 1
-                || rect.left + metrics.actualBoundingBoxRight > box.right + 1) violations.push(item.textContent!);
-            }
-          }
+          range.selectNodeContents(item);
+          if ([...range.getClientRects()].some(rect => rect.left < textLeft - 1 || rect.right > box.right + 1)) violations.push(item.textContent!);
         }
         return { violations, wraps: document.querySelectorAll('.changed-menu .can-wrap').length,
           addOns: [...document.querySelectorAll('.changed-menu .menu-part')].filter(node => node.textContent!.startsWith('+')).length };
       });
-      assert.deepEqual(ink.violations, [], kind);
-      assert.ok(ink.wraps > 0, 'minimum-size fallback remains available for italic names');
-      assert.ok(ink.addOns > 0, 'plus add-ons also use the italic measurement');
+      assert.deepEqual(layout.violations, [], kind);
+      assert.ok(layout.wraps > 0, 'minimum-size fallback accounts for the dot gutter');
+      assert.ok(layout.addOns > 0, 'plus add-ons retain the same text inset');
     }
   } finally { await browser.close(); await rm(dir, { recursive: true, force: true }); }
 });

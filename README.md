@@ -143,6 +143,8 @@ npx tsx scripts/preview/story-art.ts
 
 첫 명령은 `output/weekly-redesign/index.html`, 둘째는 `output/story-ai/index.html`을 만듭니다. 고정 예시 식단과 저장된 음식 그림을 사용하며 실제 게시를 실행하지 않습니다.
 
+주간 메뉴 크기는 행마다 실제 가로·세로 공간에 맞춰 18~30px에서 최대 세 단계로 계산합니다. 디자인 미리보기에는 한 크기·두 단계·세 단계와 빈 메뉴·긴 메뉴·재게시 사례가 포함됩니다. 실제 조회한 학식 `WeeklyData` JSON과 변경 전 이미지를 비교하려면 첫 명령에 `--current-week-data <JSON 경로> --current-week-before <이미지 경로>`를 함께 지정합니다. 비교는 같은 식단으로 생성하며 추가 조회나 실제 게시를 하지 않습니다.
+
 과거 최적화 측정과 장애 분석은 [audits](docs/audits)에, 이전 요구사항은 [archive](docs/archive)에 보관합니다. 현재 정책은 README와 운영 문서를 기준으로 확인하세요.
 
 ## 자산과 출처

@@ -64,83 +64,36 @@ export async function layoutWeekly(): Promise<void> {
   const overflow = () => new Error('주간 메뉴가 최소 글자 크기에서도 영역을 초과합니다.');
   const setSize = (cell: HTMLElement, size: number) => {
     cell.querySelector<HTMLElement>('.menu')!.style.fontSize = `${size}px`;
-    // Synthetic italics paint beyond their advance width. Reserve those ink
-    // bearings inside the paragraph, including when a long name must wrap.
-    cell.querySelectorAll<HTMLElement>('.changed-menu').forEach(item => {
-      useFont(item);
-      let left = 0;
-      let right = 0;
-      for (const character of item.textContent!) {
-        const metrics = context.measureText(character);
-        left = Math.max(left, metrics.actualBoundingBoxLeft);
-        right = Math.max(right, metrics.actualBoundingBoxRight - metrics.width);
-      }
-      item.style.paddingInlineStart = `${left}px`;
-      item.style.paddingInlineEnd = `${right}px`;
-    });
-  };
-  const fitsItalicInk = (element: HTMLElement, left: number, right: number) => {
-    if (!element.closest('.changed-menu')) return true;
-    const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
-    const range = document.createRange();
-    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-      const text = node.textContent!;
-      if (!text) continue;
-      useFont(node.parentElement!);
-      const lineFits = (value: string, x: number) => {
-        const metrics = context.measureText(value);
-        return x - metrics.actualBoundingBoxLeft >= left - 1
-          && x + metrics.actualBoundingBoxRight <= right + 1;
-      };
-      range.selectNodeContents(node);
-      const rects = [...range.getClientRects()];
-      if (rects.length === 1) {
-        if (!lineFits(text, rects[0]!.left)) return false;
-        continue;
-      }
-      // Measure each painted line, rather than treating a wrapped name as
-      // one long canvas string. Preserve complete Unicode code points.
-      let offset = 0;
-      let line = '';
-      let lineTop = Number.NaN;
-      let lineLeft = 0;
-      for (const character of text) {
-        range.setStart(node, offset);
-        offset += character.length;
-        range.setEnd(node, offset);
-        const rect = range.getBoundingClientRect();
-        if (Math.abs(rect.top - lineTop) > 1 || Number.isNaN(lineTop)) {
-          if (line && !lineFits(line, lineLeft)) return false;
-          line = '';
-          lineTop = rect.top;
-          lineLeft = rect.left;
-        }
-        line += character;
-      }
-      if (line && !lineFits(line, lineLeft)) return false;
-    }
-    return true;
   };
   // Empty notices keep their own typography and never shrink a populated day.
   // Each split is between distinct measured caps, so equal caps stay together.
   const chooseSizes = (caps: (number | null)[]) => {
     const sorted = caps.filter((cap): cap is number => cap !== null).sort((a, b) => a - b);
-    const small = sorted[0] ?? 24;
-    let regular = small;
-    let smallCount = 0;
-    let loss = sorted.reduce((sum, cap) => sum + cap - regular, 0);
-    for (let split = 1; split < sorted.length; split++) {
-      const candidate = sorted[split]!;
-      if (candidate === sorted[split - 1] || candidate - small < 3) continue;
-      const candidateLoss = sorted.reduce((sum, cap, index) => sum + cap - (index < split ? small : candidate), 0);
-      if (candidateLoss < loss || (candidateLoss === loss
-        && (split < smallCount || (split === smallCount && candidate > regular)))) {
-        regular = candidate;
-        smallCount = split;
-        loss = candidateLoss;
+    if (!sorted.length) return caps.map(() => 24);
+    let best = { levels: [sorted[0]!], score: [Infinity] };
+    const consider = (starts: number[]) => {
+      const levels = starts.map(start => sorted[start]!);
+      if (levels.some((size, index) => index > 0 && size - levels[index - 1]! < 3)) return;
+      const ends = [...starts.slice(1), sorted.length];
+      const loss = starts.reduce((total, start, group) => total
+        + sorted.slice(start, ends[group]).reduce((sum, cap) => sum + cap - levels[group]!, 0), 0);
+      // Prefer less shrinkage, fewer levels, fewer small/medium days, then
+      // larger normal/medium/small sizes. All levels come from measured caps.
+      const score = [loss, levels.length, starts[1] ?? 0,
+        levels.length === 3 ? starts[2]! - starts[1]! : 0,
+        ...levels.toReversed().map(size => -size)];
+      const difference = score.findIndex((value, index) => value !== best.score[index]);
+      if (difference >= 0 && score[difference]! < best.score[difference]!) best = { levels, score };
+    };
+    consider([0]);
+    for (let first = 1; first < sorted.length; first++) {
+      if (sorted[first] === sorted[first - 1]) continue;
+      consider([0, first]);
+      for (let second = first + 1; second < sorted.length; second++) {
+        if (sorted[second] !== sorted[second - 1]) consider([0, first, second]);
       }
     }
-    return caps.map(cap => cap === null ? 24 : cap < regular ? small : regular);
+    return caps.map(cap => cap === null ? 24 : best.levels.findLast(size => size <= cap)!);
   };
   const fitsWidth = (cell: HTMLElement) => {
     const menu = cell.querySelector<HTMLElement>('.menu')!;
@@ -149,8 +102,7 @@ export async function layoutWeekly(): Promise<void> {
     return [...menu.querySelectorAll('p')].every(item => {
       const range = document.createRange();
       range.selectNodeContents(item);
-      return [...range.getClientRects()].every(rect => rect.left >= box.left - 1 && rect.right <= box.right + 1)
-        && fitsItalicInk(item, box.left, box.right);
+      return [...range.getClientRects()].every(rect => rect.left >= box.left - 1 && rect.right <= box.right + 1);
     });
   };
 
@@ -172,8 +124,9 @@ export async function layoutWeekly(): Promise<void> {
           const box = menu.getBoundingClientRect();
           const item = part.closest<HTMLElement>('p')!;
           const style = getComputedStyle(item);
+          // The changed-menu dot occupies inline space on every wrapped line.
           const usable = box.width - parseFloat(style.paddingInlineStart) - parseFloat(style.paddingInlineEnd);
-          if (part.getBoundingClientRect().width > usable + 1 || !fitsItalicInk(part, box.left, box.right)) {
+          if (part.getBoundingClientRect().width > usable + 1) {
             part.classList.add('can-wrap');
             originalParts[partIndex]!.classList.add('can-wrap');
             needsWrap[index] = true;
@@ -253,10 +206,11 @@ export async function layoutWeekly(): Promise<void> {
       throw overflow();
     });
     const sizes = chooseSizes(caps);
-    const regular = Math.max(...sizes.filter((_, day) => caps[day] !== null));
+    const levels = [...new Set(sizes.filter((_, day) => caps[day] !== null))].sort((a, b) => a - b);
     cells.forEach((cell, day) => {
       setSize(cell, sizes[day]!);
-      cell.dataset.fontMode = caps[day] === null ? 'empty' : sizes[day]! < regular ? 'small' : 'normal';
+      cell.dataset.fontMode = caps[day] === null ? 'empty' : sizes[day] === levels.at(-1)
+        ? 'normal' : sizes[day] === levels[0] ? 'small' : 'medium';
       cell.dataset.fontCap = caps[day] === null ? '' : String(caps[day]);
       if (!fitsWidth(cell) || !fitsHeight(cell)) throw overflow();
     });

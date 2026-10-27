@@ -39,7 +39,7 @@ kmou_meal/
 │   │   │   └── styles/                 # base·snack·dormitory·teacher
 │   │   ├── weekly/
 │   │   │   ├── html.ts
-│   │   │   ├── layout.ts               # 요일별 두 단계 글자 크기·공통 행 높이
+│   │   │   ├── layout.ts               # 요일별 최대 세 단계 글자 크기·공통 행 높이
 │   │   │   └── styles.css
 │   │   ├── shared/
 │   │   │   ├── design.css              # 공통 디자인 토큰
