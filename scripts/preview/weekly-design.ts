@@ -11,7 +11,7 @@ import { designKinds, designScenarios, weeklyDesignData } from '../../fixtures/d
 const root = resolve('output/weekly-redesign');
 const scenarios = designScenarios;
 const names = { dormitory: '기숙사', badaro: '승선생활관', snack: '학식', teacher: '교직원식당' };
-const labels = { normal: '일반 식단', empty: '빈 식단', repost: '재게시', partial: '일부 빈 식단', dense: '분량 편차', long: '긴 메뉴·추가 구성', 'one-long-day': '한 요일만 긴 메뉴', 'two-size': '일반·작은 글자 두 단계', 'near-size': '1~2px 차이는 한 크기로 통일' };
+const labels = { normal: '일반 식단', empty: '빈 식단', repost: '재게시 · 변경 메뉴 이탤릭', 'repost-long': '재게시 · 긴 메뉴·추가 구성 이탤릭', partial: '일부 빈 식단', dense: '분량 편차', long: '긴 메뉴·추가 구성', 'one-long-day': '한 요일만 긴 메뉴', 'two-size': '일반·작은 글자 두 단계', 'near-size': '1~2px 차이는 한 크기로 통일' };
 const sections: string[] = [];
 const revision = Date.now();
 await mkdir(root, { recursive: true });

@@ -4,7 +4,7 @@ import { weeklyRange } from '../../src/shared/dates.js';
 import type { WeeklyData, WeeklyPageKind } from '../../src/shared/contracts/weekly.js';
 
 export const designKinds = ['dormitory', 'badaro', 'snack', 'teacher'] as const;
-export const designScenarios = ['normal', 'empty', 'partial', 'dense', 'long', 'repost', 'one-long-day', 'two-size', 'near-size'] as const;
+export const designScenarios = ['normal', 'empty', 'partial', 'dense', 'long', 'repost', 'repost-long', 'one-long-day', 'two-size', 'near-size'] as const;
 export type DesignScenario = typeof designScenarios[number];
 
 // Representative design samples, not a live school menu.
@@ -46,7 +46,7 @@ export function weeklyDesignData(pageKind: WeeklyPageKind, scenario: DesignScena
     days.forEach(day => day.sections.forEach(section => { section.items = ['백미밥']; }));
     days[2]!.sections[1]!.items = Array.from({ length: pageKind === 'snack' ? 20 : 28 }, (_, index) => ['백미밥', '돼지불고기', '미역국', '배추김치'][index % 4]!);
   }
-  if (scenario === 'long') {
+  if (scenario === 'long' || scenario === 'repost-long') {
     days[0]!.sections[0]!.items = ['바지락순두부찌개', '치킨치즈더블돈가스', '메밀소바+유부초밥', '부대찌개라면+공깃밥'];
     days[1]!.sections[1]!.items = ['구운버섯과채소를곁들인수제함박스테이크정식', '추석연휴(9/24~27)'];
   }
@@ -67,15 +67,19 @@ export function weeklyDesignData(pageKind: WeeklyPageKind, scenario: DesignScena
       days[3]!.sections[1]!.items[0] = days[1]!.sections[0]!.items[0]!;
     }
   }
-  const updatedOn = scenario === 'repost' ? '2026-10-08' : undefined;
+  const updatedOn = scenario === 'repost' || scenario === 'repost-long' ? '2026-10-08' : undefined;
   const result: WeeklyData = { kind, week: range.week, monday: range.monday, pages: [{ kind: pageKind, days }],
     caption: weeklyCaption(kind, dates, pageKind, updatedOn), ...(updatedOn ? { updatedOn } : {}) };
-  if (scenario === 'repost') {
+  if (updatedOn) {
     const previous = structuredClone(result.pages);
     // A new future meal plus one edited future dish, alongside unchanged dishes.
     previous[0]!.days.at(-1)!.sections[1]!.items = [];
     previous[0]!.days[4]!.sections[0]!.items[0] = '업데이트 전 메뉴';
     previous[0]!.days.at(-1)!.sections.at(-1)!.items[0] = '업데이트 전 메뉴';
+    if (scenario === 'repost-long') {
+      previous[0]!.days[0]!.sections[0]!.items = ['백미밥'];
+      previous[0]!.days[1]!.sections[1]!.items = ['백미밥'];
+    }
     return prepareWeekly(result, previous, '2026-10-08', true)!;
   }
   return result;

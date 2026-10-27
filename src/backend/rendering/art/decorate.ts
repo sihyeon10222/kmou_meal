@@ -6,7 +6,7 @@ import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { renderThoughtBubble } from './bubble-compositor.js';
-import { cloudflareConfig, createFoodAi, FOOD_IMAGE_MODEL, FOOD_SELECTION_MODEL, type FoodAi } from '../../integrations/cloudflare/food-ai.js';
+import { CloudflareAiError, cloudflareConfig, createFoodAi, FOOD_IMAGE_MODEL, FOOD_SELECTION_MODEL, type CloudflareAiFailure, type FoodAi } from '../../integrations/cloudflare/food-ai.js';
 import { safeError } from '../../support/safe-error.js';
 import type { StoryRenderData } from '../../../shared/contracts/story.js';
 import { findArtPlacement, type ArtMeal, type ArtPlacement, type StoryArtLayout } from '../../../frontend/story/art-placement.js';
@@ -18,6 +18,7 @@ export interface StoryArtReport {
   status: 'applied' | 'skipped' | 'failed'; reason?: string;
   selected?: SelectedDish[]; placement?: ArtPlacement;
   selectionCalls: number; imageCalls: number; cacheHits: number;
+  cloudflareError?: CloudflareAiFailure;
 }
 export interface StoryArtResult { image?: Buffer; report: StoryArtReport }
 export interface StoryArtDecorator {
@@ -127,7 +128,10 @@ export function createStoryArt(options: StoryArtOptions): StoryArtDecorator {
         const image = await sharp(base).composite(composites).jpeg({ quality: 94, chromaSubsampling: '4:4:4' }).toBuffer();
         return { image, report: { ...report, status: 'applied', placement } };
       } catch (error) {
-        return { report: { ...report, status: 'failed', reason: safeError(error) } };
+        return { report: {
+          ...report, status: 'failed', reason: safeError(error),
+          ...(error instanceof CloudflareAiError ? { cloudflareError: error.failure } : {}),
+        } };
       }
     },
   };

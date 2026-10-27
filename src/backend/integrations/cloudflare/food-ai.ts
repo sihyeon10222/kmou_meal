@@ -1,6 +1,18 @@
-export const FOOD_IMAGE_MODEL = '@cf/black-forest-labs/flux-2-klein-9b';
+import { safeError } from '../../support/safe-error.js';
+
+export const FOOD_IMAGE_MODEL = '@cf/black-forest-labs/flux-2-klein-4b';
 export const FOOD_SELECTION_MODEL = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
 export interface CloudflareConfig { accountId: string; apiToken: string }
+export interface CloudflareAiFailure {
+  operation: string; model: string; status: number; codes: number[];
+  requestId?: string; responseBody: string;
+}
+export class CloudflareAiError extends Error {
+  constructor(message: string, readonly failure: CloudflareAiFailure) {
+    super(message);
+    this.name = 'CloudflareAiError';
+  }
+}
 export interface FoodAi {
   select(menus: Record<string, string[]>): Promise<unknown>;
   image(prompt: string, size: number, seed: number): Promise<Buffer>;
@@ -20,24 +32,31 @@ export function createFoodAi(config: CloudflareConfig, request: typeof fetch = f
       method: 'POST', headers: { Authorization: `Bearer ${config.apiToken}`, ...(json ? { 'Content-Type': 'application/json' } : {}) },
       body, signal: AbortSignal.timeout(timeout),
     });
-    // Do not repeat expensive generation on an ambiguous timeout or expose provider request details.
-    if (!response.ok) {
-      // Provider messages can contain submitted data. Keep only numeric error codes and the request ID.
-      const failure = await response.json().catch(() => undefined) as { errors?: unknown } | undefined;
-      const codes = Array.isArray(failure?.errors) ? failure.errors.flatMap((error: unknown) => {
+    // Read once so diagnostics also preserve non-JSON provider failures. Never retry generation here.
+    const rawResponse = await response.text();
+    let payload: { success?: boolean; result?: unknown; errors?: unknown } | undefined;
+    try { payload = JSON.parse(rawResponse) as typeof payload; }
+    catch { /* Preserve invalid JSON in the failure report below. */ }
+    if (!response.ok || payload?.success === false || !payload?.result) {
+      const codes = Array.isArray(payload?.errors) ? payload.errors.flatMap((error: unknown) => {
         if (!error || typeof error !== 'object' || !('code' in error)) return [];
         return typeof error.code === 'number' && Number.isSafeInteger(error.code) ? [error.code] : [];
       }).slice(0, 5) : [];
       const ray = response.headers.get('cf-ray');
+      const requestId = ray && /^[a-f\d]{16,32}(?:-[a-z]{3})?$/i.test(ray) ? ray : undefined;
       const details = [
         `HTTP ${response.status}`, `model ${model}`,
         ...(codes.length ? [`code ${codes.join(', ')}`] : []),
-        ...(ray && /^[a-f\d]{16,32}(?:-[a-z]{3})?$/i.test(ray) ? [`cf-ray ${ray}`] : []),
+        ...(requestId ? [`cf-ray ${requestId}`] : []),
       ];
-      throw new Error(`Cloudflare AI ${operation} 요청 실패 (${details.join('; ')})`);
+      let responseBody = safeError(new Error(rawResponse));
+      for (const token of [config.apiToken, encodeURIComponent(config.apiToken)].filter(Boolean)) {
+        responseBody = responseBody.replaceAll(token, '[REDACTED]');
+      }
+      throw new CloudflareAiError(`Cloudflare AI ${operation} 요청 실패 (${details.join('; ')})`, {
+        operation, model, status: response.status, codes, ...(requestId ? { requestId } : {}), responseBody,
+      });
     }
-    const payload = await response.json() as { success?: boolean; result?: unknown };
-    if (payload.success === false || !payload.result) throw new Error('Cloudflare AI 응답에 결과가 없습니다.');
     return payload.result;
   };
   return {

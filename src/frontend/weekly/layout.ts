@@ -12,10 +12,13 @@ export async function layoutWeekly(): Promise<void> {
   const notice = header.querySelector<HTMLElement>('.update-notice');
   const calendar = document.querySelector<HTMLElement>('.calendar')!;
   const context = document.createElement('canvas').getContext('2d')!;
-  const ink = (element: HTMLElement) => {
+  const useFont = (element: HTMLElement) => {
     const style = getComputedStyle(element);
-    context.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+    context.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
     context.letterSpacing = style.letterSpacing === 'normal' ? '0px' : style.letterSpacing;
+  };
+  const ink = (element: HTMLElement) => {
+    useFont(element);
     const metrics = context.measureText(element.textContent!);
     const range = document.createRange();
     range.selectNodeContents(element);
@@ -61,6 +64,62 @@ export async function layoutWeekly(): Promise<void> {
   const overflow = () => new Error('주간 메뉴가 최소 글자 크기에서도 영역을 초과합니다.');
   const setSize = (cell: HTMLElement, size: number) => {
     cell.querySelector<HTMLElement>('.menu')!.style.fontSize = `${size}px`;
+    // Synthetic italics paint beyond their advance width. Reserve those ink
+    // bearings inside the paragraph, including when a long name must wrap.
+    cell.querySelectorAll<HTMLElement>('.changed-menu').forEach(item => {
+      useFont(item);
+      let left = 0;
+      let right = 0;
+      for (const character of item.textContent!) {
+        const metrics = context.measureText(character);
+        left = Math.max(left, metrics.actualBoundingBoxLeft);
+        right = Math.max(right, metrics.actualBoundingBoxRight - metrics.width);
+      }
+      item.style.paddingInlineStart = `${left}px`;
+      item.style.paddingInlineEnd = `${right}px`;
+    });
+  };
+  const fitsItalicInk = (element: HTMLElement, left: number, right: number) => {
+    if (!element.closest('.changed-menu')) return true;
+    const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+    const range = document.createRange();
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const text = node.textContent!;
+      if (!text) continue;
+      useFont(node.parentElement!);
+      const lineFits = (value: string, x: number) => {
+        const metrics = context.measureText(value);
+        return x - metrics.actualBoundingBoxLeft >= left - 1
+          && x + metrics.actualBoundingBoxRight <= right + 1;
+      };
+      range.selectNodeContents(node);
+      const rects = [...range.getClientRects()];
+      if (rects.length === 1) {
+        if (!lineFits(text, rects[0]!.left)) return false;
+        continue;
+      }
+      // Measure each painted line, rather than treating a wrapped name as
+      // one long canvas string. Preserve complete Unicode code points.
+      let offset = 0;
+      let line = '';
+      let lineTop = Number.NaN;
+      let lineLeft = 0;
+      for (const character of text) {
+        range.setStart(node, offset);
+        offset += character.length;
+        range.setEnd(node, offset);
+        const rect = range.getBoundingClientRect();
+        if (Math.abs(rect.top - lineTop) > 1 || Number.isNaN(lineTop)) {
+          if (line && !lineFits(line, lineLeft)) return false;
+          line = '';
+          lineTop = rect.top;
+          lineLeft = rect.left;
+        }
+        line += character;
+      }
+      if (line && !lineFits(line, lineLeft)) return false;
+    }
+    return true;
   };
   // Empty notices keep their own typography and never shrink a populated day.
   // Each split is between distinct measured caps, so equal caps stay together.
@@ -90,7 +149,8 @@ export async function layoutWeekly(): Promise<void> {
     return [...menu.querySelectorAll('p')].every(item => {
       const range = document.createRange();
       range.selectNodeContents(item);
-      return [...range.getClientRects()].every(rect => rect.left >= box.left - 1 && rect.right <= box.right + 1);
+      return [...range.getClientRects()].every(rect => rect.left >= box.left - 1 && rect.right <= box.right + 1)
+        && fitsItalicInk(item, box.left, box.right);
     });
   };
 
@@ -109,7 +169,11 @@ export async function layoutWeekly(): Promise<void> {
         const menu = copy.querySelector<HTMLElement>('.menu')!;
         const originalParts = cells[index]!.querySelectorAll('.menu-part');
         copy.querySelectorAll<HTMLElement>('.menu-part').forEach((part, partIndex) => {
-          if (part.getBoundingClientRect().width > menu.getBoundingClientRect().width + 1) {
+          const box = menu.getBoundingClientRect();
+          const item = part.closest<HTMLElement>('p')!;
+          const style = getComputedStyle(item);
+          const usable = box.width - parseFloat(style.paddingInlineStart) - parseFloat(style.paddingInlineEnd);
+          if (part.getBoundingClientRect().width > usable + 1 || !fitsItalicInk(part, box.left, box.right)) {
             part.classList.add('can-wrap');
             originalParts[partIndex]!.classList.add('can-wrap');
             needsWrap[index] = true;

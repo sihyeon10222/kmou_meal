@@ -4,7 +4,7 @@ import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import sharp from 'sharp';
-import { createFoodAi, cloudflareConfig, FOOD_IMAGE_MODEL, FOOD_SELECTION_MODEL } from '../../src/backend/integrations/cloudflare/food-ai.js';
+import { CloudflareAiError, createFoodAi, cloudflareConfig, FOOD_IMAGE_MODEL, FOOD_SELECTION_MODEL } from '../../src/backend/integrations/cloudflare/food-ai.js';
 import { artMenus, createStoryArt, validateSelection, foodPrompt } from '../../src/backend/rendering/art/decorate.js';
 import { artMode } from '../../src/shared/contracts/art.js';
 import { transparentBubble } from '../../src/backend/rendering/art/image-processing.js';
@@ -117,7 +117,7 @@ test('thought trails replace generated dots with three separated shrinking outli
   }
 });
 
-test('heading and sun/moon remain pixel-identical when the food changes', async () => {
+test('cloud outline remains pixel-identical when the centered food changes', async () => {
   const foods = await Promise.all(['#E2933D', '#79B56D'].map(fill => sharp(Buffer.from(
     `<svg width="260" height="166"><ellipse cx="130" cy="83" rx="115" ry="70" fill="${fill}"/></svg>`,
   )).png().toBuffer()));
@@ -125,8 +125,8 @@ test('heading and sun/moon remain pixel-identical when the food changes', async 
   const character = { x: 676, y: 1223, width: 372, height: 441 };
   for (const meal of ['lunch', 'dinner'] as const) {
     const rendered = await Promise.all(foods.map(food => renderThoughtBubble(food, meal, box, character)));
-    const headings = await Promise.all(rendered.map(image => sharp(image).extract({ left: 0, top: 0, width: 253, height: 90 }).raw().toBuffer()));
-    assert.deepEqual(headings[0], headings[1]);
+    const outlines = await Promise.all(rendered.map(image => sharp(image).extract({ left: 0, top: 0, width: 253, height: 24 }).raw().toBuffer()));
+    assert.deepEqual(outlines[0], outlines[1]);
     assert.notDeepEqual(rendered[0], rendered[1]);
   }
   assert.match(foodPrompt({ meal: 'lunch', item: '생선까스', description: 'A golden fish cutlet' }), /No accompanying rice.*sun, moon.*text/);
@@ -192,7 +192,7 @@ test('missing mascot fails decoration before any AI call, without an unhandled r
 });
 
 test('Cloudflare sends authenticated JSON selection and 512px multipart FLUX requests, without the mascot', async () => {
-  assert.equal(FOOD_IMAGE_MODEL, '@cf/black-forest-labs/flux-2-klein-9b');
+  assert.equal(FOOD_IMAGE_MODEL, '@cf/black-forest-labs/flux-2-klein-4b');
   const requests: { url: string; init: RequestInit }[] = [];
   const bytes = await bubble();
   const ai = createFoodAi({ accountId: 'a'.repeat(32), apiToken: 'test-token' }, async (url, init) => {
@@ -215,6 +215,45 @@ test('Cloudflare sends authenticated JSON selection and 512px multipart FLUX req
   assert.equal(new Headers(imageRequest.init.headers).get('Content-Type'), null);
   const failing = createFoodAi({ accountId: 'a'.repeat(32), apiToken: 'secret' }, async () => new Response('secret', { status: 429 }));
   await assert.rejects(failing.image('food', 512, 42), /HTTP 429/);
+});
+
+test('Cloudflare failures preserve JSON and non-JSON response bodies while redacting tokens', async () => {
+  for (const [status, body] of [
+    [500, '{"success":false,"errors":[{"code":3043,"message":"Inference failed: test-token"}]}'],
+    [429, '<html>Too many requests: test-token</html>'],
+    [200, '{"success":false,"errors":[{"code":3043,"message":"Model failed"}]}'],
+  ] as const) {
+    let calls = 0;
+    const ai = createFoodAi({ accountId: 'a'.repeat(32), apiToken: 'test-token' }, async () => {
+      calls++;
+      return new Response(body, { status, headers: { 'cf-ray': 'a50cb8e5ed3bd6ac-IAD' } });
+    });
+    await assert.rejects(ai.image('food', 512, 42), error => {
+      assert.ok(error instanceof CloudflareAiError);
+      assert.equal(error.failure.status, status);
+      assert.equal(error.failure.model, FOOD_IMAGE_MODEL);
+      assert.equal(error.failure.requestId, 'a50cb8e5ed3bd6ac-IAD');
+      assert.deepEqual(error.failure.codes, status === 429 ? [] : [3043]);
+      assert.equal(error.failure.responseBody, body.replaceAll('test-token', '[REDACTED]'));
+      return true;
+    });
+    assert.equal(calls, 1, 'failed generation is not automatically retried');
+  }
+});
+
+test('Cloudflare response bodies survive decoration failure in serializable art reports', async () => {
+  const cacheDir = await mkdtemp(join(tmpdir(), 'story-art-provider-failure-'));
+  const responseBody = '{"errors":[{"code":3043,"message":"Model unavailable"}]}';
+  const ai = createFoodAi({ accountId: 'a'.repeat(32), apiToken: 'test-token' }, async () => new Response(responseBody, { status: 500 }));
+  try {
+    const result = await createStoryArt({ mode: 'generate', cacheDir, ai }).decorate(storyDesignData('dormitory'), layout, Buffer.from('base'));
+    assert.equal(result.report.status, 'failed');
+    assert.equal(result.image, undefined);
+    const saved = JSON.parse(JSON.stringify(result.report));
+    assert.equal(saved.cloudflareError.responseBody, responseBody);
+    assert.equal(saved.cloudflareError.model, FOOD_SELECTION_MODEL);
+    assert.equal(saved.cloudflareError.operation, '메뉴 선택');
+  } finally { await rm(cacheDir, { recursive: true, force: true }); }
 });
 
 test('CLI validates art modes, configuration is optional, and Cloudflare token is redacted', () => {

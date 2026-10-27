@@ -46,7 +46,7 @@ kmou_meal/
 │   │   │   └── escape-html.ts
 │   │   └── assets/
 │   │       ├── fonts/                  # 실행 폰트·라이선스
-│   │       └── illustrations/          # 캐릭터·고정 제목 이미지
+│   │       └── illustrations/          # 캐릭터 원본·라이선스 안내
 │   ├── backend/
 │   │   ├── cli/                        # main·options·check-setup·fetch-menu
 │   │   ├── config/                     # env·publishing·paths
@@ -81,7 +81,6 @@ kmou_meal/
 │   └── helpers/                        # menus·menu-retries
 ├── scripts/
 │   ├── preview/                        # story-art·weekly-design·weekly-updates
-│   ├── assets/render-story-art-headings.ts
 │   ├── ops/                            # build.mjs·sync-secrets.ts
 │   └── benchmark.ts
 ├── docs/
@@ -105,8 +104,8 @@ kmou_meal/
 - 조회·skip·재게시 판단은 `backend/features`에 둡니다. 학교 응답 파싱과 HTTP 요청은 `backend/integrations/kmou`에 둡니다.
 - 외부 서비스가 추가되면 `backend/integrations/<서비스>`에 구현하고, 실행에 필요한 연결은 bootstrap 또는 해당 feature에서 조립합니다.
 - 공통 데이터 형태는 `shared/contracts`에 둡니다. HTML에 사용할 데이터에도 서버 인증값이나 클라이언트 객체를 포함하지 않습니다.
-- AI 요청은 Cloudflare 연동, 캐시는 `rendering/art/cache.ts`, 픽셀 처리는 `image-processing.ts`, 합성은 `bubble-compositor.ts`로 나눕니다.
-- Story 렌더러는 AI 장식 결과를 `onArtReport`로 실행 계층에 전달합니다. 실행 계층은 게시 결과와 장식 결과를 함께 `.run.json`과 Actions Summary에 기록하며, 장식 실패와 실제 게시 실패를 구분합니다.
+- AI 요청은 Cloudflare 연동, 캐시는 `rendering/art/cache.ts`, 픽셀 처리는 `image-processing.ts`, 합성은 `bubble-compositor.ts`로 나눕니다. 말풍선 내부에는 글자·아이콘 없이 확대된 음식 이미지만 중앙에 합성합니다.
+- Story 렌더러는 AI 장식 결과를 `onArtReport`로 실행 계층에 전달합니다. Cloudflare 연동에서 비밀값을 가린 실패 응답 원문과 요청 정보를 구성하고, 장식 결과의 `cloudflareError`로 전달해 `.art.json`에 저장합니다. 실행 계층은 게시 결과와 장식 결과를 함께 `.run.json`과 실행 로그에 기록하고 Actions Summary에는 실패 요약을 표시하며, 장식 실패와 실제 게시 실패를 구분합니다.
 - 디자인 샘플은 `fixtures/design`, 실제 응답·오류 재현 자료는 `tests/fixtures`에 둡니다. 개발 스크립트에서 테스트 도우미를 가져오지 않습니다.
 - 참고 이미지는 `docs/design-references`, 실행에 필요한 이미지는 `frontend/assets`에 둡니다. 폰트 이동 시 라이선스를 함께 보존합니다.
 

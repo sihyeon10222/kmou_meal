@@ -45,7 +45,7 @@ for (const kind of ['combined', 'badaro', 'dormitory'] as const) {
             const title = document.querySelector('h1')!;
             const style = getComputedStyle(title);
             const context = document.createElement('canvas').getContext('2d')!;
-            context.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+            context.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
             const metrics = context.measureText(title.textContent!);
             const range = document.createRange(); range.selectNodeContents(title);
             return { top: range.getBoundingClientRect().top + metrics.fontBoundingBoxAscent - metrics.actualBoundingBoxAscent,
@@ -195,7 +195,7 @@ test('all four restaurants keep balanced margins and shared meal rows in every d
           const ink = (node: Element) => {
             const style = getComputedStyle(node);
             const context = document.createElement('canvas').getContext('2d')!;
-            context.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+            context.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
             context.letterSpacing = style.letterSpacing === 'normal' ? '0px' : style.letterSpacing;
             const metrics = context.measureText(node.textContent!);
             const text = document.createRange(); text.selectNodeContents(node);
@@ -256,7 +256,7 @@ test('all four restaurants keep balanced margins and shared meal rows in every d
           assert.equal(surface.radius, '48px'); assert.equal(surface.blur, 'none'); assert.notEqual(surface.shadow, 'none'); assert.match(surface.shadow, /inset/);
           assert.equal(surface.color, kind === 'snack' ? 'rgb(218, 233, 255)' : ['rgb(255, 255, 255)', 'rgb(218, 233, 255)', 'rgb(34, 89, 177)'][index]);
         });
-        assert.equal(Boolean(layout.notice), scenario === 'repost');
+        assert.equal(Boolean(layout.notice), Boolean(data.updatedOn));
         if (layout.notice) {
           assert.ok(layout.notice.top >= layout.headingBottom);
           assert.ok(layout.notice.bottom <= layout.weekday.top);
@@ -402,31 +402,98 @@ test('plus add-ons can move to their own line without splitting the main dish', 
   } finally { await browser.close(); await rm(dir, { recursive: true, force: true }); }
 });
 
-test('replacement colors only changed dishes red, matching the update notice', async () => {
+test('replacement italicizes only changed dishes while preserving original meal colors', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'kmou-highlight-'));
   const browser = await chromium.launch({ headless: true });
   try {
-    const data = weeklyDesignData('dormitory', 'repost');
-    await renderWeekly(data, dir);
     const page = await browser.newPage();
-    await page.setContent(await readFile(join(dir, `${data.week}-dormitory-weekly.html`), 'utf8'));
-    const colors = await page.evaluate(() => ({
-      notice: getComputedStyle(document.querySelector('.update-notice')!).color,
-      changed: [...document.querySelectorAll('.changed-menu')].map(node => getComputedStyle(node).color),
-      dinnerChanged: [...document.querySelectorAll('.dinner .changed-menu')].map(node => ({ color: getComputedStyle(node).color, background: getComputedStyle(node).backgroundColor })),
-      normal: [...document.querySelectorAll('.menu p:not(.changed-menu)')].map(node => getComputedStyle(node).color),
-    }));
-    assert.equal(colors.notice, 'rgb(255, 95, 95)');
-    assert.ok(colors.changed.length > 1);
-    assert.ok(colors.changed.every(color => color === colors.notice));
-    assert.ok(colors.dinnerChanged.length > 0);
-    colors.dinnerChanged.forEach(item => {
-      assert.equal(item.color, colors.notice);
-      assert.equal(item.background, 'rgba(0, 0, 0, 0)');
-    });
-    assert.ok(colors.normal.every(color => color !== colors.notice));
-    const initial = await weeklyHtml(data.pages[0]!, undefined, data.menuChanges);
-    assert.ok(!initial.includes('class="changed-menu"'));
+    for (const kind of designKinds) {
+      const data = weeklyDesignData(kind, 'repost');
+      await renderWeekly(data, dir);
+      await page.setContent(await readFile(join(dir, `${data.week}-${kind}-weekly.html`), 'utf8'));
+      const styles = await page.evaluate(() => {
+        const menuStyle = (node: Element) => {
+          const style = getComputedStyle(node);
+          const cell = getComputedStyle(node.closest('.cell')!);
+          return { color: style.color, expectedColor: cell.color, italic: style.fontStyle,
+            background: style.backgroundColor, font: style.fontFamily };
+        };
+        return {
+          notice: getComputedStyle(document.querySelector('.update-notice')!).color,
+          noticeStyle: getComputedStyle(document.querySelector('.update-notice')!).fontStyle,
+          range: getComputedStyle(document.querySelector('.range')!).color,
+          rangeStyle: getComputedStyle(document.querySelector('.range')!).fontStyle,
+          changed: [...document.querySelectorAll('.changed-menu')].map(menuStyle),
+          dinnerChanged: [...document.querySelectorAll('.dinner .changed-menu')].map(menuStyle),
+          normal: [...document.querySelectorAll('.menu p:not(.changed-menu)')].map(menuStyle),
+        };
+      });
+      assert.equal(styles.notice, 'rgb(255, 95, 95)');
+      assert.equal(styles.noticeStyle, 'italic');
+      assert.equal(styles.range, styles.notice);
+      assert.equal(styles.rangeStyle, 'normal');
+      assert.ok(styles.changed.length > 1);
+      styles.changed.forEach(item => {
+        assert.equal(item.italic, 'italic');
+        assert.equal(item.color, item.expectedColor);
+        assert.notEqual(item.color, styles.notice);
+        assert.equal(item.background, 'rgba(0, 0, 0, 0)');
+        assert.match(item.font, /Meal/);
+      });
+      if (kind !== 'snack') {
+        assert.ok(styles.dinnerChanged.length > 0);
+        assert.ok(styles.dinnerChanged.every(item => item.color === 'rgb(255, 255, 255)'));
+      }
+      assert.ok(styles.normal.length > 0);
+      assert.ok(styles.normal.every(item => item.italic === 'normal' && item.color === item.expectedColor));
+      const initial = await weeklyHtml(data.pages[0]!, undefined, data.menuChanges);
+      assert.ok(!initial.includes('class="changed-menu"'));
+      data.pages[0]!.days[0]!.sections[0]!.items = [];
+      await page.setContent(await weeklyHtml(data.pages[0]!, data.updatedOn, data.menuChanges));
+      assert.equal(await page.locator('.empty').evaluate(node => getComputedStyle(node).fontStyle), 'normal');
+    }
+  } finally { await browser.close(); await rm(dir, { recursive: true, force: true }); }
+});
+
+test('italic ink stays inside menu columns for long names and plus add-ons', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'kmou-italic-ink-'));
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage();
+    for (const kind of designKinds) {
+      const data = weeklyDesignData(kind, 'repost-long');
+      await renderWeekly(data, dir);
+      await page.setContent(await readFile(join(dir, `${data.week}-${kind}-weekly.html`), 'utf8'));
+      const ink = await page.evaluate(async () => {
+        await document.fonts.ready;
+        const context = document.createElement('canvas').getContext('2d')!;
+        const violations: string[] = [];
+        for (const item of document.querySelectorAll('.changed-menu')) {
+          const style = getComputedStyle(item);
+          context.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+          const box = item.closest('.menu')!.getBoundingClientRect();
+          const walker = document.createTreeWalker(item, NodeFilter.SHOW_TEXT);
+          const range = document.createRange();
+          for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+            let offset = 0;
+            for (const character of node.textContent!) {
+              range.setStart(node, offset);
+              offset += character.length;
+              range.setEnd(node, offset);
+              const rect = range.getBoundingClientRect();
+              const metrics = context.measureText(character);
+              if (rect.left - metrics.actualBoundingBoxLeft < box.left - 1
+                || rect.left + metrics.actualBoundingBoxRight > box.right + 1) violations.push(item.textContent!);
+            }
+          }
+        }
+        return { violations, wraps: document.querySelectorAll('.changed-menu .can-wrap').length,
+          addOns: [...document.querySelectorAll('.changed-menu .menu-part')].filter(node => node.textContent!.startsWith('+')).length };
+      });
+      assert.deepEqual(ink.violations, [], kind);
+      assert.ok(ink.wraps > 0, 'minimum-size fallback remains available for italic names');
+      assert.ok(ink.addOns > 0, 'plus add-ons also use the italic measurement');
+    }
   } finally { await browser.close(); await rm(dir, { recursive: true, force: true }); }
 });
 
