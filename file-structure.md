@@ -71,16 +71,17 @@ kmou_meal/
 │   │   └── support/safe-error.ts
 │   └── shared/
 │       ├── contracts/                  # menu·story·weekly·publishing·art
-│       └── dates.ts
-├── fixtures/design/                    # story-design·weekly-design
+│       ├── dates.ts
+│       └── weekly-completion.ts         # 주간 식당별 전체 등록 여부 순수 판정
+├── fixtures/design/                    # story-design·weekly-design·weekly-completion
 ├── tests/
 │   ├── frontend/                       # HTML·CSS·이미지 레이아웃
 │   ├── backend/                        # 게시·조회·수명·실행 정책
-│   ├── shared/                         # 날짜 계산
+│   ├── shared/                         # 날짜 계산·주간 완성 판정
 │   ├── fixtures/                       # 학교 응답 HTML·JSON
 │   └── helpers/                        # menus·menu-retries
 ├── scripts/
-│   ├── preview/                        # story-art·weekly-design·weekly-updates
+│   ├── preview/                        # story-art·weekly-design·weekly-updates·weekly-completion
 │   ├── ops/                            # build.mjs·sync-secrets.ts
 │   └── benchmark.ts
 ├── docs/

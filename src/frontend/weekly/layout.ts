@@ -39,6 +39,13 @@ export async function layoutWeekly(): Promise<void> {
   const visibleLeftMargin = titleBounds.left - sheet.getBoundingClientRect().left;
   heading.style.columnGap = `${headingGap + visibleLeftMargin - (ink(date).left - titleBounds.right)}px`;
   const headerBottom = Math.max(ink(title).bottom, ink(date).bottom);
+  const check = header.querySelector<SVGSVGElement>('.completion-check');
+  if (check) {
+    const bounds = check.getBoundingClientRect();
+    const dateBounds = ink(date);
+    check.style.transform = `translate(${dateBounds.right + visibleLeftMargin - bounds.left}px, ${(dateBounds.top + dateBounds.bottom - bounds.top - bounds.bottom) / 2}px)`;
+    if (check.getBoundingClientRect().right > sheet.clientWidth - headerInset + 1) throw new Error('주간 완성 표시가 이미지 영역을 초과합니다.');
+  }
   if (notice) {
     // Reuse the existing header/weekday gap; a repost never adds a header row.
     const bounds = ink(notice);
@@ -212,6 +219,12 @@ export async function layoutWeekly(): Promise<void> {
       cell.dataset.fontMode = caps[day] === null ? 'empty' : sizes[day] === levels.at(-1)
         ? 'normal' : sizes[day] === levels[0] ? 'small' : 'medium';
       cell.dataset.fontCap = caps[day] === null ? '' : String(caps[day]);
+      const empty = cell.querySelector<HTMLElement>('.empty');
+      if (empty) {
+        const box = cell.getBoundingClientRect();
+        const bounds = ink(empty);
+        cell.querySelector<HTMLElement>('.menu')!.style.transform = `translate(${(box.left + box.right - bounds.left - bounds.right) / 2}px, ${(box.top + box.bottom - bounds.top - bounds.bottom) / 2}px)`;
+      }
       if (!fitsWidth(cell) || !fitsHeight(cell)) throw overflow();
     });
   });

@@ -1,9 +1,13 @@
-.sheet { --page-margin: 24px; --header-inset: 64px; --header-gap: 64px; --meal-radius: var(--radius); height: 1440px; position: relative; overflow: hidden; }
+.sheet { --page-margin: 24px; --header-inset: 64px; --header-gap: 64px; --meal-radius: var(--radius); --complete: #22c55e; height: 1440px; position: relative; overflow: hidden; }
 header { position: absolute; top: var(--header-inset); left: var(--header-inset); right: var(--header-inset); }
 .heading-row { display: flex; align-items: baseline; gap: var(--header-inset); }
 h1 { flex-shrink: 0; font-size: 72px; line-height: 1.2; letter-spacing: -2px; margin: 0; font-weight: 800; white-space: nowrap; }
-.range { font-size: 64px; line-height: 1.2; font-weight: 400; letter-spacing: -1px; color: var(--muted); text-align: left; white-space: nowrap; }
+.date-group { display: flex; align-items: baseline; gap: var(--header-inset); flex-shrink: 0; }
+.range { font-size: 64px; line-height: 1.2; font-weight: 400; letter-spacing: -1px; color: #000; text-align: left; white-space: nowrap; }
+.completion-check { width: 48px; height: 48px; flex-shrink: 0; color: var(--complete); }
 .update-notice { position: absolute; top: 100%; left: 0; right: 0; margin: 0; font-size: 28px; line-height: 1.35; color: var(--changed); font-weight: 650; white-space: nowrap; }
+.update-notice[data-complete="true"], .notice-status[data-complete="true"] { color: var(--complete); }
+.notice-status[data-complete="false"] { color: var(--changed); }
 .calendar { position: absolute; bottom: var(--page-margin); left: var(--page-margin); right: var(--page-margin); display: grid; grid-template-columns: repeat(var(--days), minmax(0, 1fr)); }
 .day { display: grid; grid-template-rows: 48px repeat(var(--rows), minmax(0, 1fr)); row-gap: 24px; min-width: 0; min-height: 0; height: 100%; }
 .day-title { display: flex; align-items: center; justify-content: center; }
@@ -21,7 +25,7 @@ p { margin: 0 0 .25em; word-break: keep-all; overflow-wrap: normal; }
 p:last-child { margin-bottom: 0; }
 .menu-part, .no-break { white-space: nowrap; }
 .menu-part.can-wrap { white-space: normal; overflow-wrap: anywhere; }
-.empty { opacity: .8; white-space: nowrap; font-size: min(1em, 24px); text-align: center; }
+.empty { color: var(--changed); white-space: nowrap; font-size: min(1em, 24px); text-align: center; }
 
 .meal-surfaces { position: absolute; inset: 0; pointer-events: none; }
 .meal-surface { position: absolute; border-radius: var(--radius); }
@@ -30,4 +34,4 @@ p:last-child { margin-bottom: 0; }
 .changed-menu { position: relative; padding-inline-start: .5em; }
 .changed-menu::before { content: ''; position: absolute; inset-inline-start: 0; top: .7em; width: .22em; height: .22em; transform: translateY(-50%); border-radius: 50%; background: var(--changed); }
 
-.range.updated-range { color: var(--changed); }
+.sheet[data-complete="true"] .changed-menu::before { background: var(--complete); }

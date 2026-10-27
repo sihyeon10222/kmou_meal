@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import sharp from 'sharp';
 import { chromium } from 'playwright';
+import { load } from 'cheerio';
 import { createWeeklyFetcher } from '../../src/backend/features/weekly/fetch.js';
 import { weeklyRange } from '../../src/shared/dates.js';
 import { renderWeekly, weeklyHtml } from '../../src/backend/rendering/weekly-renderer.js';
@@ -12,6 +13,8 @@ import { coopMenu } from '../helpers/menus.js';
 import { publishableWeekly } from '../../src/backend/features/weekly/snapshot.js';
 import { layoutWeekly } from '../../src/frontend/weekly/layout.js';
 import { designKinds, designScenarios, weeklyDesignData } from '../../fixtures/design/weekly-design.js';
+import { weeklyCompletionDesignCases } from '../../fixtures/design/weekly-completion.js';
+import { weeklyCompletion } from '../../src/shared/weekly-completion.js';
 
 const range = weeklyRange('2026-09-20');
 const fetcher = createWeeklyFetcher({
@@ -146,8 +149,8 @@ test('compact ranges and update notices use the full panorama header', async () 
   const data = await fetcher('dormitory', range);
   const html = await weeklyHtml(data.pages[0]!, '2026-09-23');
   assert.match(html, /9\/21 ~ 9\/27/);
-  assert.equal(html.match(/<div class="update-notice">([^<]*)<\/div>/)?.[1], '9/23(수)에 식단표 변경됨');
-  assert.doesNotMatch(await weeklyHtml(data.pages[0]!), /식단표 변경됨/);
+  assert.equal(load(html)('.update-notice').text(), '9/23(수)에 식단표 완성됨');
+  assert.equal(load(await weeklyHtml(data.pages[0]!))('.update-notice').length, 0);
   const browser = await chromium.launch({ headless: true });
   try {
     const page = await browser.newPage({ viewport: { width: 2160, height: 1440 } });
@@ -162,7 +165,7 @@ test('compact ranges and update notices use the full panorama header', async () 
       return { noticeFont: getComputedStyle(document.querySelector('.update-notice')!).fontSize, noticeColor: getComputedStyle(document.querySelector('.update-notice')!).color, notice: rect('.update-notice'), calendar: rect('.calendar'), range: rect('.range'), title: rect('h1') };
     });
     assert.equal(boxes.noticeFont, '28px');
-    assert.equal(boxes.noticeColor, 'rgb(255, 95, 95)');
+    assert.equal(boxes.noticeColor, 'rgb(34, 197, 94)');
     assert.ok(Math.abs(boxes.notice.right - (2160 - 64)) <= 1);
     assert.ok(boxes.notice.top > boxes.title.top);
     assert.equal(boxes.notice.left, boxes.title.left);
@@ -206,6 +209,7 @@ test('all four restaurants keep balanced margins and shared meal rows in every d
           };
           const title = document.querySelector('h1')!;
           const date = document.querySelector('.range')!;
+          const check = document.querySelector('.completion-check');
           const notice = document.querySelector('.update-notice');
           const days = [...document.querySelectorAll('.day')].map(day => ({ ...rect(day),
             cells: [...day.querySelectorAll('.cell')].map(cell => {
@@ -214,6 +218,8 @@ test('all four restaurants keep balanced margins and shared meal rows in every d
               const style = getComputedStyle(cell);
               return { ...rect(cell), menu: rect(menu), heading: heading ? rect(heading) : null,
                 emptyFont: cell.querySelector('.empty') ? getComputedStyle(cell.querySelector('.empty')!).fontSize : null,
+                emptyInk: cell.querySelector('.empty') ? ink(cell.querySelector('.empty')!) : null,
+                emptyColor: cell.querySelector('.empty') ? getComputedStyle(cell.querySelector('.empty')!).color : null,
                 mode: (cell as HTMLElement).dataset.fontMode,
                 cap: Number((cell as HTMLElement).dataset.fontCap),
                 itemFonts: [...menu.querySelectorAll('p:not(.empty)')].map(item => parseFloat(getComputedStyle(item).fontSize)),
@@ -232,7 +238,8 @@ test('all four restaurants keep balanced margins and shared meal rows in every d
               };
             }),
           }));
-          return { title: ink(title), titleBox: rect(title), date: rect(date), dateInk: ink(date),
+          return { title: ink(title), titleBox: rect(title), date: rect(date), dateInk: ink(date), dateColor: getComputedStyle(date).color,
+            check: check ? rect(check) : null, complete: document.querySelector<HTMLElement>('.sheet')!.dataset.complete,
             headingBottom: Math.max(ink(title).bottom, ink(date).bottom), notice: notice ? ink(notice) : null,
             surfaces: [...document.querySelectorAll('.meal-surface')].map(node => ({ ...rect(node), color: getComputedStyle(node).backgroundColor, blur: getComputedStyle(node).backdropFilter, shadow: getComputedStyle(node).boxShadow, radius: getComputedStyle(node).borderRadius })),
             weekday: ink(document.querySelector('.weekday')!), weekdays: [...document.querySelectorAll('.weekday')].map(node => node.textContent), sheet: rect(document.querySelector('.sheet')!), calendar: rect(document.querySelector('.calendar')!), days };
@@ -244,6 +251,14 @@ test('all four restaurants keep balanced margins and shared meal rows in every d
         close(layout.sheet.width - layout.calendar.right, 24, 'table right');
         close(layout.sheet.height - layout.calendar.bottom, 24, 'table bottom');
         close(layout.dateInk.left - layout.title.right, layout.title.left, 'visible name/date gap matches left margin');
+        assert.equal(layout.dateColor, 'rgb(0, 0, 0)');
+        assert.equal(Boolean(layout.check), layout.complete === 'true');
+        if (layout.check) {
+          close(layout.check.width, 48, 'completion check width');
+          close(layout.check.height, 48, 'completion check height');
+          close(layout.check.left - layout.dateInk.right, layout.dateInk.left - layout.title.right, 'date/check visible gap matches name/date gap');
+          close((layout.check.top + layout.check.bottom) / 2, (layout.dateInk.top + layout.dateInk.bottom) / 2, 'date/check ink centers');
+        }
         close(layout.weekday.top - layout.headingBottom, 56, 'header/weekday visible gap is identical on reposts');
         assert.deepEqual(layout.weekdays, ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].slice(0, layout.days.length));
         close(layout.days[0]!.cells[0]!.top - layout.weekday.bottom, 32, 'weekday/card edge gap');
@@ -286,14 +301,16 @@ test('all four restaurants keep balanced margins and shared meal rows in every d
             assert.equal(cell.spacing, 'normal');
             assert.equal(cell.color, kind !== 'snack' && row === 2 ? 'rgb(255, 255, 255)' : 'rgb(24, 61, 68)');
             assert.deepEqual(cell.padding, ['32px', '16px', '16px', '16px']);
-            close(cell.menu.top - cell.top, 32, 'menu top alignment without a reserved heading row');
+            if (!cell.emptyFont) close(cell.menu.top - cell.top, 32, 'menu top alignment without a reserved heading row');
             if (cell.heading) {
               close((cell.heading.top + cell.heading.bottom) / 2, cell.top, 'label straddles the card boundary');
               assert.ok(cell.heading.bottom < cell.menu.top);
             }
             assert.ok(cell.bottom - cell.menu.bottom >= 16 - 0.1, 'minimum bottom padding');
-            assert.ok(cell.menu.left - cell.left >= 16 - 0.1);
-            assert.ok(cell.right - cell.menu.right >= 16 - 0.1);
+            if (!cell.emptyFont) {
+              assert.ok(cell.menu.left - cell.left >= 16 - 0.1);
+              assert.ok(cell.right - cell.menu.right >= 16 - 0.1);
+            }
             assert.equal(cell.overflow, false);
             for (const part of cell.parts) {
               assert.equal(part.overflow, false);
@@ -304,6 +321,9 @@ test('all four restaurants keep balanced margins and shared meal rows in every d
             if (cell.emptyFont) {
               assert.equal(cell.mode, 'empty', 'empty notices do not participate in font grouping');
               assert.equal(cell.emptyFont, ['dormitory', 'badaro'].includes(kind) ? '30px' : '24px');
+              assert.equal(cell.emptyColor, 'rgb(255, 95, 95)');
+              close((cell.emptyInk!.left + cell.emptyInk!.right) / 2, (cell.left + cell.right) / 2, 'empty horizontal ink center');
+              close((cell.emptyInk!.top + cell.emptyInk!.bottom) / 2, (cell.top + cell.bottom) / 2, 'empty vertical ink center');
             }
             if (scenario === 'empty') assert.ok(cell.font <= 24);
           }
@@ -416,13 +436,14 @@ test('plus add-ons can move to their own line without splitting the main dish', 
   } finally { await browser.close(); await rm(dir, { recursive: true, force: true }); }
 });
 
-test('replacement marks only changed dishes with red dots while preserving original meal text', async () => {
+test('replacement uses completion-colored dots while preserving original meal text and black dates', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'kmou-highlight-'));
   const browser = await chromium.launch({ headless: true });
   try {
     const page = await browser.newPage();
-    for (const kind of designKinds) {
+    for (const kind of designKinds) for (const complete of [true, false]) {
       const data = weeklyDesignData(kind, 'repost');
+      if (!complete) data.pages[0]!.days[0]!.sections[0]!.items = [];
       await renderWeekly(data, dir);
       await page.setContent(await readFile(join(dir, `${data.week}-${kind}-weekly.html`), 'utf8'));
       const styles = await page.evaluate(() => {
@@ -441,12 +462,12 @@ test('replacement marks only changed dishes with red dots while preserving origi
           rangeStyle: getComputedStyle(document.querySelector('.range')!).fontStyle,
           changed: [...document.querySelectorAll('.changed-menu')].map(menuStyle),
           dinnerChanged: [...document.querySelectorAll('.dinner .changed-menu')].map(menuStyle),
-          normal: [...document.querySelectorAll('.menu p:not(.changed-menu)')].map(menuStyle),
+          normal: [...document.querySelectorAll('.menu p:not(.changed-menu):not(.empty)')].map(menuStyle),
         };
       });
-      assert.equal(styles.notice, 'rgb(255, 95, 95)');
+      assert.equal(styles.notice, complete ? 'rgb(34, 197, 94)' : 'rgb(255, 95, 95)');
       assert.equal(styles.noticeStyle, 'normal');
-      assert.equal(styles.range, styles.notice);
+      assert.equal(styles.range, 'rgb(0, 0, 0)');
       assert.equal(styles.rangeStyle, 'normal');
       assert.ok(styles.changed.length > 1);
       styles.changed.forEach(item => {
@@ -475,6 +496,42 @@ test('replacement marks only changed dishes with red dots while preserving origi
         dot: getComputedStyle(node, '::before').content })), { font: 'normal', dot: 'none' });
     }
   } finally { await browser.close(); await rm(dir, { recursive: true, force: true }); }
+});
+
+test('combined images share accurate per-restaurant completion notices, including mixed states', async () => {
+  const cases = weeklyCompletionDesignCases();
+  const expected = [
+    ['combined-snack-full-teacher-full-snack', '학식 식단표 완성됨', ['true']],
+    ['combined-snack-partial-teacher-full-snack', '학식 식단표 업데이트됨', ['false']],
+    ['combined-snack-full-teacher-full-teacher', '교직원식당 식단표 완성됨', ['true']],
+    ['combined-snack-full-teacher-partial-teacher', '교직원식당 식단표 업데이트됨', ['false']],
+    ['combined-snack-full-teacher-full-snack-teacher', '학식&교직원식당 식단표 완성됨', ['true']],
+    ['combined-snack-partial-teacher-partial-snack-teacher', '학식&교직원식당 식단표 업데이트됨', ['false']],
+    ['combined-snack-full-teacher-partial-snack-teacher', '학식 식단표 완성됨 · 교직원식당 식단표 업데이트됨', ['true', 'false']],
+    ['combined-snack-partial-teacher-full-snack-teacher', '학식 식단표 업데이트됨 · 교직원식당 식단표 완성됨', ['false', 'true']],
+  ] as const;
+  for (const [id, notice, states] of expected) {
+    const data = cases.find(scenario => scenario.id === id)!.data;
+    const completion = weeklyCompletion(data.pages, data.monday);
+    const texts: string[] = [];
+    for (const page of data.pages) {
+      const $ = load(await weeklyHtml(page, data.updatedOn, data.menuChanges, data.updatedKinds, completion));
+      texts.push($('.update-notice').text());
+      assert.equal($('.completion-check').length, completion[page.kind] ? 1 : 0);
+      assert.deepEqual($('.notice-status').map((_, element) => $(element).attr('data-complete')).get(), [...states]);
+      assert.equal($('.update-notice').attr('data-complete'), String(states.every(state => state === 'true')));
+    }
+    assert.deepEqual(texts, Array(2).fill(`10/29(목)에 ${notice}`));
+  }
+  for (const id of ['combined-snack-full-teacher-partial-force', 'combined-snack-full-teacher-partial-legacy']) {
+    const data = cases.find(scenario => scenario.id === id)!.data;
+    const completion = weeklyCompletion(data.pages, data.monday);
+    for (const page of data.pages) {
+      const $ = load(await weeklyHtml(page, data.updatedOn, data.menuChanges, data.updatedKinds, completion));
+      assert.equal($('.update-notice').text(), `10/29(목)에 식단표 ${completion[page.kind] ? '완성됨' : '업데이트됨'}`);
+      assert.equal($('.changed-menu').length, 0);
+    }
+  }
 });
 
 test('change dots leave room for long names and plus add-ons inside menu columns', async () => {

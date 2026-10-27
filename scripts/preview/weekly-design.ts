@@ -32,7 +32,7 @@ function describeFonts(data: WeeklyPage, html: string): string[] {
 const root = resolve('output/weekly-redesign');
 const scenarios = designScenarios;
 const names = { dormitory: '기숙사', badaro: '승선생활관', snack: '학식', teacher: '교직원식당' };
-const labels = { normal: '일반 식단', empty: '빈 식단', repost: '재게시 · 변경 메뉴 빨간 점', 'repost-long': '재게시 · 긴 메뉴·추가 구성 빨간 점', partial: '일부 빈 식단', dense: '분량 편차', long: '긴 메뉴·추가 구성', 'one-long-day': '한 요일만 긴 메뉴', 'two-size': '글자 두 단계', 'three-size': '글자 세 단계 · 공간에 맞춰 자동 계산', 'near-size': '1~2px 차이는 한 크기로 통일' };
+const labels = { normal: '일반 식단', empty: '빈 식단', repost: '재게시 · 완성된 식단 초록 점', 'repost-long': '재게시 · 긴 메뉴·추가 구성 초록 점', partial: '일부 빈 식단', dense: '분량 편차', long: '긴 메뉴·추가 구성', 'one-long-day': '한 요일만 긴 메뉴', 'two-size': '글자 두 단계', 'three-size': '글자 세 단계 · 공간에 맞춰 자동 계산', 'near-size': '1~2px 차이는 한 크기로 통일' };
 const sections: string[] = [];
 let comparisonNav = '';
 const revision = Date.now();
@@ -108,3 +108,4 @@ await writeFile(resolve(root, 'index.html'), `<!doctype html><html lang="ko"><me
 console.log(root);
 
 await import("./weekly-updates.js");
+await import("./weekly-completion.js");
