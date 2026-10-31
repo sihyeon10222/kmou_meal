@@ -27,8 +27,8 @@ test('actual free space selects maximum decoration, shrinks to fit, and omits be
   const full = findArtPlacement({ ...layout, meals: { ...layout.meals, lunch: { ...layout.meals.lunch!, y: 700, height: 600 } }, obstacles: [] }, ['lunch', 'dinner'])!;
   assert.equal(full.width, ART_MAX_WIDTH);
   assert.equal(full.character.width, 340 * 1.3);
-  assert.equal(full.bubbles.lunch!.width, 250 * 1.2);
-  assert.equal(full.bubbles.dinner!.width, 250 * 1.2);
+  assert.equal(full.bubbles.lunch!.width, 360);
+  assert.equal(full.bubbles.dinner!.width, 360);
   assert.ok(full.bubbles.lunch!.y > full.bubbles.dinner!.y);
   const narrow = { ...layout, obstacles: [{ x: 0, y: 0, width: 710, height: 1920 }] };
   const fit = findArtPlacement(narrow, ['lunch', 'dinner'])!;
@@ -51,8 +51,38 @@ test('different restaurant card heights share the approved Badaro canvas anchor'
     assert.deepEqual(placement, placements[0]);
     assert.equal(placement!.character.x, 606);
     assert.equal(placement!.character.y, 1223);
-    assert.equal(placement!.bubbles.lunch!.y, 951);
-    assert.equal(placement!.bubbles.dinner!.y, 861);
+    assert.equal(placement!.bubbles.lunch!.y, 890);
+    assert.equal(placement!.bubbles.dinner!.y, 800);
+  }
+});
+
+test('larger clouds move around a long first Lunch line without changing the menu layout', () => {
+  const obstacle = { x: 64, y: 998, width: 398, height: 70 };
+  const crowded = {
+    ...layout,
+    meals: { lunch: { x: 32, y: 941, width: 1016, height: 457 }, dinner: { x: 32, y: 1431, width: 1016, height: 457 } },
+    obstacles: [obstacle],
+  };
+  const original = structuredClone(crowded);
+  const fit = findArtPlacement(crowded, ['lunch', 'dinner'])!;
+  assert.ok(fit.bubbles.lunch!.width > 300);
+  assert.ok(fit.bubbles.dinner!.width > 300);
+  assert.ok(fit.character.width >= 436, 'mascot does not shrink to make room for cloud growth');
+  assert.ok(fit.bubbles.lunch!.y >= obstacle.y + obstacle.height + 16);
+  for (const part of [fit.character, ...Object.values(fit.bubbles).flatMap(bubbleCollisionParts)]) {
+    assert.ok(!intersects(part, obstacle, 16));
+  }
+  assert.deepEqual(crowded, original);
+});
+
+test('a single meal also enlarges its cloud while preserving the mascot size', () => {
+  for (const meal of ['lunch', 'dinner'] as const) {
+    const fit = findArtPlacement({
+      ...layout, meals: { [meal]: { x: 32, y: 500, width: 1016, height: 1388 } }, obstacles: [],
+    }, [meal])!;
+    assert.equal(Object.keys(fit.bubbles).length, 1);
+    assert.equal(fit.bubbles[meal]!.width, Math.round(312 * 1.2));
+    assert.equal(fit.character.width, 442);
   }
 });
 

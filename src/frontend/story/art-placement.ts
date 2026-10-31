@@ -11,10 +11,11 @@ export interface ArtPlacement {
   bubbles: Partial<Record<ArtMeal, ArtRect>>;
 }
 
-export const ART_MAX_WIDTH = 610;
-export const ART_MIN_WIDTH = 312;
+export const ART_MAX_WIDTH = 678;
+export const ART_MIN_WIDTH = 348;
 export const ART_TEXT_GAP = 16;
 const CHARACTER_RATIO = 1149 / 970;
+const BUBBLE_MAX_GROWTH = .2;
 
 export function bubbleBodyHeight(box: ArtRect): number {
   return Math.round(box.height - 72 * Math.max(.6, box.width / 375));
@@ -32,6 +33,20 @@ export function bubbleCollisionParts(box: ArtRect): ArtRect[] {
 export function intersects(a: ArtRect, b: ArtRect, gap = 0): boolean {
   return a.x < b.x + b.width + gap && a.x + a.width + gap > b.x
     && a.y < b.y + b.height + gap && a.y + a.height + gap > b.y;
+}
+
+/** The compositor fits the dish inside the central 72% of the cloud body. */
+function foodBounds(box: ArtRect): ArtRect {
+  const height = bubbleBodyHeight(box);
+  return { x: box.x + box.width * .14, y: box.y + height * .14, width: box.width * .72, height: height * .72 };
+}
+
+/** The supplied mascot's upper-left corner is transparent; its head starts to the right. */
+function characterContent(box: ArtRect): ArtRect[] {
+  return [
+    { x: box.x + box.width * .25, y: box.y, width: box.width * .75, height: box.height * .2 },
+    { ...box, y: box.y + box.height * .2, height: box.height * .8 },
+  ];
 }
 
 /** Resize only the decoration. Menu positions, font sizes, and card heights never change. */
@@ -52,24 +67,47 @@ export function findArtPlacement(layout: StoryArtLayout, meals: ArtMeal[]): ArtP
     const positions: number[] = [Math.round(Math.max(minimumY, Math.min(preferred, bottom - height)))];
     for (let y = Math.ceil(minimumY); y <= bottom - height; y += 8) positions.push(y);
     positions.sort((a, b) => Math.abs(a - preferred) - Math.abs(b - preferred));
-    for (const y of positions) {
-      // The supplied example uses the right edge; small horizontal shifts can avoid long dishes.
+    const anchors = positions.flatMap(y => {
+      const result = [];
       for (let inset = 32; inset <= 96; inset += 8) {
         const x = layout.width - inset - width;
+        const character: ArtRect = {
+          x: Math.round(x + 236 * scale), y: Math.round(y + 532 * scale),
+          width: Math.round(442 * scale), height: characterHeight,
+        };
+        // This check is independent of cloud growth and the Lunch offset.
+        if (character.y + character.height <= bottom + 1
+          && layout.obstacles.every(obstacle => !intersects(character, obstacle, ART_TEXT_GAP))) {
+          result.push({ x, y, character });
+        }
+      }
+      return result;
+    });
+    // Enlarge the clouds first, retaining the mascot's size and right-hand anchor.
+    // If text limits the space, reduce cloud growth before shrinking the whole group.
+    for (let growth = BUBBLE_MAX_GROWTH; growth >= -.001; growth -= .02) {
+      const progress = Math.max(0, growth) / BUBBLE_MAX_GROWTH;
+      const lerp = (small: number, large: number) => small + (large - small) * progress;
+      for (const { x, y, character } of anchors) for (let lunchOffset = 0; lunchOffset <= (meals.length === 2 ? 96 : 0); lunchOffset += 8) {
         const box = (dx: number, dy: number, w: number, h: number): ArtRect => ({
           x: Math.round(x + dx * scale), y: Math.round(y + dy * scale),
           width: Math.round(w * scale), height: Math.round(h * scale),
         });
-        const character = box(168, 532, 442, 442 * CHARACTER_RATIO);
         const bubbles: Partial<Record<ArtMeal, ArtRect>> = {};
         meals.forEach(meal => { bubbles[meal] = meals.length === 1
-          ? box(259, 180, 312, 372)
-          : meal === 'lunch' ? box(38, 260, 300, 358) : box(273, 170, 300, 358); });
-        const parts = [character, ...Object.values(bubbles)];
-        if (parts.every(part => part.x >= 32 && part.y >= top && part.x + part.width <= layout.width - 32
+          ? box(327 - 312 * Math.max(0, growth), lerp(180, 118), 312 * (1 + Math.max(0, growth)), lerp(372, 446))
+          : meal === 'lunch' ? box(lerp(80, 0), lerp(260, 199) + lunchOffset, lerp(300, 360), lerp(358, 430))
+            : box(lerp(341, 318), lerp(170, 109), lerp(300, 360), lerp(358, 430)); });
+        const clouds = Object.values(bubbles);
+        const parts = [character, ...clouds];
+        // The enlarged top may use empty space just above the Lunch card, but
+        // header, labels and every text line remain protected by the same 16px gap.
+        if (parts.every(part => part.x >= 32 && part.y >= top - 72 * scale * progress && part.x + part.width <= layout.width - 32
           && part.y + part.height <= bottom + 1)
-          && [character, ...Object.values(bubbles).flatMap(bubbleCollisionParts)].every(part =>
-            layout.obstacles.every(obstacle => !intersects(part, obstacle, ART_TEXT_GAP)))) {
+          && clouds.flatMap(bubbleCollisionParts).every(part =>
+            layout.obstacles.every(obstacle => !intersects(part, obstacle, ART_TEXT_GAP)))
+          && clouds.every((cloud, index) => characterContent(character).every(part => !intersects(foodBounds(cloud), part))
+            && clouds.every((other, otherIndex) => index === otherIndex || !intersects(foodBounds(cloud), { ...other, height: bubbleBodyHeight(other) })))) {
           return { width, character, bubbles };
         }
       }

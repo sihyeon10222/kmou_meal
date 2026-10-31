@@ -34,4 +34,5 @@ p:last-child { margin-bottom: 0; }
 .changed-menu { position: relative; padding-inline-start: .5em; }
 .changed-menu::before { content: ''; position: absolute; inset-inline-start: 0; top: .7em; width: .22em; height: .22em; transform: translateY(-50%); border-radius: 50%; background: var(--changed); }
 
-.sheet[data-complete="true"] .changed-menu::before { background: var(--complete); }
+/* Grow the painted circle inside the existing .5em gutter; text metrics stay unchanged. */
+.sheet[data-complete="true"] .changed-menu::before { width: .3em; height: .3em; background: var(--complete); }

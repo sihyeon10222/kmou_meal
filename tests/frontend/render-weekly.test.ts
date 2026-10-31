@@ -452,7 +452,7 @@ test('replacement uses completion-colored dots while preserving original meal te
           const cell = getComputedStyle(node.closest('.cell')!);
           const dot = getComputedStyle(node, '::before');
           return { color: style.color, expectedColor: cell.color, fontStyle: style.fontStyle,
-            background: style.backgroundColor, font: style.fontFamily,
+            background: style.backgroundColor, font: style.fontFamily, fontSize: parseFloat(style.fontSize), inset: parseFloat(style.paddingInlineStart),
             dot: { content: dot.content, color: dot.backgroundColor, width: dot.width, height: dot.height, radius: dot.borderRadius } };
         };
         return {
@@ -481,6 +481,8 @@ test('replacement uses completion-colored dots while preserving original meal te
         assert.ok(parseFloat(item.dot.width) > 0);
         assert.equal(item.dot.width, item.dot.height);
         assert.equal(item.dot.radius, '50%');
+        assert.ok(Math.abs(parseFloat(item.dot.width) - item.fontSize * (complete ? .3 : .22)) <= .05);
+        assert.ok(Math.abs(item.inset - item.fontSize * .5) <= .05, 'larger green dots retain the existing text gutter');
       });
       if (kind !== 'snack') {
         assert.ok(styles.dinnerChanged.length > 0);
@@ -496,6 +498,31 @@ test('replacement uses completion-colored dots while preserving original meal te
         dot: getComputedStyle(node, '::before').content })), { font: 'normal', dot: 'none' });
     }
   } finally { await browser.close(); await rm(dir, { recursive: true, force: true }); }
+});
+
+test('larger green dots preserve menu font groups, wrapping and row heights', async () => {
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage();
+    for (const kind of designKinds) for (const scenario of ['repost', 'repost-long'] as const) {
+      const data = weeklyDesignData(kind, scenario);
+      const html = await weeklyHtml(data.pages[0]!, data.updatedOn, data.menuChanges, data.updatedKinds);
+      const measure = async (diameter: number) => {
+        await page.setContent(html);
+        await page.addStyleTag({ content: `.sheet[data-complete="true"] .changed-menu::before { width: ${diameter}em; height: ${diameter}em; }` });
+        await page.addScriptTag({ content: 'globalThis.__name ??= value => value;' });
+        await page.evaluate(layoutWeekly);
+        return page.locator('.cell').evaluateAll(cells => cells.map(cell => ({
+          font: getComputedStyle(cell.querySelector('.menu')!).fontSize,
+          cap: (cell as HTMLElement).dataset.fontCap,
+          mode: (cell as HTMLElement).dataset.fontMode,
+          height: cell.getBoundingClientRect().height,
+          wrapped: cell.querySelectorAll('.can-wrap').length,
+        })));
+      };
+      assert.deepEqual(await measure(.3), await measure(.22), `${kind}: ${scenario}`);
+    }
+  } finally { await browser.close(); }
 });
 
 test('combined images share accurate per-restaurant completion notices, including mixed states', async () => {
@@ -557,7 +584,8 @@ test('change dots leave room for long names and plus add-ons inside menu columns
           const dotTop = dotMiddle - parseFloat(dot.height) / 2;
           const dotBottom = dotMiddle + parseFloat(dot.height) / 2;
           const textLeft = itemBox.left + parseFloat(style.paddingInlineStart);
-          if (dotLeft < box.left - 1 || dotRight > textLeft - parseFloat(style.fontSize) * .28 + 1
+          const minimumGap = document.querySelector<HTMLElement>('.sheet')!.dataset.complete === 'true' ? .2 : .28;
+          if (dotLeft < box.left - 1 || dotRight > textLeft - parseFloat(style.fontSize) * minimumGap + 1
             || dotTop < itemBox.top || dotBottom > itemBox.top + parseFloat(style.lineHeight)) violations.push(item.textContent!);
           const range = document.createRange();
           range.selectNodeContents(item);
