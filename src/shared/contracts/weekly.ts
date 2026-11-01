@@ -1,6 +1,6 @@
 import type { MenuSection } from './menu.js';
 
-export const WEEKLY_KINDS = ['combined', 'badaro', 'dormitory'] as const;
+export const WEEKLY_KINDS = ['badaro', 'combined', 'dormitory'] as const;
 export type WeeklyKind = typeof WEEKLY_KINDS[number];
 export type WeeklyPageKind = 'snack' | 'teacher' | 'badaro' | 'dormitory';
 /** Derived display state; never written into menu snapshots. */

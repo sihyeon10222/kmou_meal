@@ -155,7 +155,8 @@ test('sequential feed order, normal dedup and force override', async () => {
   const events: string[] = []; const deps = runDeps(events);
   deps.published = async (_, kind) => kind === 'combined' ? oldRecord(kind) : undefined;
   const results = await runWeeklyAt(range, 'all', false, false, deps);
-  assert.deepEqual(results.map(result => result.status), ['skipped', 'published', 'published']);
+  assert.deepEqual(results.map(result => result.kind), ['badaro', 'combined', 'dormitory']);
+  assert.deepEqual(results.map(result => result.status), ['published', 'skipped', 'published']);
   assert.deepEqual(events.filter(value => value.startsWith('post:')), ['post:badaro', 'post:dormitory']);
   events.length = 0;
   await runWeeklyAt(range, 'combined', false, true, deps);
@@ -179,12 +180,12 @@ test('failed feed does not stop later feeds; rerun skips published kinds', async
     return { mediaId: 'id', skipped: false };
   };
   const first = await runWeeklyAt(range, 'all', false, false, deps);
-  assert.deepEqual(first.map(result => result.status), ['published', 'failed', 'published']);
+  assert.deepEqual(first.map(result => result.status), ['failed', 'published', 'published']);
   events.length = 0;
   badaroReady = true;
   const second = await runWeeklyAt(range, 'all', false, false, deps);
-  assert.deepEqual(second.map(result => result.status), ['skipped', 'published', 'skipped']);
-  assert.deepEqual(events, ['fetch:combined', 'fetch:badaro', 'render:badaro', 'post:badaro', 'fetch:dormitory']);
+  assert.deepEqual(second.map(result => result.status), ['published', 'skipped', 'skipped']);
+  assert.deepEqual(events, ['fetch:badaro', 'render:badaro', 'post:badaro', 'fetch:combined', 'fetch:dormitory']);
 });
 
 test('메뉴가 전혀 없으면 해당 게시물만 대기한다', async () => {
@@ -205,7 +206,7 @@ test('통합 게시물은 메뉴 있는 식당 한 장만 올리고 다른 두 �
     ] } : data(kind);
   const result = await runWeeklyAt(range, 'all', false, false, deps);
   assert.deepEqual(result.map(item => item.status), ['published', 'published', 'published']);
-  assert.deepEqual(events.filter(event => event.startsWith('post:')), ['post:combined', 'post:badaro', 'post:dormitory']);
+  assert.deepEqual(events.filter(event => event.startsWith('post:')), ['post:badaro', 'post:combined', 'post:dormitory']);
   const prepared = publishableWeekly(await deps.fetch('combined', range));
   assert.deepEqual(prepared?.pages.map(page => page.kind), ['teacher']);
   assert.match(prepared?.caption ?? '', /#해양대교직원식당/);
