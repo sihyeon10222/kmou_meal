@@ -7,6 +7,7 @@ import sharp from 'sharp';
 import { chromium } from 'playwright';
 import { load } from 'cheerio';
 import { createWeeklyFetcher } from '../../src/backend/features/weekly/fetch.js';
+import { createResidenceMenuFetcher } from '../../src/backend/integrations/kmou/residence.js';
 import { weeklyRange } from '../../src/shared/dates.js';
 import { renderWeekly, weeklyHtml } from '../../src/backend/rendering/weekly-renderer.js';
 import { coopMenu } from '../helpers/menus.js';
@@ -135,6 +136,53 @@ test('괄호 안 날짜 범위와 닫는 괄호는 한 줄 단위로 유지한�
   const html = await weeklyHtml(data.pages[0]!);
   assert.match(html, /추석연휴<span class="no-break">\(9\/24~27\)<\/span>/);
   assert.doesNotMatch(html, /<wbr>\)/);
+});
+test('긴 기숙사 괄호 재료 목록은 최소 크기에서 줄바꿈하고 짧은 날짜는 유지한다', async t => {
+  const response: unknown = JSON.parse(await readFile(new URL('../fixtures/dormitory-2026-11-04.json', import.meta.url), 'utf8'));
+  t.mock.method(globalThis, 'fetch', async () => Response.json(response));
+  const fixtureFetcher = createWeeklyFetcher({
+    dormitory: createResidenceMenuFetcher('dorm'), badaro: async () => null, coop: async () => coopMenu,
+  });
+  const data = await fixtureFetcher('dormitory', weeklyRange('2026-11-04'));
+  data.pages[0]!.days[2]!.sections[1]!.items[0] += '(11/4)';
+  const dir = await mkdtemp(join(tmpdir(), 'kmou-weekly-bracket-'));
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage({ viewport: { width: 2160, height: 1440 } });
+    for (const repost of [false, true]) {
+      if (repost) {
+        data.updatedOn = '2026-11-01';
+        data.menuChanges = [{ kind: 'dormitory', date: '2026-11-04', section: 'lunch', indexes: [1] }];
+      }
+      const rendered = await renderWeekly(data, dir);
+      assert.equal(rendered.images.length, 2);
+      await page.setContent(await readFile(join(dir, `${data.week}-dormitory-weekly.html`), 'utf8'));
+      const notes = await page.locator('.no-break').evaluateAll(async nodes => {
+        await document.fonts.ready;
+        return nodes.map(node => {
+          const range = document.createRange(); range.selectNodeContents(node);
+          const rects = [...range.getClientRects()];
+          const item = node.closest('p')!;
+          const menu = item.closest('.menu')!.getBoundingClientRect();
+          const textLeft = item.getBoundingClientRect().left + parseFloat(getComputedStyle(item).paddingInlineStart);
+          return { text: node.textContent, font: getComputedStyle(node).fontSize,
+            wraps: node.classList.contains('can-wrap'), lines: new Set(rects.map(rect => Math.round(rect.top))).size,
+            inside: rects.every(rect => rect.left >= textLeft - 1 && rect.right <= menu.right + 1),
+            changed: item.classList.contains('changed-menu') };
+        });
+      });
+      const ingredients = notes.find(note => note.text === '(햄버거빵/치즈/패티/양상추/토마토)')!;
+      assert.equal(ingredients.font, '18px');
+      assert.equal(ingredients.wraps, true);
+      assert.ok(ingredients.lines > 1);
+      assert.equal(ingredients.inside, true, 'wrapped notes respect the change-dot gutter');
+      assert.equal(ingredients.changed, repost);
+      const date = notes.find(note => note.text === '(11/4)')!;
+      assert.equal(date.wraps, false);
+      assert.equal(date.lines, 1);
+      assert.equal(date.inside, true);
+    }
+  } finally { await browser.close(); await rm(dir, { recursive: true, force: true }); }
 });
 test('overflow fails before returning publishable images', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'kmou-weekly-overflow-'));

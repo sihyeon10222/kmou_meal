@@ -108,6 +108,7 @@ kmou_meal/
 - AI 요청은 Cloudflare 연동, 캐시는 `rendering/art/cache.ts`, 픽셀 처리는 `image-processing.ts`, 합성은 `bubble-compositor.ts`로 나눕니다. 말풍선 내부에는 글자·아이콘 없이 확대된 음식 이미지만 중앙에 합성합니다.
 - Story 렌더러는 AI 장식 결과를 `onArtReport`로 실행 계층에 전달합니다. Cloudflare 연동에서 비밀값을 가린 실패 응답 원문과 요청 정보를 구성하고, 장식 결과의 `cloudflareError`로 전달해 `.art.json`에 저장합니다. 실행 계층은 게시 결과와 장식 결과를 함께 `.run.json`과 실행 로그에 기록하고 Actions Summary에는 실패 요약을 표시하며, 장식 실패와 실제 게시 실패를 구분합니다.
 - 디자인 샘플은 `fixtures/design`, 실제 응답·오류 재현 자료는 `tests/fixtures`에 둡니다. 개발 스크립트에서 테스트 도우미를 가져오지 않습니다.
+- `tests/fixtures/dormitory-2026-11-04.json`은 긴 괄호 재료 목록으로 주간 렌더링이 실패했던 기숙사 응답의 해당 날짜 행입니다. 최소 크기에서도 넘치는 괄호 내용만 줄바꿈하는 회귀 자료로 사용합니다.
 - 참고 이미지는 `docs/design-references`, 실행에 필요한 이미지는 `frontend/assets`에 둡니다. 폰트 이동 시 라이선스를 함께 보존합니다.
 
 ## 진입점과 빌드

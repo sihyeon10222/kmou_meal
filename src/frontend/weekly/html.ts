@@ -7,7 +7,8 @@ export interface WeeklyTemplateAssets { css: string; font: string; design: strin
 
 const dish = (text: string) => {
   const parts = [''];
-  // Keep bracketed notes intact; only a top-level + offers an optional break.
+  // Keep bracketed notes intact until layout measures minimum-size overflow;
+  // only a top-level + offers an optional break before that fallback.
   for (const token of text.split(/(\([^()]*\)|\[[^\[\]]*\]|\{[^{}]*\})/u)) {
     if (/^(\([^()]*\)|\[[^\[\]]*\]|\{[^{}]*\})$/u.test(token)) {
       parts[parts.length - 1] += `<span class="no-break">${escapeHtml(token)}</span>`;

@@ -24,7 +24,7 @@ h2 { position: absolute; top: -14px; left: 16px; font-size: 20px; line-height: 2
 p { margin: 0 0 .25em; word-break: keep-all; overflow-wrap: normal; }
 p:last-child { margin-bottom: 0; }
 .menu-part, .no-break { white-space: nowrap; }
-.menu-part.can-wrap { white-space: normal; overflow-wrap: anywhere; }
+.menu-part.can-wrap, .no-break.can-wrap { white-space: normal; overflow-wrap: anywhere; }
 .empty { color: var(--changed); white-space: nowrap; font-size: min(1em, 24px); text-align: center; }
 
 .meal-surfaces { position: absolute; inset: 0; pointer-events: none; }

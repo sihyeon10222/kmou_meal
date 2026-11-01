@@ -136,6 +136,15 @@ export async function layoutWeekly(): Promise<void> {
           if (part.getBoundingClientRect().width > usable + 1) {
             part.classList.add('can-wrap');
             originalParts[partIndex]!.classList.add('can-wrap');
+            // Keep short notes intact, but an oversized bracketed ingredient
+            // list must also wrap inside the minimum-size fallback.
+            const originalNotes = originalParts[partIndex]!.querySelectorAll('.no-break');
+            part.querySelectorAll<HTMLElement>('.no-break').forEach((note, noteIndex) => {
+              if (note.getBoundingClientRect().width > usable + 1) {
+                note.classList.add('can-wrap');
+                originalNotes[noteIndex]!.classList.add('can-wrap');
+              }
+            });
             needsWrap[index] = true;
           }
         });
