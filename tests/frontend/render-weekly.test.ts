@@ -137,7 +137,7 @@ test('괄호 안 날짜 범위와 닫는 괄호는 한 줄 단위로 유지한�
   assert.match(html, /추석연휴<span class="no-break">\(9\/24~27\)<\/span>/);
   assert.doesNotMatch(html, /<wbr>\)/);
 });
-test('긴 기숙사 괄호 재료 목록은 최소 크기에서 줄바꿈하고 짧은 날짜는 유지한다', async t => {
+test('긴 기숙사 괄호 재료 목록은 줄바꿈해 30px로 표시하고 짧은 날짜는 유지한다', async t => {
   const response: unknown = JSON.parse(await readFile(new URL('../fixtures/dormitory-2026-11-04.json', import.meta.url), 'utf8'));
   t.mock.method(globalThis, 'fetch', async () => Response.json(response));
   const fixtureFetcher = createWeeklyFetcher({
@@ -172,7 +172,7 @@ test('긴 기숙사 괄호 재료 목록은 최소 크기에서 줄바꿈하고 
         });
       });
       const ingredients = notes.find(note => note.text === '(햄버거빵/치즈/패티/양상추/토마토)')!;
-      assert.equal(ingredients.font, '18px');
+      assert.equal(ingredients.font, '30px');
       assert.equal(ingredients.wraps, true);
       assert.ok(ingredients.lines > 1);
       assert.equal(ingredients.inside, true, 'wrapped notes respect the change-dot gutter');
@@ -279,8 +279,14 @@ test('all four restaurants keep balanced margins and shared meal rows in every d
                 parts: [...menu.querySelectorAll('.menu-part, .empty')].map(part => {
                   const range = document.createRange(); range.selectNodeContents(part);
                   const lines = [...range.getClientRects()];
+                  const font = getComputedStyle(part);
+                  const context = document.createElement('canvas').getContext('2d')!;
+                  context.font = `${font.fontStyle} ${font.fontWeight} 18px ${font.fontFamily}`;
+                  const dotGutter = part.closest('p')!.classList.contains('changed-menu') ? 9 : 0;
                   return { wraps: new Set(lines.map(line => Math.round(line.top))).size > 1,
                     fallback: part.classList.contains('can-wrap'),
+                    minimumWidth: context.measureText(part.textContent!).width,
+                    minimumUsable: menu.getBoundingClientRect().width - dotGutter,
                     overflow: lines.some(line => line.right > menu.getBoundingClientRect().right + 1) };
                 }),
               };
@@ -362,7 +368,7 @@ test('all four restaurants keep balanced margins and shared meal rows in every d
             assert.equal(cell.overflow, false);
             for (const part of cell.parts) {
               assert.equal(part.overflow, false);
-              if (part.fallback) assert.equal(cell.font, 18, 'only wrap ordinary names at the minimum font');
+              if (part.fallback) assert.ok(part.minimumWidth > part.minimumUsable + 1, 'only wrap names that cannot fit on one line at 18px');
               else assert.equal(part.wraps, false, 'ordinary names stay intact');
             }
             assert.equal(cell.background, 'rgba(0, 0, 0, 0)', 'columns share the row surface');

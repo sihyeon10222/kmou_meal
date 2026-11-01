@@ -123,7 +123,6 @@ export async function layoutWeekly(): Promise<void> {
     });
     try {
       copies.forEach(copy => setSize(copy, copy.querySelector('.empty') ? 24 : 18));
-      const needsWrap = copies.map(() => false);
       copies.forEach((copy, index) => {
         const menu = copy.querySelector<HTMLElement>('.menu')!;
         const originalParts = cells[index]!.querySelectorAll('.menu-part');
@@ -145,16 +144,16 @@ export async function layoutWeekly(): Promise<void> {
                 originalNotes[noteIndex]!.classList.add('can-wrap');
               }
             });
-            needsWrap[index] = true;
           }
         });
       });
       if (!copies.every(fitsWidth)) throw overflow();
       const minimum = Math.max(...copies.map(copy => copy.getBoundingClientRect().height));
-      // Only the day containing an unavoidably long name is pinned to 18px.
-      const widthCaps = copies.map((copy, index) => {
+      // Once wrapping is unavoidable, measure the wrapped content up to 30px.
+      // The shared row allocation and final height check still limit its size.
+      const widthCaps = copies.map(copy => {
         if (copy.querySelector('.empty')) return null;
-        for (let size = needsWrap[index] ? 18 : 30; size >= 18; size--) {
+        for (let size = 30; size >= 18; size--) {
           setSize(copy, size);
           if (fitsWidth(copy)) return size;
         }
