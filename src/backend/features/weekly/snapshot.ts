@@ -41,7 +41,36 @@ export function hasFutureAddition(data: WeeklyData, previous: WeeklyPage[], toda
   })));
 }
 
-/** Use the latest full week, comparing replacements against the last successful post. */
+/** Retain registered past meals; only empty past cells may receive late menus. */
+function preservePastMenus(pages: WeeklyPage[], previous: WeeklyPage[], today: string): void {
+  for (const savedPage of previous) {
+    const pastDays = savedPage.days.filter(day => day.date < today && day.sections.some(section => section.items.some(item => item.trim())));
+    if (!pastDays.length) continue;
+    let page = pages.find(candidate => candidate.kind === savedPage.kind);
+    if (!page) {
+      page = structuredClone(savedPage);
+      page.days.forEach(day => day.sections.forEach(section => { section.items = []; }));
+      if (page.kind === 'snack') pages.unshift(page);
+      else pages.push(page);
+    }
+    for (const savedDay of pastDays) {
+      let day = page.days.find(candidate => candidate.date === savedDay.date);
+      if (!day) {
+        day = structuredClone(savedDay);
+        page.days.push(day);
+      }
+      for (const savedSection of savedDay.sections) {
+        if (!savedSection.items.some(item => item.trim())) continue;
+        const section = day.sections.find(candidate => candidate.key === savedSection.key);
+        if (section) section.items = structuredClone(savedSection.items);
+        else day.sections.push(structuredClone(savedSection));
+      }
+    }
+    page.days.sort((left, right) => left.date.localeCompare(right.date));
+  }
+}
+
+/** Prepare the actual reposted week before comparing it with the last successful post. */
 export function prepareWeekly(data: WeeklyData, previous: WeeklyPage[] | undefined, today: string, replacement: boolean): WeeklyData | undefined {
   const prepared = structuredClone(data);
   delete prepared.updatedOn;
@@ -49,6 +78,7 @@ export function prepareWeekly(data: WeeklyData, previous: WeeklyPage[] | undefin
   delete prepared.updatedKinds;
   if (replacement) prepared.updatedOn = today;
   if (replacement && previous) {
+    preservePastMenus(prepared.pages, previous, today);
     const changes: NonNullable<WeeklyData['menuChanges']> = [];
     const normalize = (item: string) => item.replace(/\s+/gu, ' ').trim();
     const updatedKinds = new Set<WeeklyPage['kind']>();

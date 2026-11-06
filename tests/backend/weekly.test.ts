@@ -372,17 +372,19 @@ function fullWeek(): WeeklyData {
   return { ...data('dormitory'), pages: [{ kind: 'dormitory', days: range.dates.map((date, i) => ({ date,
     sections: ['breakfast', 'lunch', 'dinner'].map(key => ({ key, label: key, items: i < 5 ? ['기존 메뉴'] : [] })) })) }] };
 }
-test('replacement highlights added and edited dishes on all dates, ignoring moves and whitespace', () => {
+test('replacement preserves registered past dishes and highlights only effective changes', () => {
   const old = fullWeek();
+  old.pages[0]!.days[1]!.sections[0]!.items = [];
   old.pages[0]!.days[4]!.sections[0]!.items = ['백미밥', '미역국', '계란말이', '배추김치'];
   const next = structuredClone(old);
   next.pages[0]!.days[0]!.sections[0]!.items = ['과거 수정'];
+  next.pages[0]!.days[1]!.sections[0]!.items = ['늦게 등록된 화요일 조식'];
   next.pages[0]!.days[2]!.sections[0]!.items = ['오늘 수정'];
   next.pages[0]!.days[4]!.sections[0]!.items = ['배추김치', '백미밥', ' 미역국 ', '돼지불고기', '사과'];
   next.pages[0]!.days[6]!.sections[1]!.items = ['새로 등록된 식단'];
   const prepared = prepareWeekly(next, old.pages, '2026-09-23', true)!;
   assert.deepEqual(prepared.menuChanges, [
-    { kind: 'dormitory', date: range.dates[0], section: 'breakfast', indexes: [0] },
+    { kind: 'dormitory', date: range.dates[1], section: 'breakfast', indexes: [0] },
     { kind: 'dormitory', date: range.dates[2], section: 'breakfast', indexes: [0] },
     { kind: 'dormitory', date: range.dates[4], section: 'breakfast', indexes: [3, 4] },
     { kind: 'dormitory', date: range.dates[6], section: 'lunch', indexes: [0] },
@@ -393,18 +395,49 @@ test('replacement highlights added and edited dishes on all dates, ignoring move
   assert.equal(prepareWeekly(next, undefined, '2026-09-23', false)!.menuChanges, undefined);
   assert.equal(prepareWeekly(next, undefined, '2026-09-23', true)!.menuChanges, undefined);
 });
-test('Wednesday weekend addition refreshes the entire week including Tuesday corrections', async () => {
+test('Wednesday replacement preserves Tuesday menus but fills its previously empty meals', async () => {
   const old = fullWeek();
+  old.pages[0]!.days[1]!.sections[0]!.items = [];
   const next = structuredClone(old);
   next.pages[0]!.days.forEach(day => day.sections.forEach(section => { section.items = ['새 메뉴']; }));
   next.pages[0]!.days[1]!.sections[2]!.items = [];
   assert.equal(hasFutureAddition(next, old.pages, '2026-09-23'), true);
   const prepared = prepareWeekly(next, old.pages, '2026-09-23', true)!;
   assert.equal(prepared.updatedOn, '2026-09-23');
-  assert.deepEqual(prepared.pages, next.pages);
-  assert.ok(prepared.menuChanges?.some(change => change.date === range.dates[1] && change.section === 'breakfast'));
+  const days = prepared.pages[0]!.days;
+  assert.deepEqual(days[0], old.pages[0]!.days[0]);
+  assert.deepEqual(days[1]!.sections.map(section => section.items), [['새 메뉴'], ['기존 메뉴'], ['기존 메뉴']]);
+  assert.deepEqual(days.slice(2), next.pages[0]!.days.slice(2));
+  assert.deepEqual(prepared.menuChanges?.filter(change => change.date < '2026-09-23'), [
+    { kind: 'dormitory', date: range.dates[1], section: 'breakfast', indexes: [0] },
+  ]);
   assert.match(prepared.caption, /9\/23 \(수\)에 학교 측의 식단 업데이트로 인해 재업로드된 식단표입니다\.\n\n학교 측/);
   assert.equal(hasFutureAddition(next, prepared.pages, '2026-09-23'), false);
+});
+test('all restaurants preserve past registered meals and closures while filling empty cells', () => {
+  for (const kind of ['dormitory', 'badaro', 'snack', 'teacher'] as const) {
+    for (const empty of [[], [' ', '\t']]) {
+      const keys = kind === 'snack' ? ['western', 'ramen', 'snack', 'set-meal'] : ['breakfast', 'lunch', 'dinner'];
+      const old: WeeklyData = { ...data(kind === 'snack' || kind === 'teacher' ? 'combined' : kind), pages: [{ kind, days: [{
+        date: range.monday, sections: keys.map((key, index) => ({ key, label: key,
+          items: index === 0 ? ['기존 메뉴', '반찬'] : index === 1 ? empty : ['휴무'] })),
+      }] }] };
+      const next = structuredClone(old);
+      next.pages[0]!.days[0]!.sections.forEach(section => { section.items = ['최신 메뉴']; });
+      next.pages[0]!.days[0]!.sections[0]!.items = [];
+      const input = structuredClone(next);
+      const baseline = structuredClone(old);
+      const prepared = prepareWeekly(next, old.pages, '2026-09-23', true)!;
+      const sections = prepared.pages[0]!.days[0]!.sections;
+      assert.deepEqual(sections[0]!.items, ['기존 메뉴', '반찬']);
+      assert.deepEqual(sections[1]!.items, ['최신 메뉴']);
+      assert.ok(sections.slice(2).every(section => section.items[0] === '휴무'));
+      assert.deepEqual(prepared.menuChanges, [{ kind, date: range.monday, section: keys[1], indexes: [0] }]);
+      assert.deepEqual(next, input);
+      assert.deepEqual(old, baseline);
+      assert.equal(prepareWeekly(prepared, prepared.pages, '2026-09-23', true)!.menuChanges, undefined);
+    }
+  }
 });
 test('Tuesday corrections alone do not trigger an automatic Wednesday replacement', async () => {
   const old = fullWeek();
@@ -417,7 +450,7 @@ test('Tuesday corrections alone do not trigger an automatic Wednesday replacemen
   deps.post = async () => assert.fail('past corrections alone must not publish');
   assert.equal((await runWeeklyAt(range, 'dormitory', false, false, deps, '2026-09-23'))[0]!.status, 'skipped');
 });
-test('forced replacement refreshes and highlights Tuesday and Wednesday without future additions', async () => {
+test('forced replacement also preserves registered past menus while updating today', async () => {
   const old = fullWeek();
   const next = structuredClone(old);
   next.pages[0]!.days[1]!.sections[0]!.items = ['화요일 수정본'];
@@ -426,9 +459,9 @@ test('forced replacement refreshes and highlights Tuesday and Wednesday without 
   deps.published = async () => ({ ...oldRecord('dormitory'), menuSnapshot: old.pages });
   deps.fetch = async () => next;
   deps.render = async value => {
-    assert.deepEqual(value.pages, next.pages);
+    assert.deepEqual(value.pages[0]!.days.slice(0, 2), old.pages[0]!.days.slice(0, 2));
+    assert.deepEqual(value.pages[0]!.days.slice(2), next.pages[0]!.days.slice(2));
     assert.deepEqual(value.menuChanges, [
-      { kind: 'dormitory', date: range.dates[1], section: 'breakfast', indexes: [0] },
       { kind: 'dormitory', date: range.dates[2], section: 'lunch', indexes: [0] },
     ]);
     return { images: ['a', 'b'] };
@@ -475,8 +508,9 @@ test('lock recheck rejects images whose changed-menu highlights no longer match 
   assert.ok(!s.events.includes('publish'));
 });
 
-test('automatic replacement saves exactly the latest rendered snapshot, then skips next run', async () => {
+test('automatic replacement saves the preserved past and late additions, then skips next run', async () => {
   const s = services(); const old = fullWeek();
+  old.pages[0]!.days[1]!.sections[0]!.items = [];
   await postWeekly(old, ['a', 'b'], false, s.storage, s.instagram, async () => {});
   const latest = structuredClone(old);
   latest.pages[0]!.days.forEach(day => day.sections.forEach(section => { section.items = ['최신 식단']; }));
@@ -492,6 +526,10 @@ test('automatic replacement saves exactly the latest rendered snapshot, then ski
   assert.deepEqual(saved.menuSnapshot, rendered!.pages);
   assert.equal(saved.caption, rendered!.caption);
   assert.equal(saved.menuSnapshot![0]!.days[1]!.sections[0]!.items[0], '최신 식단');
+  assert.equal(saved.menuSnapshot![0]!.days[1]!.sections[1]!.items[0], '기존 메뉴');
+  assert.deepEqual(rendered!.menuChanges?.filter(change => change.date < '2026-09-23'), [
+    { kind: 'dormitory', date: range.dates[1], section: 'breakfast', indexes: [0] },
+  ]);
   assert.ok(rendered!.menuChanges?.some(change => change.date === range.dates[1] && change.section === 'breakfast'));
   assert.equal(saved.pendingNotifications!.length, 1);
   assert.equal((await runWeeklyAt(range, 'dormitory', false, false, deps, '2026-09-24'))[0]!.status, 'skipped');
@@ -514,11 +552,14 @@ test('previously omitted restaurant includes latest past and future menus', () =
   assert.deepEqual(prepared.pages[1]!.days[0]!.sections[0]!.items, ['비빔밥']);
   assert.deepEqual(prepared.pages[1]!.days[1]!.sections[0]!.items, ['새 식단']);
 });
-test('replacement does not restore old menus from a restaurant absent in the latest data', () => {
+test('replacement preserves past menus even when a restaurant is absent in the latest data', () => {
   const old = data();
+  old.pages[1]!.days.push({ date: '2026-09-25', sections: [{ key: 'lunch', label: 'Lunch', items: ['이전 미래 메뉴'] }] });
   const next = structuredClone(old);
   next.pages = [next.pages[0]!];
-  assert.deepEqual(prepareWeekly(next, old.pages, '2026-09-23', true)!.pages, next.pages);
+  const prepared = prepareWeekly(next, old.pages, '2026-09-23', true)!;
+  assert.deepEqual(prepared.pages[1]!.days[0], old.pages[1]!.days[0]);
+  assert.deepEqual(prepared.pages[1]!.days[1]!.sections[0]!.items, []);
 });
 test('malformed stored snapshots fail before any automatic publication', async () => {
   const s = services();
