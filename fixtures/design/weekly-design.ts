@@ -78,8 +78,10 @@ export function weeklyDesignData(pageKind: WeeklyPageKind, scenario: DesignScena
     previous[0]!.days[4]!.sections[0]!.items[0] = '업데이트 전 메뉴';
     previous[0]!.days.at(-1)!.sections.at(-1)!.items[0] = '업데이트 전 메뉴';
     if (scenario === 'repost-long') {
-      previous[0]!.days[0]!.sections[0]!.items = ['백미밥'];
-      previous[0]!.days[1]!.sections[1]!.items = ['백미밥'];
+      // These elapsed cells receive late additions; registered past meals
+      // would be preserved and remove the long-menu/dot wrapping examples.
+      previous[0]!.days[0]!.sections[0]!.items = [];
+      previous[0]!.days[1]!.sections[1]!.items = [];
     }
     return prepareWeekly(result, previous, '2026-10-08', true)!;
   }
