@@ -15,8 +15,8 @@ for (const scenario of ['recover', 'exhaust', 'other', 'network'] as const) {
     const ids: string[] = [];
     const sleeps: number[] = [];
     t.mock.method(globalThis, 'fetch', async (url: URL, init: RequestInit) => {
-      if (url.pathname === '/123/media') return Response.json({ id: `c${++containers}` });
-      if (url.pathname === '/123/media_publish') {
+      if (url.pathname === '/v27.0/123/media') return Response.json({ id: `c${++containers}` });
+      if (url.pathname === '/v27.0/123/media_publish') {
         publishes++;
         assert.equal((init.body as URLSearchParams).get('creation_id'), `c${publishes}`);
         if (scenario === 'network') throw new Error('Connection reset');
@@ -37,24 +37,24 @@ for (const scenario of ['recover', 'exhaust', 'other', 'network'] as const) {
   });
 }
 
-test('Instagram Login Story 생성, 상태 확인, 게시, 활성 Story 검증', async (t) => {
+test('Unified Login Story 생성, 상태 확인, 게시, 활성 Story 검증', async (t) => {
   const requests: string[] = [];
   t.mock.method(globalThis, 'fetch', async (url: URL, init: RequestInit) => {
-    assert.equal(url.origin, 'https://graph.instagram.com');
+    assert.equal(url.origin, 'https://graph.facebook.com');
     assert.equal(url.searchParams.has('access_token'), false);
     assert.equal((init.headers as Record<string, string>).Authorization, 'Bearer test-token');
     requests.push(url.pathname);
     switch (url.pathname) {
-      case '/me': return Response.json({ id: '123', username: 'kmou_meal' });
-      case '/123/media':
+      case '/v27.0/123': return Response.json({ id: '123', username: 'kmou_meal' });
+      case '/v27.0/123/media':
         assert.equal((init.body as URLSearchParams).get('media_type'), 'STORIES');
         return Response.json({ id: 'container' });
-      case '/container': return Response.json({ status_code: 'FINISHED' });
-      case '/123/media_publish':
+      case '/v27.0/container': return Response.json({ status_code: 'FINISHED' });
+      case '/v27.0/123/media_publish':
         assert.equal((init.body as URLSearchParams).get('creation_id'), 'container');
         return Response.json({ id: 'media' });
-      case '/media': return Response.json({ id: 'media', media_type: 'IMAGE', timestamp: '2026-09-16T13:00:00Z' });
-      case '/123/stories': return Response.json({ data: [{ id: 'media' }] });
+      case '/v27.0/media': return Response.json({ id: 'media', media_type: 'IMAGE', timestamp: '2026-09-16T13:00:00Z' });
+      case '/v27.0/123/stories': return Response.json({ data: [{ id: 'media' }] });
       default: throw new Error('Unexpected URL');
     }
   });
@@ -64,7 +64,7 @@ test('Instagram Login Story 생성, 상태 확인, 게시, 활성 Story 검증',
   await publisher.waitUntilReady(container);
   const media = await publisher.publish(container);
   assert.equal((await publisher.verifyStory(media)).id, 'media');
-  assert.deepEqual(requests, ['/me', '/123/media', '/container', '/123/media_publish', '/media', '/123/stories']);
+  assert.deepEqual(requests, ['/v27.0/123', '/v27.0/123/media', '/v27.0/container', '/v27.0/123/media_publish', '/v27.0/media', '/v27.0/123/stories']);
 });
 
 test('다른 계정과 처리 실패는 게시를 중단한다', async (t) => {
@@ -133,16 +133,16 @@ for (const count of [1, 2]) {
     let publishCount = 0;
     let persistedBeforePublish = false;
     t.mock.method(globalThis, 'fetch', async (url: URL, init: RequestInit) => {
-      if (url.pathname === '/123/media') {
+      if (url.pathname === '/v27.0/123/media') {
         parameters.push(new URLSearchParams(init.body as URLSearchParams));
         return Response.json({ id: `c${parameters.length}` });
       }
-      if (url.pathname === '/123/media_publish') {
+      if (url.pathname === '/v27.0/123/media_publish') {
         assert.equal(persistedBeforePublish, true);
         assert.equal((init.body as URLSearchParams).get('creation_id'), count === 1 ? 'c1' : 'c3');
         publishCount++; return Response.json({ id: 'feed' });
       }
-      if (url.pathname === '/feed') return Response.json({ id: 'feed', media_type: count === 1 ? 'IMAGE' : 'CAROUSEL_ALBUM', children: { data: [{ id: 'one' }, { id: 'two' }] } });
+      if (url.pathname === '/v27.0/feed') return Response.json({ id: 'feed', media_type: count === 1 ? 'IMAGE' : 'CAROUSEL_ALBUM', children: { data: [{ id: 'one' }, { id: 'two' }] } });
       return Response.json({ status_code: 'FINISHED' });
     });
     const publisher = new InstagramPublisher(config, async () => {});
@@ -167,8 +167,8 @@ for (const scenario of ['recover', 'network', 'auth', 'exhaust'] as const) {
     let publishes = 0;
     let created = 0;
     t.mock.method(globalThis, 'fetch', async (url: URL) => {
-      if (url.pathname === '/123/media') return Response.json({ id: `c${++created}` });
-      if (url.pathname === '/123/media_publish') {
+      if (url.pathname === '/v27.0/123/media') return Response.json({ id: `c${++created}` });
+      if (url.pathname === '/v27.0/123/media_publish') {
         publishes++;
         if (scenario === 'network') throw new Error('connection reset');
         if (scenario === 'recover' && publishes === 2) return Response.json({ id: 'feed' });

@@ -1,7 +1,7 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import type { PublishConfig } from '../../config/publishing.js';
 
-const GRAPH_API_URL = 'https://graph.instagram.com/';
+const GRAPH_API_URL = 'https://graph.facebook.com/v27.0/';
 const REQUEST_TIMEOUT_MS = 30_000;
 const POLL_INTERVAL_MS = 5_000;
 const CONTAINER_POLL_ATTEMPTS = 36;
@@ -76,7 +76,9 @@ export class InstagramPublisher {
   }
 
   async checkAccount(): Promise<void> {
-    const account = await this.request('me', 'GET', { fields: 'id,username' });
+    // Unified Login's /me is a Business Integration System User, so look up
+    // the Instagram account directly by the ID from /me/assigned_instagram_accounts.
+    const account = await this.request(this.config.igUserId, 'GET', { fields: 'id,username' });
     if (account.id !== this.config.igUserId || account.username !== 'kmou_meal') {
       throw new Error('Instagram 토큰의 계정이 설정된 @kmou_meal과 다릅니다.');
     }
