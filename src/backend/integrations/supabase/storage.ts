@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createClient } from '@supabase/supabase-js';
@@ -110,7 +111,8 @@ export class StoryStorage {
   }
 
   async readWeeklyJson(path: string): Promise<unknown | undefined> {
-    const { data, error } = await this.bucket.download(`_weekly/${path}`);
+    // 같은 실행에서 덮어쓴 기록을 바로 읽어야 하므로 CDN에 남은 이전 응답을 피한다.
+    const { data, error } = await this.bucket.download(`_weekly/${path}`, { cacheNonce: randomUUID() }, { cache: 'no-store' });
     if (error) {
       const code = 'statusCode' in error ? String(error.statusCode) : '';
       if (code === '404' || ('code' in error && error.code === 'NoSuchKey')) return undefined;
