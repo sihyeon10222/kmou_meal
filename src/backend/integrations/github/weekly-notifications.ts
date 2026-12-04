@@ -34,7 +34,7 @@ async function issueNumber(repo: string, token: string): Promise<number> {
   }
   const issue = await github(`/repos/${repo}/issues`, 'POST', token, {
     title: ISSUE_TITLE,
-    body: '주간 식단 게시물이 교체될 때마다 기존 게시물의 수동 삭제 안내를 댓글로 남깁니다. 알림을 받으려면 이 이슈를 구독하세요.',
+    body: '주간 식단 게시물이 교체될 때마다 기존 게시물 자동 삭제 결과(실패 시 수동 삭제 안내)를 댓글로 남깁니다. 알림을 받으려면 이 이슈를 구독하세요.',
     assignees: ['sihyeon10222'],
   }) as { number: number };
   return issue.number;
@@ -55,7 +55,9 @@ async function sendNotice(repo: string, number: number, notice: WeeklyReplacemen
     body: `${marker}\n@sihyeon10222 ${notice.newMediaId ? '주간 식단 게시물이 새로 올라왔습니다.' : '기존 게시물의 학교 식단이 모두 사라졌습니다.'}\n\n` +
       `- 주차: ${notice.week}\n- 종류: ${notice.kind}\n` +
       `- 기존 게시물 ID: ${notice.oldMediaId}\n${notice.newMediaId ? `- 새 게시물 ID: ${notice.newMediaId}\n` : ''}\n` +
-      '**기존 게시물을 Instagram에서 직접 삭제해 주세요.**',
+      (notice.oldMediaDeleted ? '기존 게시물은 자동으로 삭제했습니다.'
+        : notice.newMediaId ? '**기존 게시물 자동 삭제에 실패했습니다. Instagram에서 직접 삭제해 주세요.**'
+        : '**기존 게시물을 Instagram에서 직접 삭제해 주세요.**'),
   });
 }
 

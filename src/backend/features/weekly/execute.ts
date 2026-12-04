@@ -33,7 +33,9 @@ export async function executeWeekly(range: WeeklyRange, kind: WeeklyKind | 'all'
     const lines = [`## 주간 식단 ${range.week}`, '', '| 종류 | 결과 | 게시물 ID |', '| --- | --- | --- |',
       ...results.map(result => `| ${result.kind} | ${result.status} | ${result.mediaId ?? '-'} |`), ''];
     for (const result of results.filter(item => item.replacedMediaId)) {
-      lines.push(`- **${result.kind}: 기존 게시물 ${result.replacedMediaId}을 Instagram에서 직접 삭제해 주세요. 새 게시물: ${result.mediaId}**`);
+      lines.push(result.replacedDeleted
+        ? `- ${result.kind}: 기존 게시물 ${result.replacedMediaId}을 자동 삭제했습니다. 새 게시물: ${result.mediaId}`
+        : `- **${result.kind}: 기존 게시물 ${result.replacedMediaId} 자동 삭제에 실패했습니다. Instagram에서 직접 삭제해 주세요. 새 게시물: ${result.mediaId}**`);
     }
     for (const result of results.filter(item => item.status === 'failed')) {
       lines.push(`- **${result.kind} 실패:** ${result.error ?? '원인 미상'}`);

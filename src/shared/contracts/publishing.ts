@@ -27,4 +27,5 @@ export interface WeeklyRecord {
 }
 export interface WeeklyReplacementNotice {
   runId: string; week: string; kind: WeeklyKind; oldMediaId: string; newMediaId?: string;
+  oldMediaDeleted?: boolean;
 }

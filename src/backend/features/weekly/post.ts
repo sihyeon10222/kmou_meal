@@ -21,8 +21,8 @@ export async function publishedWeekly(storage: Pick<Storage, 'readWeeklyJson'>, 
   return record as WeeklyRecord;
 }
 export async function postWeekly(data: WeeklyData, images: string[], force: boolean, storage: Storage,
-  instagram: Pick<InstagramPublisher, 'publishFeed' | 'verifyFeed'>, saveReceipt: (record: WeeklyRecord) => Promise<void>, today = seoulDate(),
-): Promise<{ mediaId: string; skipped: boolean; replacedMediaId?: string }> {
+  instagram: Pick<InstagramPublisher, 'publishFeed' | 'verifyFeed'> & Partial<Pick<InstagramPublisher, 'deleteMedia'>>, saveReceipt: (record: WeeklyRecord) => Promise<void>, today = seoulDate(),
+): Promise<{ mediaId: string; skipped: boolean; replacedMediaId?: string; replacedDeleted?: boolean }> {
   const path = `${data.week}/${data.kind}`;
   const menuHash = weeklyMenuHash(data);
   const record: WeeklyRecord = { week: data.week, kind: data.kind, runId: randomUUID(), status: 'preparing', startedAt: new Date().toISOString(), containerIds: [], images, caption: data.caption, menuHash, menuSnapshot: structuredClone(data.pages) };
@@ -76,7 +76,11 @@ export async function postWeekly(data: WeeklyData, images: string[], force: bool
     successSaved = true;
     await persist();
     await instagram.verifyFeed(record.mediaId, images.length);
-    return { mediaId: record.mediaId, skipped: false, ...(existing ? { replacedMediaId: existing.mediaId! } : {}) };
+    if (!existing) return { mediaId: record.mediaId, skipped: false };
+    const replacedDeleted = await deleteReplaced(existing.mediaId!, record, instagram, async () => {
+      await storage.writeWeeklyJson(`${path}/success.json`, record); await persist();
+    });
+    return { mediaId: record.mediaId, skipped: false, replacedMediaId: existing.mediaId!, replacedDeleted };
   } catch (error) {
     uncertain = publishAttempted && (!(error instanceof InstagramApiError) || error.httpStatus >= 500);
     if (!record.mediaId) record.status = uncertain ? 'publishing' : 'failed';
@@ -87,6 +91,23 @@ export async function postWeekly(data: WeeklyData, images: string[], force: bool
     if (successSaved || (!record.mediaId && !uncertain)) await storage.removeWeeklyLock(path);
     else console.error(`게시 결과가 불확실하여 _weekly/${path}/lock.json을 유지합니다. Instagram과 실행 기록 확인이 필요합니다.`);
   }
+}
+
+/** 새 게시물 확인 후에만 이전 게시물을 지웁니다. 실패하면 기존처럼 수동 삭제 안내를 남깁니다. */
+async function deleteReplaced(oldMediaId: string, record: WeeklyRecord,
+  instagram: Partial<Pick<InstagramPublisher, 'deleteMedia'>>, save: () => Promise<void>): Promise<boolean> {
+  if (!instagram.deleteMedia) return false;
+  try {
+    await instagram.deleteMedia(oldMediaId);
+  } catch (error) {
+    console.error(`기존 주간 게시물 ${oldMediaId} 자동 삭제 실패: ${safeError(error)}`);
+    return false;
+  }
+  console.log(`기존 주간 게시물 자동 삭제 성공: ${oldMediaId}`);
+  const notice = record.pendingNotifications?.find(item => item.runId === record.runId);
+  if (notice) notice.oldMediaDeleted = true;
+  try { await save(); } catch (error) { console.error(`자동 삭제 기록 저장 실패: ${safeError(error)}`); }
+  return true;
 }
 
 function validMenuSnapshot(value: unknown): value is WeeklyPage[] {

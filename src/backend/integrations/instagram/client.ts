@@ -34,7 +34,7 @@ export class InstagramApiError extends Error {
 export class InstagramPublisher {
   constructor(private readonly config: PublishConfig, private readonly sleep: (ms: number) => Promise<unknown> = delay) {}
 
-  private async request(path: string, method: 'GET' | 'POST', parameters: Record<string, string>): Promise<GraphData> {
+  private async request(path: string, method: 'GET' | 'POST' | 'DELETE', parameters: Record<string, string>): Promise<GraphData> {
     // 조회만 재시도합니다. 생성/게시 POST의 응답 유실은 중복 게시 위험이 있습니다.
     for (let attempt = 1; ; attempt++) {
       try { return await this.requestOnce(path, method, parameters); }
@@ -50,7 +50,7 @@ export class InstagramPublisher {
     }
   }
 
-  private async requestOnce(path: string, method: 'GET' | 'POST', parameters: Record<string, string>): Promise<GraphData> {
+  private async requestOnce(path: string, method: 'GET' | 'POST' | 'DELETE', parameters: Record<string, string>): Promise<GraphData> {
     const url = new URL(path, GRAPH_API_URL);
     const params = new URLSearchParams(parameters);
     if (method === 'GET') url.search = params.toString();
@@ -73,6 +73,12 @@ export class InstagramPublisher {
     }
     if (!isGraphData(data)) throw new Error('Instagram API 응답이 올바른 JSON 객체가 아닙니다.');
     return data;
+  }
+
+  /** 교체된 주간 피드를 삭제합니다. 되돌릴 수 없으므로 재시도하지 않습니다. */
+  async deleteMedia(mediaId: string): Promise<void> {
+    const data = await this.request(mediaId, 'DELETE', {});
+    if (data.success !== true) throw new Error('Instagram 게시물 삭제 응답이 올바르지 않습니다.');
   }
 
   async checkAccount(): Promise<void> {
