@@ -1,0 +1,200 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { chromium } from 'playwright';
+import { createWeeklyRenderer } from '../../src/backend/rendering/weekly-renderer.js';
+import { designKinds, designScenarios, weeklyDesignData } from '../../fixtures/design/weekly-design.js';
+
+// Split from render-weekly.test.ts so the test runner can render it in a parallel process.
+test('all four restaurants keep balanced margins and shared meal rows in every design scenario', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'kmou-weekly-design-'));
+  const browser = await chromium.launch({ headless: true });
+  // One renderer keeps Chromium alive across scenarios; each image still gets its own page.
+  const renderer = createWeeklyRenderer();
+  try {
+    const page = await browser.newPage();
+    for (const kind of designKinds) for (const scenario of designScenarios) {
+      await t.test(`${kind}: ${scenario}`, async () => {
+        const data = weeklyDesignData(kind, scenario);
+        await renderer.render(data, dir);
+        await page.setContent(await readFile(join(dir, `${data.week}-${kind}-weekly.html`), 'utf8'));
+        const layout = await page.evaluate(async () => {
+          await document.fonts.ready;
+          const rect = (node: Element) => {
+            const r = node.getBoundingClientRect();
+            return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, width: r.width, height: r.height };
+          };
+          const ink = (node: Element) => {
+            const style = getComputedStyle(node);
+            const context = document.createElement('canvas').getContext('2d')!;
+            context.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+            context.letterSpacing = style.letterSpacing === 'normal' ? '0px' : style.letterSpacing;
+            const metrics = context.measureText(node.textContent!);
+            const text = document.createRange(); text.selectNodeContents(node);
+            const r = text.getBoundingClientRect();
+            const baseline = r.top + metrics.fontBoundingBoxAscent;
+            return { top: baseline - metrics.actualBoundingBoxAscent, bottom: baseline + metrics.actualBoundingBoxDescent,
+              left: r.left - metrics.actualBoundingBoxLeft, right: r.left + metrics.actualBoundingBoxRight };
+          };
+          const title = document.querySelector('h1')!;
+          const date = document.querySelector('.range')!;
+          const check = document.querySelector('.completion-check');
+          const notice = document.querySelector('.update-notice');
+          const days = [...document.querySelectorAll('.day')].map(day => ({ ...rect(day),
+            cells: [...day.querySelectorAll('.cell')].map(cell => {
+              const menu = cell.querySelector<HTMLElement>('.menu')!;
+              const heading = cell.querySelector('h2');
+              const style = getComputedStyle(cell);
+              return { ...rect(cell), menu: rect(menu), heading: heading ? rect(heading) : null,
+                emptyFont: cell.querySelector('.empty') ? getComputedStyle(cell.querySelector('.empty')!).fontSize : null,
+                emptyInk: cell.querySelector('.empty') ? ink(cell.querySelector('.empty')!) : null,
+                emptyColor: cell.querySelector('.empty') ? getComputedStyle(cell.querySelector('.empty')!).color : null,
+                mode: (cell as HTMLElement).dataset.fontMode,
+                cap: Number((cell as HTMLElement).dataset.fontCap),
+                itemFonts: [...menu.querySelectorAll('p:not(.empty)')].map(item => parseFloat(getComputedStyle(item).fontSize)),
+                font: parseFloat(getComputedStyle(menu).fontSize), color: getComputedStyle(menu).color,
+                line: parseFloat(getComputedStyle(menu).lineHeight), spacing: getComputedStyle(menu).letterSpacing,
+                background: style.backgroundColor, padding: [style.paddingTop, style.paddingRight, style.paddingBottom, style.paddingLeft],
+                labelVisible: Boolean(heading),
+                overflow: menu.scrollWidth > menu.clientWidth + 1,
+                parts: [...menu.querySelectorAll('.menu-part, .empty')].map(part => {
+                  const range = document.createRange(); range.selectNodeContents(part);
+                  const lines = [...range.getClientRects()];
+                  const font = getComputedStyle(part);
+                  const context = document.createElement('canvas').getContext('2d')!;
+                  context.font = `${font.fontStyle} ${font.fontWeight} 18px ${font.fontFamily}`;
+                  const dotGutter = part.closest('p')!.classList.contains('changed-menu') ? 9 : 0;
+                  return { wraps: new Set(lines.map(line => Math.round(line.top))).size > 1,
+                    fallback: part.classList.contains('can-wrap'),
+                    minimumWidth: context.measureText(part.textContent!).width,
+                    minimumUsable: menu.getBoundingClientRect().width - dotGutter,
+                    overflow: lines.some(line => line.right > menu.getBoundingClientRect().right + 1) };
+                }),
+              };
+            }),
+          }));
+          return { title: ink(title), titleBox: rect(title), date: rect(date), dateInk: ink(date), dateColor: getComputedStyle(date).color,
+            check: check ? rect(check) : null, complete: document.querySelector<HTMLElement>('.sheet')!.dataset.complete,
+            headingBottom: Math.max(ink(title).bottom, ink(date).bottom), notice: notice ? ink(notice) : null,
+            surfaces: [...document.querySelectorAll('.meal-surface')].map(node => ({ ...rect(node), color: getComputedStyle(node).backgroundColor, blur: getComputedStyle(node).backdropFilter, shadow: getComputedStyle(node).boxShadow, radius: getComputedStyle(node).borderRadius })),
+            weekday: ink(document.querySelector('.weekday')!), weekdays: [...document.querySelectorAll('.weekday')].map(node => node.textContent), sheet: rect(document.querySelector('.sheet')!), calendar: rect(document.querySelector('.calendar')!), days };
+        });
+        const close = (actual: number, expected: number, label: string) => assert.ok(Math.abs(actual - expected) <= 1, `${label}: ${actual} vs ${expected}`);
+        close(layout.title.top, 64, 'visible title top');
+        close(layout.title.left, 64, 'visible title left');
+        close(layout.calendar.left, 24, 'table left');
+        close(layout.sheet.width - layout.calendar.right, 24, 'table right');
+        close(layout.sheet.height - layout.calendar.bottom, 24, 'table bottom');
+        close(layout.dateInk.left - layout.title.right, layout.title.left, 'visible name/date gap matches left margin');
+        assert.equal(layout.dateColor, 'rgb(0, 0, 0)');
+        assert.equal(Boolean(layout.check), layout.complete === 'true');
+        if (layout.check) {
+          close(layout.check.width, 48, 'completion check width');
+          close(layout.check.height, 48, 'completion check height');
+          close(layout.check.left - layout.dateInk.right, layout.dateInk.left - layout.title.right, 'date/check visible gap matches name/date gap');
+          close((layout.check.top + layout.check.bottom) / 2, (layout.dateInk.top + layout.dateInk.bottom) / 2, 'date/check ink centers');
+        }
+        close(layout.weekday.top - layout.headingBottom, 56, 'header/weekday visible gap is identical on reposts');
+        assert.deepEqual(layout.weekdays, ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].slice(0, layout.days.length));
+        close(layout.days[0]!.cells[0]!.top - layout.weekday.bottom, 32, 'weekday/card edge gap');
+        assert.equal(layout.surfaces.length, layout.days[0]!.cells.length);
+        layout.surfaces.forEach((surface, index) => {
+          const first = layout.days[0]!.cells[index]!;
+          const last = layout.days.at(-1)!.cells[index]!;
+          close(surface.top, first.top, 'surface top'); close(surface.height, first.height, 'surface height');
+          close(surface.left, first.left, 'surface left'); close(surface.right, last.right, 'one continuous surface');
+          assert.equal(surface.radius, '48px'); assert.equal(surface.blur, 'none'); assert.notEqual(surface.shadow, 'none'); assert.match(surface.shadow, /inset/);
+          assert.equal(surface.color, kind === 'snack' ? 'rgb(218, 233, 255)' : ['rgb(255, 255, 255)', 'rgb(218, 233, 255)', 'rgb(34, 89, 177)'][index]);
+        });
+        assert.equal(Boolean(layout.notice), Boolean(data.updatedOn));
+        if (layout.notice) {
+          assert.ok(layout.notice.top >= layout.headingBottom);
+          assert.ok(layout.notice.bottom <= layout.weekday.top);
+          close(layout.notice.top - layout.headingBottom, layout.weekday.top - layout.notice.bottom, 'notice fits centrally inside existing gap');
+        }
+        for (let row = 0; row < layout.days[0]!.cells.length; row++) {
+          const populated = layout.days.map(day => day.cells[row]!).filter(cell => !cell.emptyFont);
+          const sizes = [...new Set(populated.map(cell => cell.font))].sort((a, b) => a - b);
+          assert.ok(sizes.length <= 3, 'at most three menu sizes per meal row');
+          sizes.slice(1).forEach((size, index) => assert.ok(size - sizes[index]! >= 3, 'adjacent modes differ by at least 3px'));
+          for (const cell of populated) {
+            assert.equal(cell.mode, cell.font === sizes.at(-1) ? 'normal' : cell.font === sizes[0] ? 'small' : 'medium');
+            assert.ok(cell.font <= cell.cap, 'group size never exceeds the individual fit');
+            assert.ok(cell.itemFonts.every(font => font === cell.font), 'one size within each day/meal');
+          }
+        }
+        for (const day of layout.days) {
+          assert.equal(day.cells.length, kind === 'snack' ? 4 : 3);
+          close(day.width, layout.days[0]!.width, 'day width');
+          for (const [row, cell] of day.cells.entries()) {
+            const reference = layout.days[0]!.cells[row]!;
+            close(cell.top, reference.top, 'row top');
+            close(cell.bottom, reference.bottom, 'row bottom');
+            assert.equal(cell.labelVisible, day === layout.days[0], 'each meal label appears only once across the row');
+            assert.ok(cell.font >= 18 && cell.font <= 30);
+            close(cell.line, cell.font * 1.4, 'menu line height');
+            assert.equal(cell.spacing, 'normal');
+            assert.equal(cell.color, kind !== 'snack' && row === 2 ? 'rgb(255, 255, 255)' : 'rgb(24, 61, 68)');
+            assert.deepEqual(cell.padding, ['32px', '16px', '16px', '16px']);
+            if (!cell.emptyFont) close(cell.menu.top - cell.top, 32, 'menu top alignment without a reserved heading row');
+            if (cell.heading) {
+              close((cell.heading.top + cell.heading.bottom) / 2, cell.top, 'label straddles the card boundary');
+              assert.ok(cell.heading.bottom < cell.menu.top);
+            }
+            assert.ok(cell.bottom - cell.menu.bottom >= 16 - 0.1, 'minimum bottom padding');
+            if (!cell.emptyFont) {
+              assert.ok(cell.menu.left - cell.left >= 16 - 0.1);
+              assert.ok(cell.right - cell.menu.right >= 16 - 0.1);
+            }
+            assert.equal(cell.overflow, false);
+            for (const part of cell.parts) {
+              assert.equal(part.overflow, false);
+              if (part.fallback) assert.ok(part.minimumWidth > part.minimumUsable + 1, 'only wrap names that cannot fit on one line at 18px');
+              else assert.equal(part.wraps, false, 'ordinary names stay intact');
+            }
+            assert.equal(cell.background, 'rgba(0, 0, 0, 0)', 'columns share the row surface');
+            if (cell.emptyFont) {
+              assert.equal(cell.mode, 'empty', 'empty notices do not participate in font grouping');
+              assert.equal(cell.emptyFont, ['dormitory', 'badaro'].includes(kind) ? '30px' : '24px');
+              assert.equal(cell.emptyColor, 'rgb(255, 95, 95)');
+              close((cell.emptyInk!.left + cell.emptyInk!.right) / 2, (cell.left + cell.right) / 2, 'empty horizontal ink center');
+              close((cell.emptyInk!.top + cell.emptyInk!.bottom) / 2, (cell.top + cell.bottom) / 2, 'empty vertical ink center');
+            }
+            if (scenario === 'empty') assert.ok(cell.font <= 24);
+          }
+        }
+        layout.days[0]!.cells.slice(1).forEach((cell, index) => close(cell.top - layout.days[0]!.cells[index]!.bottom, 24, 'equal spacing between meal bands'));
+        if (scenario === 'empty') {
+          const cells = layout.days[0]!.cells;
+          cells.forEach(cell => close(cell.height, cells[0]!.height, 'empty rows have equal heights'));
+        }
+        if (scenario === 'dense') assert.ok(layout.days[0]!.cells[1]!.height > layout.days[0]!.cells[0]!.height * 2);
+        if (scenario === 'long') assert.ok(layout.days.some(day => day.cells.some(cell => cell.parts.some(part => part.fallback))));
+        if (scenario === 'one-long-day' || scenario === 'two-size') {
+          const cells = layout.days.map(day => day.cells[0]!);
+          const smallDays = scenario === 'two-size' ? 2 : 1;
+          assert.ok(cells.slice(0, smallDays).every(cell => cell.mode === 'small'));
+          assert.ok(cells.slice(smallDays).every(cell => cell.mode === 'normal' && cell.font === 30));
+          assert.equal(new Set(cells.slice(0, smallDays).map(cell => cell.font)).size, 1);
+        }
+        if (scenario === 'near-size') {
+          const cells = layout.days.map(day => day.cells[0]!);
+          assert.equal(new Set(cells.map(cell => cell.font)).size, 1, '1–2px differences use a single mode');
+          assert.ok(cells[0]!.font >= 28);
+        }
+        if (scenario === 'three-size') {
+          for (const [row, smallDay, mediumDay] of [[0, 0, 1], [1, 2, 3]] as const) {
+            const cells = layout.days.map(day => day.cells[row]!);
+            assert.equal(new Set(cells.map(cell => cell.font)).size, 3);
+            assert.equal(cells[smallDay]!.mode, 'small');
+            assert.equal(cells[mediumDay]!.mode, 'medium');
+            assert.ok(cells.filter((_, day) => day !== smallDay && day !== mediumDay)
+              .every(cell => cell.mode === 'normal' && cell.font === 30));
+          }
+        }
+      });
+    }
+  } finally { await Promise.all([renderer.close(), browser.close()]); await rm(dir, { recursive: true, force: true }); }
+});
