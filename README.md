@@ -101,7 +101,7 @@ npm run secrets:sync -- sihyeon10222/kmou_meal
 
 ## 자동화와 게시 정책
 
-운영 예약은 **Asia/Seoul 기준 매일 07:00 Story, 매일 18:00 주간 피드 확인**입니다. 예약은 cron-job.org가 GitHub Actions의 `workflow_dispatch`를 호출하는 방식이며, 저장소 workflow에 자체 `schedule`은 없습니다. 별도 예약 설정이 필요합니다.
+운영 예약은 **Asia/Seoul 기준 매일 22:00 다음 날 Story, 매일 18:00 주간 피드 확인**입니다. 예약은 cron-job.org가 GitHub Actions의 `workflow_dispatch`를 호출하는 방식이며, 저장소 workflow에 자체 `schedule`은 없습니다. 별도 예약 설정이 필요합니다.
 
 - 정상 조회의 빈 Story 식단은 `등록된 식단 없음` 이미지로 게시합니다. 조회·파싱 오류는 실패로 처리합니다.
 - 주간 피드 전체 실행은 승선생활관 → 학식/교직원식당 → 기숙사 순서로 순차 게시합니다.
