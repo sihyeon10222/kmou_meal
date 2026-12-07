@@ -6,8 +6,19 @@ runs:
     - uses: actions/setup-node@v7
       with:
         node-version-file: .nvmrc
-        package-manager-cache: false
+        cache: npm
     - run: npm ci
       shell: bash
-    - run: npx playwright install --with-deps chromium
+    # 렌더링은 chromium.launch({ headless: true })만 사용하므로 Playwright의 headless shell만 설치합니다.
+    # 브라우저 파일은 잠금 파일(Playwright 버전) 기준으로 캐시하고, 시스템 라이브러리는 매번 설치합니다.
+    - id: playwright-cache
+      uses: actions/cache@v6
+      with:
+        path: ~/.cache/ms-playwright
+        key: playwright-headless-shell-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+    - if: steps.playwright-cache.outputs.cache-hit != 'true'
+      run: npx playwright install --with-deps --only-shell chromium
+      shell: bash
+    - if: steps.playwright-cache.outputs.cache-hit == 'true'
+      run: npx playwright install-deps chromium
       shell: bash

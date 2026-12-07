@@ -101,14 +101,14 @@ npm run secrets:sync -- sihyeon10222/kmou_meal
 
 ## 자동화와 게시 정책
 
-운영 예약은 **Asia/Seoul 기준 매일 07:00 Story, 매일 18:00 주간 피드 확인**입니다. 예약은 cron-job.org가 GitHub Actions의 `workflow_dispatch`를 호출하는 방식이며, 저장소 workflow에 자체 `schedule`은 없습니다. 별도 예약 설정이 필요합니다.
+운영 예약은 **Asia/Seoul 기준 매일 22:00 다음 날 Story, 매일 18:00 주간 피드 확인**입니다. 예약은 cron-job.org가 GitHub Actions의 `workflow_dispatch`를 호출하는 방식이며, 저장소 workflow에 자체 `schedule`은 없습니다. 별도 예약 설정이 필요합니다.
 
 - 정상 조회의 빈 Story 식단은 `등록된 식단 없음` 이미지로 게시합니다. 조회·파싱 오류는 실패로 처리합니다.
 - 주간 피드 전체 실행은 승선생활관 → 학식/교직원식당 → 기숙사 순서로 순차 게시합니다.
 - 주간 피드는 미래의 빈 끼니에 메뉴가 추가된 경우 자동 재게시합니다. 메뉴 수정·삭제만으로는 자동 재게시하지 않습니다.
 - 재게시할 때 한국시간 어제까지의 이미 등록된 끼니·코너는 이전 게시 내용을 유지하고, 비어 있던 칸만 늦게 등록된 식단으로 채웁니다. 당일 이후는 최신 식단을 반영하며 수동 강제 재게시에도 같은 기준을 적용합니다.
 - Story 재실행은 새 게시입니다. 실패 복구 시 해당 식당만 선택합니다.
-- 교체된 주간 게시물의 이전 게시물은 수동으로 삭제합니다. GitHub 이슈와 Actions Summary에 안내가 남습니다.
+- 주간 게시물을 교체하면 새 게시물 확인 후 이전 게시물을 Instagram API로 자동 삭제합니다(보관은 API가 지원하지 않습니다). 삭제에 실패하면 GitHub 이슈와 Actions Summary에 수동 삭제 안내가 남습니다.
 
 입력 본문·예약 설정은 [자동화 가이드](docs/operations/automation.md), 잠금·오류 복구·디자인 계약은 [게시 정책](docs/operations/publishing.md)에 정리했습니다.
 

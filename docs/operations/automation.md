@@ -2,7 +2,7 @@
 
 | 시간 (Asia/Seoul) | Workflow | 순서 |
 | --- | --- | --- |
-| 매일 07:00 | `daily.yml` | 당일 기숙사 전체 → 승선생활관 전체 → 학식 → 교직원 전체 Story |
+| 매일 22:00 | `daily.yml` | 다음 날 기숙사 전체 → 승선생활관 전체 → 학식 → 교직원 전체 Story |
 | 매일 18:00 | `weekly.yml` | 일요일에는 다음 주, 월~토에는 해당 주의 세 게시물을 확인하고 미래의 빈 끼니에 식단이 추가된 종류만 게시 |
 
 Story와 게시물은 독립적으로 실행됩니다. 주말 대상 학식·교직원 Story는 건너뛰고 기숙사·승선생활관은 매일 처리합니다. 정상 조회에서 메뉴가 없으면 실제 게시에서도 `등록된 식단 없음` 안내 이미지를 올립니다. 학교가 미운영 안내를 메뉴 칸에 넣으면 그 문구를 그대로 표시합니다. HTTP·파싱·응답 날짜 오류를 빈 식단으로 처리하지 않습니다.
@@ -11,7 +11,7 @@ Story 실행 결과는 Actions Summary와 `.run.json`에 남습니다. 실패는
 
 AI 음식 장식의 적용·생략·실패도 Actions Summary의 `AI 장식` 열과 `.run.json`의 `art`에 남습니다. AI 실패 시 기본 식단 Story가 게시되면 결과를 경고로 표시하되 CLI 종료 코드는 바꾸지 않습니다. 이 경우 이미 게시된 Story를 다시 실행하면 중복 게시됩니다. `.art.json`에서 실패 사유와 호출/캐시 횟수를 확인하고, Cloudflare 오류는 `cloudflareError`의 단계·모델·HTTP 상태·오류 코드·`cf-ray` 요청 ID와 `responseBody` 원문으로 조사하세요. 원문은 비밀값을 가린 뒤 저장되며 Actions 실행 로그와 `.run.json`의 `art.cloudflareError`에서도 확인할 수 있습니다.
 
-cron-job.org에서 시간대를 **Asia/Seoul**, 메서드를 **POST**로 설정합니다. Weekly 예약은 요일 전체를 선택해 매일 18:00에 실행합니다. 기존 세 예약 작업은 비활성화하고 Daily·Weekly 두 작업만 사용합니다.
+cron-job.org에서 시간대를 **Asia/Seoul**, 메서드를 **POST**로 설정합니다. Daily 예약은 매일 22:00, Weekly 예약은 요일 전체를 선택해 매일 18:00에 실행합니다. Daily는 날짜를 비워 호출하면 한국시간 내일 식단을 게시하므로 예약 시각을 22:00으로 두어야 합니다. 기존 세 예약 작업은 비활성화하고 Daily·Weekly 두 작업만 사용합니다.
 
 공통 헤더:
 
@@ -62,9 +62,11 @@ https://api.github.com/repos/sihyeon10222/kmou_meal/actions/workflows/weekly.yml
 
 자동 운영에는 `daily.yml`, `weekly.yml`, `ci.yml` 세 workflow가 있습니다. 앞의 두 개가 실제 실행이고 `ci.yml`은 코드 검증 전용입니다. **Actions → Daily KMOU Stories → Run workflow**에서 전체 또는 개별 Story를 실행할 수 있습니다.
 
-- **Daily KMOU Stories**: `restaurant`, `meal`, `date`, `preview`, `art`. `restaurant=all`, `meal=all`이면 네 식당 전체를 실행합니다. `art` 기본값은 `generate`이며, Actions의 미리보기에서도 실제 음식 그림을 생성합니다. 반복 디자인 확인에는 `cache`, 장식 제외에는 `off`를 선택합니다.
+- **Daily KMOU Stories**: `restaurant`, `meal`, `date`, `preview`, `art`. `date`를 비우면 한국시간 내일 식단을 대상으로 합니다(로컬 CLI의 기본값은 오늘). `restaurant=all`, `meal=all`이면 네 식당 전체를 실행합니다. `art` 기본값은 `generate`이며, Actions의 미리보기에서도 실제 음식 그림을 생성합니다. 반복 디자인 확인에는 `cache`, 장식 제외에는 `off`를 선택합니다.
 - **KMOU Weekly Feed**: `restaurant` (`all`, `combined`, `badaro`, `dormitory`), `date` 또는 `week`, `preview`, `force`.
 - **Validate KMOU**: 입력값 없이 **Run workflow**로 `typecheck → lint → test → build` 전체 검증을 실행합니다. `main` push와 pull request의 자동 검증도 유지합니다.
+- 게시 workflow(Daily·Weekly)는 실행 커밋에 성공한 Validate KMOU 기록이 있으면 사전 검증을 생략합니다. 기록이 없거나(다른 브랜치, CI 진행 중·실패) 조회에 실패하면 `typecheck → lint → test`를 실행한 뒤 게시합니다. 게시는 `tsx`로 `src`를 직접 실행하므로 게시 workflow에서는 build를 하지 않습니다.
+- 공통 setup은 npm 캐시와 Playwright headless shell(`--only-shell`) 캐시를 사용합니다. 캐시 키는 `package-lock.json`이므로 Playwright 버전을 바꾸면 새로 설치합니다.
 
 Daily의 preview 기본값은 false, Weekly의 기본값은 true입니다. 실제 게시하려면 preview를 해제합니다. 동일 계정의 게시 workflow는 하나의 대기열을 공유합니다.
 

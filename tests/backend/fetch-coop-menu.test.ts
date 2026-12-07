@@ -46,6 +46,14 @@ test('10/5 실제 응답: 대체공휴일 학식 안내와 교직원의 빈 tbod
   assert.throws(() => parseCoopMenu(html, '2026-10-06'), /응답 날짜 오류/);
 });
 
+test('12/10 실제 응답: tr 없이 덧붙은 빈 칸 행은 무시한다', async () => {
+  const html = await readFile(new URL('../fixtures/coop-2026-12-10.html', import.meta.url), 'utf8');
+  const menu = parseCoopMenu(html, '2026-12-10');
+  assert.deepEqual(menu.staffRestaurant.breakfast, ['소고기뭇국']);
+  assert.deepEqual(Object.values(menu.staffRestaurant).map(x => x.length), [1, 7, 7]);
+  assert.equal(menu.snackCorner.snack[0], '간장불백');
+});
+
 test('메뉴 열/본문이 손상되면 정상적인 빈 식단으로 숨기지 않는다', () => {
   for (const html of [
     coopHtml.replace('<td>명란두부찌개</td>', ''),

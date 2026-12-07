@@ -6,13 +6,13 @@ import type { WeeklyRecord } from '../../../shared/contracts/publishing.js';
 
 export interface WeeklyResult {
   kind: WeeklyKind; week: string; status: 'published' | 'replaced' | 'skipped' | 'deferred' | 'preview' | 'failed';
-  images?: string[]; mediaId?: string; replacedMediaId?: string; error?: string;
+  images?: string[]; mediaId?: string; replacedMediaId?: string; replacedDeleted?: boolean; error?: string;
 }
 export interface WeeklyDependencies {
   fetch: (kind: WeeklyKind, range: WeeklyRange) => Promise<WeeklyData>;
   render: (data: WeeklyData) => Promise<WeeklyImages>;
   published: (week: string, kind: WeeklyKind) => Promise<WeeklyRecord | undefined>;
-  post: (data: WeeklyData, images: string[], force: boolean) => Promise<{ mediaId: string; skipped: boolean; replacedMediaId?: string }>;
+  post: (data: WeeklyData, images: string[], force: boolean) => Promise<{ mediaId: string; skipped: boolean; replacedMediaId?: string; replacedDeleted?: boolean }>;
 }
 /** Process each feed independently so a failed kind can be retried after the others publish. */
 export async function runWeekly(range: WeeklyRange, kind: WeeklyKind | 'all', preview: boolean, force: boolean, deps: WeeklyDependencies, today = seoulDate()): Promise<WeeklyResult[]> {
@@ -41,6 +41,7 @@ export async function runWeekly(range: WeeklyRange, kind: WeeklyKind | 'all', pr
           const posted = await deps.post(data, result.images, force);
           result.mediaId = posted.mediaId;
           if (posted.replacedMediaId) result.replacedMediaId = posted.replacedMediaId;
+          if (posted.replacedDeleted) result.replacedDeleted = true;
           result.status = posted.skipped ? 'skipped' : posted.replacedMediaId ? 'replaced' : 'published';
         }
       }

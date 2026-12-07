@@ -1,7 +1,7 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import type { PublishConfig } from '../../config/publishing.js';
 
-const GRAPH_API_URL = 'https://graph.instagram.com/';
+const GRAPH_API_URL = 'https://graph.facebook.com/v27.0/';
 const REQUEST_TIMEOUT_MS = 30_000;
 const POLL_INTERVAL_MS = 5_000;
 const CONTAINER_POLL_ATTEMPTS = 36;
@@ -34,7 +34,7 @@ export class InstagramApiError extends Error {
 export class InstagramPublisher {
   constructor(private readonly config: PublishConfig, private readonly sleep: (ms: number) => Promise<unknown> = delay) {}
 
-  private async request(path: string, method: 'GET' | 'POST', parameters: Record<string, string>): Promise<GraphData> {
+  private async request(path: string, method: 'GET' | 'POST' | 'DELETE', parameters: Record<string, string>): Promise<GraphData> {
     // 조회만 재시도합니다. 생성/게시 POST의 응답 유실은 중복 게시 위험이 있습니다.
     for (let attempt = 1; ; attempt++) {
       try { return await this.requestOnce(path, method, parameters); }
@@ -50,7 +50,7 @@ export class InstagramPublisher {
     }
   }
 
-  private async requestOnce(path: string, method: 'GET' | 'POST', parameters: Record<string, string>): Promise<GraphData> {
+  private async requestOnce(path: string, method: 'GET' | 'POST' | 'DELETE', parameters: Record<string, string>): Promise<GraphData> {
     const url = new URL(path, GRAPH_API_URL);
     const params = new URLSearchParams(parameters);
     if (method === 'GET') url.search = params.toString();
@@ -75,8 +75,16 @@ export class InstagramPublisher {
     return data;
   }
 
+  /** 교체된 주간 피드를 삭제합니다. 되돌릴 수 없으므로 재시도하지 않습니다. */
+  async deleteMedia(mediaId: string): Promise<void> {
+    const data = await this.request(mediaId, 'DELETE', {});
+    if (data.success !== true) throw new Error('Instagram 게시물 삭제 응답이 올바르지 않습니다.');
+  }
+
   async checkAccount(): Promise<void> {
-    const account = await this.request('me', 'GET', { fields: 'id,username' });
+    // Unified Login's /me is a Business Integration System User, so look up
+    // the Instagram account directly by the ID from /me/assigned_instagram_accounts.
+    const account = await this.request(this.config.igUserId, 'GET', { fields: 'id,username' });
     if (account.id !== this.config.igUserId || account.username !== 'kmou_meal') {
       throw new Error('Instagram 토큰의 계정이 설정된 @kmou_meal과 다릅니다.');
     }

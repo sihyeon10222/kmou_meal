@@ -26,15 +26,22 @@ export function parseCoopMenu(html: string, date: string): CoopDailyMenu {
     });
     const rows = allRows.filter((_, row) => {
       const cells = $(row).children('td');
-      return cells.length === headers.length && cells.toArray().every(cell =>
+      return cells.length > 0 && cells.length % headers.length === 0 && cells.toArray().every(cell =>
         !$(cell).attr('colspan') && !$(cell).attr('rowspan'));
     });
     if (allRows.length !== dateRows.length + rows.length || dateRows.length > 1) {
       throw new Error('학식 HTML 구조 오류: 예상하지 못한 메뉴 행/열입니다.');
     }
-    if (rows.length > 1) throw new Error('학식 HTML 구조 오류: 메뉴 행이 여러 개입니다.');
-    if (!rows.length) return headers.map(() => []);
-    return rows.first().children('td').toArray().map(cell => {
+    // 원본은 <tr> 없이 <td>만 나열하므로 빈 칸 행이 덧붙으면 한 행에 열 배수로 합쳐집니다.
+    // 열 수 단위로 나누고 모든 칸이 빈 묶음은 버립니다.
+    const chunks = rows.toArray().flatMap(row => {
+      const cells = $(row).children('td').toArray();
+      return Array.from({ length: cells.length / headers.length },
+        (_, i) => cells.slice(i * headers.length, (i + 1) * headers.length));
+    }).filter(cells => cells.some(cell => $(cell).text().replace(/ /g, ' ').trim()));
+    if (chunks.length > 1) throw new Error('학식 HTML 구조 오류: 메뉴 행이 여러 개입니다.');
+    if (!chunks.length) return headers.map(() => []);
+    return chunks[0]!.map(cell => {
       const copy = $(cell).clone();
       copy.find('br').replaceWith('\n');
       return copy.text().split(/\r\n|\r|\n/)
