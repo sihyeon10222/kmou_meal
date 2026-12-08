@@ -1,0 +1,7 @@
+/* Two corners share each band; both keep the row's height and typography. */
+.snack .meal { width: 50%; --band: var(--shallow); }
+.snack .meal:nth-child(n+3) { --band: var(--mid); }
+.snack .meal:nth-child(odd) .menu { right: 32px; }
+.snack .meal:nth-child(even) .meal-heading { left: 40px; }
+.snack .meal:nth-child(even) .menu { left: 40px; }
+.snack .meal:nth-child(even)::after { content: ''; position: absolute; left: -1px; top: 64px; bottom: 64px; width: 2px; background: rgb(14 42 92 / .12); }

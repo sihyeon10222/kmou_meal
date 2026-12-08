@@ -1,8 +1,8 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { resolve, relative } from 'node:path';
 import sharp from 'sharp';
-import { createWeeklyRenderer } from '../../src/backend/rendering/weekly-renderer.js';
-import { weeklyCompletionDesignCases } from '../../fixtures/design/weekly-completion.js';
+import { createWeeklyRenderer } from '../../src/renderer/weekly-renderer.js';
+import { weeklyCompletionDesignCases } from '../../tests/fixtures/design/weekly-completion.js';
 
 const root = resolve('output/weekly-redesign');
 const renderer = createWeeklyRenderer();

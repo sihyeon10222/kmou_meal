@@ -1,0 +1,9 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "types": [],
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "tsBuildInfoFile": "../node_modules/.cache/tsc/browser.tsbuildinfo"
+  },
+  "include": ["../src/templates", "../src/domain"]
+}

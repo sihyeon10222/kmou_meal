@@ -1,0 +1,52 @@
+.sheet { --menu-min: 18; --menu-max: 30; --menu-wrap-below: 24; --page-margin: 24px; --header-inset: 64px; --header-gap: 56px; --weekday-gap: 50px; --complete: #22c55e; height: 1440px; position: relative; overflow: hidden; }
+header { position: absolute; top: var(--header-inset); left: var(--header-inset); right: var(--header-inset); }
+.heading-row { display: flex; align-items: baseline; gap: var(--header-inset); }
+h1 { flex-shrink: 0; font-size: 76px; line-height: 1.2; letter-spacing: -2px; margin: 0; font-weight: 800; white-space: nowrap; }
+.date-group { display: flex; align-items: baseline; gap: var(--header-inset); flex-shrink: 0; }
+.range { font-size: 64px; line-height: 1.2; letter-spacing: -1px; text-align: left; white-space: nowrap; }
+.completion-check { width: 48px; height: 48px; flex-shrink: 0; color: var(--complete); }
+.update-notice { position: absolute; top: 100%; left: 0; right: 0; margin: 0; font-size: 28px; line-height: 1.35; color: var(--changed); font-weight: 650; white-space: nowrap; }
+.update-notice[data-complete="true"], .notice-status[data-complete="true"] { color: var(--complete); }
+.notice-status[data-complete="false"] { color: var(--changed); }
+/* Text columns keep the page margin; the bands behind them bleed to the sheet's edges. */
+.calendar { position: absolute; bottom: 0; left: var(--page-margin); right: var(--page-margin); display: grid; grid-template-columns: repeat(var(--days), minmax(0, 1fr)); }
+.day { display: grid; grid-template-rows: 82px repeat(var(--rows), minmax(0, 1fr)); min-width: 0; min-height: 0; height: 100%; }
+.day-title { display: flex; align-items: flex-start; justify-content: center; }
+.weekday { font-size: 26px; line-height: 1.2; font-weight: 700; color: var(--ink); }
+.day.weekend .weekday { color: var(--date); }
+/* 30px clears this band's pill; 34px clears the next band's pill, which starts 28px above it. */
+.cell { position: relative; min-height: 0; min-width: 0; padding: 30px 16px 34px; background: transparent; }
+.day:not(:last-child) .cell::after { content: ''; position: absolute; right: 0; top: 30px; bottom: 34px; width: 1px; background: rgb(14 42 92 / .12); }
+.day:not(:last-child) .cell.dinner::after { background: rgb(255 255 255 / .22); }
+
+/* The 34px pill is centred on the wave's midline, 11px above the band. */
+h2 { position: absolute; top: -28px; left: 16px; font-size: 22px; line-height: 34px; height: 34px; margin: 0; z-index: 1; }
+.sheet .meal-label { padding: 0 15px; }
+.menu { font-size: 30px; line-height: 1.4; font-weight: 500; letter-spacing: 0; }
+p { margin: 0 0 .25em; word-break: keep-all; overflow-wrap: normal; text-wrap: balance; }
+/* A name that fits one line at the wrap floor never breaks: <wbr> breaks even inside nowrap, so it is removed. */
+p.one-line { white-space: nowrap; }
+p.one-line wbr { display: none; }
+p:last-child { margin-bottom: 0; }
+.menu-part, .no-break { white-space: nowrap; }
+.menu-part.can-wrap, .no-break.can-wrap { white-space: normal; word-break: normal; overflow-wrap: anywhere; }
+.sheet .empty { font-size: min(1em, 24px); }
+.sheet.panorama .empty { font-size: 30px; }
+
+.meal-surfaces { position: absolute; inset: 0; pointer-events: none; }
+.meal-surface { position: absolute; }
+/* Four corners have no meal time, so the cafeteria steps evenly from the surface down. */
+.snack .meal-surface:nth-child(1) { --band: #e6f2ff; }
+.snack .meal-surface:nth-child(2) { --band: #cfe6ff; }
+.snack .meal-surface:nth-child(3) { --band: #b8dafc; }
+.snack .meal-surface:nth-child(4) { --band: #9fcbf8; }
+
+/* The dot trails the dish name. Out of flow at the text's end, it takes no inline space, so a
+   changed dish measures, wraps and sizes exactly like an unchanged one; it paints in the cell's
+   16px right padding when the name fills the line. */
+/* The dot hangs from the name's last character, a nowrap box: placed after wrappable text, a line that is
+   exactly full (balanced lines are) or overfull by a fraction of a pixel pushes it onto the next line. */
+/* It is positioned against the cell, not its dish: inside .menu it would widen scrollWidth and shrink the text. */
+.menu-end { white-space: nowrap; }
+.changed-menu .menu-end::after { content: ''; position: absolute; margin: .7em 0 0 .2em; width: .22em; height: .22em; transform: translateY(-50%); border-radius: 50%; background: var(--changed); }
+.sheet[data-complete="true"] .changed-menu .menu-end::after { width: .3em; height: .3em; background: var(--complete); }

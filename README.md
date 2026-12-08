@@ -1,19 +1,25 @@
 # KMOU Meal
 
+[![Validate KMOU](https://github.com/sihyeon10222/kmou_meal/actions/workflows/ci.yml/badge.svg)](https://github.com/sihyeon10222/kmou_meal/actions/workflows/ci.yml)
+![Node.js 24](https://img.shields.io/badge/Node.js-24-339933?logo=nodedotjs&logoColor=white)
+![TypeScript strict](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white)
+![Playwright](https://img.shields.io/badge/rendering-Playwright-2EAD33?logo=playwright&logoColor=white)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
 국립한국해양대학교의 **기숙사·승선생활관·학식·교직원식당 식단을 Instagram Story와 주간 피드로 만드는 자동화 프로젝트**입니다.
 
 학교에서 제공하는 식단을 조회하고, 한글 폰트가 포함된 템플릿으로 이미지를 생성한 뒤 Supabase Storage와 Instagram API를 통해 게시합니다. 이미지 생성만 수행하는 미리보기도 제공합니다.
 
-[Instagram @kmou_meal](https://www.instagram.com/kmou_meal/) · [폴더 구조](file-structure.md) · [자동화 설정](docs/operations/automation.md) · [게시 정책](docs/operations/publishing.md)
+[Instagram @kmou_meal](https://www.instagram.com/kmou_meal/) · [아키텍처](docs/architecture/README.md) · [설계 결정(ADR)](docs/adr/README.md) · [자동화 설정](docs/operations/automation.md) · [게시 정책](docs/operations/publishing.md) · [변경 이력](docs/CHANGELOG.md)
 
-![KMOU Meal 결과물 예시](docs/assets/kmou-meal-showcase.jpg)
+![기숙사·승선생활관·학식·교직원식당 Story와 학식 주간 피드 예시](docs/assets/readme-showcase.jpg)
 
 ## 제공 기능
 
 - **매일 Story**: 기숙사·승선생활관·교직원식당은 세 끼를 한 장에, 학식은 네 코너를 한 장에 표시합니다.
 - **주간 피드**: 학식·교직원식당 통합 게시물과 두 생활관의 파노라마 캐러셀을 생성합니다.
 - **식단 업데이트 반영**: 미래의 빈 끼니에 메뉴가 추가되면 해당 주간 게시물을 새로 게시하고 교체 안내를 남깁니다.
-- **음식 일러스트**: 선택적으로 Cloudflare Workers AI의 음식 그림과 제공된 해양이 캐릭터를 합성합니다. 실패하면 기본 Story를 사용합니다.
+- **음식 일러스트**: 선택적으로 Cloudflare Workers AI의 음식 그림과 제공된 해양이 캐릭터를 합성합니다. 해양이는 16가지 표정·자세 중 하나가 날마다 무작위로 나옵니다. 실패하면 기본 Story를 사용합니다.
 - **운영 기록**: 이미지·식단 원본·게시 영수증·실행 결과를 저장하고 GitHub Actions Summary에 결과를 표시합니다.
 
 | 식당 | Story | 주간 피드 |
@@ -90,14 +96,14 @@ npm run feed -- --preview --restaurant combined --week 2026-W43
 | `CLOUDFLARE_ACCOUNT_ID` | 선택. 음식 일러스트 생성용 계정 ID |
 | `CLOUDFLARE_API_TOKEN` | 선택. Workers AI 실행 토큰 |
 
-게시 계정은 현재 `@kmou_meal`로 검증합니다. 다른 계정에서 운영하려면 백엔드의 [계정 검증](src/backend/integrations/instagram/client.ts)을 함께 변경해야 합니다. 비밀값은 Git에 커밋하지 않습니다.
+게시 계정은 현재 `@kmou_meal`로 검증합니다. 다른 계정에서 운영하려면 Instagram 클라이언트의 [계정 검증](src/clients/instagram/client.ts)을 함께 변경해야 합니다. 비밀값은 Git에 커밋하지 않습니다.
 
 ```bash
 npm run check-setup
 npm run secrets:sync -- sihyeon10222/kmou_meal
 ```
 
-`check-setup`은 Instagram 계정과 Supabase 버킷을 조회합니다. `secrets:sync`는 로컬 환경변수를 GitHub Secrets에 등록하며 로그인된 GitHub CLI(`gh`)가 필요합니다.
+`check-setup`은 Instagram 계정과 Supabase 버킷을 조회합니다. `secrets:sync`는 같은 확인을 먼저 실행하고, 통과한 경우에만 로컬 환경변수를 GitHub Secrets에 등록합니다. 확인에 실패하면 어떤 Secret도 변경하지 않으므로 만료된 로컬 토큰이 운영 토큰을 덮어쓰지 않습니다. 로그인된 GitHub CLI(`gh`)가 필요합니다.
 
 ## 자동화와 게시 정책
 
@@ -115,26 +121,32 @@ npm run secrets:sync -- sihyeon10222/kmou_meal
 ## 코드 구조와 개발
 
 ```text
-src/frontend/  HTML·CSS·브라우저 레이아웃·폰트·일러스트
-src/backend/   CLI·식단 수집·렌더링 실행·저장·외부 게시
-src/shared/    공통 데이터 계약·날짜 계산
-fixtures/      미리보기와 벤치마크가 함께 쓰는 디자인 예시
-scripts/       개발 미리보기·자산 생성·운영 도구
-tests/        프론트엔드·백엔드·공통 로직 검증
-docs/         운영 안내·구조 설명·분석 기록
+src/
+├── commands/   CLI 진입점 (story · feed · check-setup · fetch-menu)
+├── services/   Story·주간 피드 실행 정책 (조회 → 렌더 → 게시)
+├── clients/    학교 식단 · Instagram · Supabase · Cloudflare · GitHub 연동
+├── renderer/   Playwright Chromium 렌더링 · AI 일러스트 합성
+├── templates/  브라우저에서 실행되는 HTML · CSS · 레이아웃
+├── domain/     데이터 계약 · 날짜 · 주간 완성 판정 (순수 함수)
+├── config/ · utils/ · assets/
+tests/          unit(브라우저 없음) · integration(Chromium) · fixtures
+scripts/        빌드 · 벤치마크 · 디자인 미리보기 · 비밀값 동기화
+docs/           아키텍처 · ADR · 운영 · 요구사항
 ```
 
-프론트엔드는 이미지 안에 들어갈 화면을 구성합니다. 백엔드는 그 화면을 Chromium에서 실행해 이미지로 저장합니다. 상세 트리·의존성 규칙·기존 파일 이동표는 [file-structure.md](file-structure.md)를 참고하세요.
+계층별 책임과 의존 규칙(템플릿·도메인은 Node.js에 의존하지 않음)은 [아키텍처 문서](docs/architecture/README.md), 주요 결정의 배경은 [ADR](docs/adr/README.md)을 참고하세요.
 
 ```bash
-npm run typecheck
-npm run lint
-npm run build
+npm run typecheck          # 전체 + 브라우저 전용 코드(DOM 타입만) 타입 검사
+npm run lint               # ESLint, 계층 경계 규칙 포함
+npm test                   # 전체 테스트 (test:unit · test:integration으로 나눠 실행 가능)
+npm run build              # dist/ 생성
+npm run benchmark -- <이름> # 고정 식단 렌더링 시간과 이미지 해시 측정
 ```
 
-빌드는 이전 `dist/`를 정리하고 TypeScript 코드와 정적 자산을 `dist/`에 함께 생성합니다. 빌드 후 CLI 경로는 `node dist/backend/cli/main.js`이며, 예를 들어 `node dist/backend/cli/main.js story --preview`로 실행합니다. 실행 환경에는 의존성과 Chromium도 필요합니다.
+빌드는 이전 `dist/`를 정리하고 TypeScript 코드와 정적 자산을 `dist/`에 함께 생성합니다. 빌드 후에는 `node dist/commands/main.js story --preview`처럼 실행하며, 실행 환경에는 의존성과 Chromium도 필요합니다.
 
-테스트는 명시적으로 실행할 때 `npm test`를 사용합니다. CI는 `typecheck → lint → test → build` 순서를 유지합니다. 프론트엔드·공통 코드의 서버 의존성은 별도 타입 검사와 ESLint로 제한합니다.
+CI는 `typecheck → lint → test → build` 순서로 검증합니다. 템플릿·도메인 코드의 Node.js 의존은 별도 타입 검사와 ESLint로 막습니다. 벤치마크에 이전 결과 JSON 경로를 함께 넘기면 생성 이미지의 SHA-256이 같은지 비교합니다.
 
 디자인 예시 미리보기:
 
@@ -145,12 +157,14 @@ npx tsx scripts/preview/story-art.ts
 
 첫 명령은 `output/weekly-redesign/index.html`, 둘째는 `output/story-ai/index.html`을 만듭니다. 고정 예시 식단과 저장된 음식 그림을 사용하며 실제 게시를 실행하지 않습니다.
 
-주간 메뉴 크기는 행마다 실제 가로·세로 공간에 맞춰 18~30px에서 최대 세 단계로 계산합니다. 18px에서도 한 줄로 들어가지 않는 긴 메뉴명·괄호 목록은 줄바꿈을 허용한 뒤, 남은 공간에 맞춰 최대 30px까지 다시 키웁니다. 디자인 미리보기에는 한 크기·두 단계·세 단계와 빈 메뉴·긴 메뉴·재게시 사례가 포함됩니다. 실제 조회한 학식 `WeeklyData` JSON과 변경 전 이미지를 비교하려면 첫 명령에 `--current-week-data <JSON 경로> --current-week-before <이미지 경로>`를 함께 지정합니다. 비교는 같은 식단으로 생성하며 추가 조회나 실제 게시를 하지 않습니다.
+주간 메뉴 크기는 휴대폰에서 읽기 좋도록 행마다 실제 가로·세로 공간에 맞춰 24~30px에서 최대 세 단계로 계산합니다. 24px에서 한 줄로 들어가지 않는 긴 메뉴명·괄호 목록은 그 요일 전체를 줄이는 대신 두 줄로 나누고(`+ * & /` 앞에서 먼저, 없으면 글자 수 가운데에서), 남은 공간에 맞춰 최대 30px까지 다시 키웁니다. 메뉴가 너무 많아 24px로 들어가지 않는 주에만 기준을 18px까지 낮춥니다. Story의 메뉴는 한 이미지 안에서 28~54px의 한 크기로 통일합니다. 디자인 미리보기에는 한 크기·두 단계·세 단계와 빈 메뉴·긴 메뉴·재게시 사례가 포함됩니다. 실제 조회한 학식 `WeeklyData` JSON과 변경 전 이미지를 비교하려면 첫 명령에 `--current-week-data <JSON 경로> --current-week-before <이미지 경로>`를 함께 지정합니다. 비교는 같은 식단으로 생성하며 추가 조회나 실제 게시를 하지 않습니다.
 
-주간 식단의 모든 칸이 등록된 식당에는 날짜 오른쪽에 초록 체크를 표시합니다. 지난 날짜도 검사하며 학교가 명시한 휴무·미운영은 등록된 내용으로 인정합니다. 재게시 시 변경 메뉴의 점과 안내는 완성된 식당은 초록색 `완성됨`, 빈칸이 남은 식당은 빨간색 `업데이트됨`으로 구분합니다. 제목 옆 날짜는 항상 검은색이고 빈 식단 안내는 빨간색으로 셀의 상하·좌우 중앙에 표시합니다. 통합 게시물도 식당별로 완성을 판단하며 실제 갱신된 식당의 상태를 두 이미지에 함께 안내합니다. 완성·미완성·혼합·강제 재게시 예시만 갱신하려면 `npx tsx scripts/preview/weekly-completion.ts`를 실행합니다.
-
-과거 최적화 측정과 장애 분석은 [audits](docs/audits)에, 이전 요구사항은 [archive](docs/archive)에 보관합니다. 현재 정책은 README와 운영 문서를 기준으로 확인하세요.
+주간 식단의 모든 칸이 등록된 식당에는 날짜 오른쪽에 초록 체크를 표시합니다. 지난 날짜도 검사하며 학교가 명시한 휴무·미운영은 등록된 내용으로 인정합니다. 재게시 시 변경 메뉴의 점과 안내는 완성된 식당은 초록색 `완성됨`, 빈칸이 남은 식당은 빨간색 `업데이트됨`으로 구분합니다. 변경 메뉴의 점은 메뉴 글자 오른쪽에 찍으며 메뉴 글자 크기에 영향을 주지 않습니다. 제목 옆 날짜는 항상 파란색이고 빈 식단 안내는 옅은 네이비로 셀의 상하·좌우 중앙에 표시합니다. Story와 주간 게시물은 같은 색·물결 띠·유리 라벨을 씁니다. 통합 게시물도 식당별로 완성을 판단하며 실제 갱신된 식당의 상태를 두 이미지에 함께 안내합니다. 완성·미완성·혼합·강제 재게시 예시만 갱신하려면 `npx tsx scripts/preview/weekly-completion.ts`를 실행합니다.
 
 ## 자산과 출처
 
-국민연금체와 Pretendard를 로컬에 포함해 외부 폰트 다운로드 없이 렌더링합니다. 폰트별 안내와 라이선스는 [fonts](src/frontend/assets/fonts)에 있습니다. 해양이 캐릭터는 제공된 원본을 합성에 사용하며 생성형 AI에 전송하지 않습니다. 사용자 제공 배경 원본은 [디자인 참고 자료](docs/design-references)에 보관합니다.
+국민연금체와 Pretendard를 로컬에 포함해 외부 폰트 다운로드 없이 렌더링합니다. 폰트별 안내와 라이선스는 [fonts](src/assets/fonts)에 있습니다. 해양이 캐릭터는 원본과 그 원본에서 직접 그린 표정·자세 변형을 합성에만 사용하며 생성형 AI에 전송하지 않습니다. 배경 원본은 [디자인 참고 자료](docs/design-references)에 보관합니다.
+
+## 라이선스
+
+코드는 [MIT 라이선스](LICENSE)를 따릅니다. 포함된 폰트와 캐릭터 이미지는 각 폴더의 안내와 라이선스를 따릅니다.

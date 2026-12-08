@@ -1,2 +1,0 @@
-/* Each cafeteria row shares its height and typography across both corners. */
-.snack .meal { width: calc((100% - 32px) / 2); }

@@ -3,12 +3,12 @@ import { resolve, relative } from 'node:path';
 import { parseArgs } from 'node:util';
 import sharp from 'sharp';
 import { load } from 'cheerio';
-import { createStoryRenderer } from '../../src/backend/rendering/story-renderer.js';
-import { createStoryArt } from '../../src/backend/rendering/art/decorate.js';
-import { storyDesignData, storyDesignScenarios } from '../../fixtures/design/story-design.js';
-import { createWeeklyRenderer } from '../../src/backend/rendering/weekly-renderer.js';
-import { designKinds, designScenarios, weeklyDesignData } from '../../fixtures/design/weekly-design.js';
-import type { WeeklyData, WeeklyPage } from '../../src/shared/contracts/weekly.js';
+import { createStoryRenderer } from '../../src/renderer/story-renderer.js';
+import { createStoryArt } from '../../src/renderer/art/decorate.js';
+import { storyDesignData, storyDesignScenarios } from '../../tests/fixtures/design/story-design.js';
+import { createWeeklyRenderer } from '../../src/renderer/weekly-renderer.js';
+import { designKinds, designScenarios, weeklyDesignData } from '../../tests/fixtures/design/weekly-design.js';
+import type { WeeklyData, WeeklyPage } from '../../src/domain/weekly.js';
 
 const { values } = parseArgs({ options: {
   'current-week-data': { type: 'string' }, 'current-week-before': { type: 'string' },

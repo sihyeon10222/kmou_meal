@@ -4,11 +4,11 @@ import { createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { chromium } from 'playwright';
-import * as weekly from '../src/backend/rendering/weekly-renderer.js';
-import { createStoryRenderer } from '../src/backend/rendering/story-renderer.js';
-import { createResidenceMenuFetcher } from '../src/backend/integrations/kmou/residence.js';
-import { storyDesignData } from '../fixtures/design/story-design.js';
-import { weeklyDesignData } from '../fixtures/design/weekly-design.js';
+import { createWeeklyRenderer } from '../src/renderer/weekly-renderer.js';
+import { createStoryRenderer } from '../src/renderer/story-renderer.js';
+import { createResidenceMenuFetcher } from '../src/clients/kmou/residence.js';
+import { storyDesignData } from '../tests/fixtures/design/story-design.js';
+import { weeklyDesignData } from '../tests/fixtures/design/weekly-design.js';
 // Fixed fixtures only: no school, Storage, Instagram or AI requests.
 // One warm-up followed by five measured sequential batches.
 const label = process.argv[2] ?? 'current';
@@ -39,9 +39,7 @@ const combined = weeklyDesignData('snack');
 combined.pages.push(weeklyDesignData('teacher').pages[0]!);
 for (let round = 0; round < 6; round++) {
   const out = resolve(root, String(round));
-  // The fallback also lets this script measure revisions predating browser reuse.
-  const factory = (weekly as typeof weekly & { createWeeklyRenderer?: () => { render: typeof weekly.renderWeekly; close(): Promise<void> } }).createWeeklyRenderer;
-  const renderer = factory ? factory() : { render: weekly.renderWeekly, close: async () => {} };
+  const renderer = createWeeklyRenderer();
   let start = performance.now();
   try {
     for (const data of [combined, weeklyDesignData('badaro'), weeklyDesignData('dormitory')]) {

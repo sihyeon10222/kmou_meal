@@ -1,39 +1,43 @@
 import tseslint from 'typescript-eslint';
 
+const nodeOnlyGlobals = ['process', 'Buffer', 'require', '__dirname', '__filename'];
+const serviceDependencies = ['node:*', 'playwright', 'sharp', 'undici', 'cheerio', 'dotenv', '@supabase/**'];
+
 export default tseslint.config(
-  { ignores: ['dist/**', 'output/**', 'tmp/**', 'node_modules/**'] },
+  { ignores: ['dist/**', 'output/**', 'node_modules/**'] },
   ...tseslint.configs.recommended,
   {
-    files: ['src/**/*.ts', 'scripts/**/*.ts', 'scripts/**/*.mjs', 'tests/**/*.ts', 'fixtures/**/*.ts'],
+    files: ['src/**/*.ts', 'scripts/**/*.ts', 'scripts/**/*.mjs', 'tests/**/*.ts'],
     rules: {
-      // Checked by strict TypeScript; DOM queries intentionally use assertions.
+      // Strict TypeScript already checks these; DOM queries intentionally use assertions.
       '@typescript-eslint/no-non-null-assertion': 'off',
       '@typescript-eslint/no-unused-vars': ['error', { argsIgnorePattern: '^_', caughtErrorsIgnorePattern: '^_' }],
     },
   },
   {
-    files: ['src/frontend/**/*.ts', 'src/shared/**/*.ts'],
+    // Templates run inside Chromium: only other templates and domain types are allowed.
+    files: ['src/templates/**/*.ts'],
     rules: {
       'no-restricted-imports': ['error', {
         patterns: [
-          { regex: '^(?!\\.)', message: 'Frontend/shared only import local presentation code and shared contracts.' },
-          { group: ['**/backend/**'], message: 'Frontend/shared must not depend on backend implementation.' },
-          { group: ['node:*', 'playwright', 'sharp', 'undici', 'cheerio', 'dotenv', '@supabase/**'], message: 'Keep Node.js and service dependencies in backend.' },
+          { regex: '^(?!\\.)', message: 'Templates may only import local templates and domain modules.' },
+          { group: ['**/commands/**', '**/config/**', '**/services/**', '**/clients/**', '**/renderer/**', '**/utils/**'], message: 'Templates must not depend on Node.js-side layers.' },
+          { group: serviceDependencies, message: 'Keep Node.js and service dependencies out of browser code.' },
         ],
       }],
-      'no-restricted-globals': ['error', 'process', 'Buffer', 'require', '__dirname', '__filename'],
+      'no-restricted-globals': ['error', ...nodeOnlyGlobals],
     },
   },
   {
-    files: ['src/shared/**/*.ts'],
+    // The domain layer is pure: data contracts and calculations only.
+    files: ['src/domain/**/*.ts'],
     rules: {
       'no-restricted-imports': ['error', {
         patterns: [
-          { regex: '^(?!\\.)', message: 'Shared contracts only import other local shared modules.' },
-          { group: ['**/backend/**', '**/frontend/**'], message: 'Shared contracts must remain independent of runtime implementations.' },
+          { regex: '^(?!\\./)', message: 'Domain modules may only import other domain modules.' },
         ],
       }],
-      'no-restricted-globals': ['error', 'document', 'window', 'process', 'Buffer', 'require', '__dirname', '__filename'],
+      'no-restricted-globals': ['error', 'document', 'window', ...nodeOnlyGlobals],
     },
   },
 );

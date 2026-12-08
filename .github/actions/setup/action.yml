@@ -9,13 +9,16 @@ runs:
         cache: npm
     - run: npm ci
       shell: bash
-    # 렌더링은 chromium.launch({ headless: true })만 사용하므로 Playwright의 headless shell만 설치합니다.
-    # 브라우저 파일은 잠금 파일(Playwright 버전) 기준으로 캐시하고, 시스템 라이브러리는 매번 설치합니다.
+    # Rendering only uses chromium.launch({ headless: true }), so only Playwright's headless shell is installed.
+    # Browser files are cached per Playwright version; system libraries are installed on every run.
+    - id: playwright-version
+      run: echo "version=$(node -p "require('playwright-core/package.json').version")" >> "$GITHUB_OUTPUT"
+      shell: bash
     - id: playwright-cache
       uses: actions/cache@v6
       with:
         path: ~/.cache/ms-playwright
-        key: playwright-headless-shell-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+        key: playwright-headless-shell-${{ runner.os }}-${{ steps.playwright-version.outputs.version }}
     - if: steps.playwright-cache.outputs.cache-hit != 'true'
       run: npx playwright install --with-deps --only-shell chromium
       shell: bash
