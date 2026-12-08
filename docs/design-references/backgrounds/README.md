@@ -8,4 +8,4 @@ Original PNGs supplied by the user on 2026-10-11; no image edits.
 
 These user-provided originals are retained as design references. The current
 Story and weekly renderers use the solid `#F6F8FB` background in
-`src/frontend/shared/design.css`; they do not read or embed these images.
+`src/templates/common/design.css`; they do not read or embed these images.

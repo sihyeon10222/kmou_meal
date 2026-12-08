@@ -7,18 +7,20 @@
     "node": ">=24 <25"
   },
   "scripts": {
-    "start": "tsx src/backend/cli/main.ts story",
-    "story": "tsx src/backend/cli/main.ts story",
-    "feed": "tsx src/backend/cli/main.ts feed",
-    "preview": "tsx src/backend/cli/main.ts story --preview",
-    "check-setup": "tsx src/backend/cli/check-setup.ts",
-    "secrets:sync": "tsx scripts/ops/sync-secrets.ts",
-    "build": "node scripts/ops/build.mjs",
-    "typecheck": "tsc --project tsconfig.check.json && tsc --project tsconfig.frontend.json",
-    "lint": "eslint src scripts tests fixtures --max-warnings=0",
-    "benchmark": "tsx scripts/benchmark.ts",
-    "fetch-menu": "tsx src/backend/cli/fetch-menu.ts",
-    "test": "tsx --test tests/backend/*.test.ts tests/frontend/*.test.ts tests/shared/*.test.ts"
+    "start": "tsx src/commands/main.ts story",
+    "story": "tsx src/commands/main.ts story",
+    "feed": "tsx src/commands/main.ts feed",
+    "preview": "tsx src/commands/main.ts story --preview",
+    "check-setup": "tsx src/commands/check-setup.ts",
+    "fetch-menu": "tsx src/commands/fetch-menu.ts",
+    "secrets:sync": "tsx scripts/sync-secrets.ts",
+    "build": "node scripts/build.mjs",
+    "typecheck": "tsc --project tsconfig.json && tsc --project tsconfig.browser.json",
+    "lint": "eslint src scripts tests --max-warnings=0",
+    "test": "tsx --test \"tests/**/*.test.ts\"",
+    "test:unit": "tsx --test \"tests/unit/**/*.test.ts\"",
+    "test:integration": "tsx --test \"tests/integration/**/*.test.ts\"",
+    "benchmark": "tsx scripts/benchmark.ts"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.116.0",

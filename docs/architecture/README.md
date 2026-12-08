@@ -1,0 +1,102 @@
+# 아키텍처
+
+KMOU Meal은 하나의 Node.js(TypeScript) 배치 애플리케이션입니다. 학교 식단을 조회하고, HTML/CSS 템플릿을 headless Chromium에서 렌더링해 이미지로 만든 뒤 Supabase Storage와 Instagram Graph API로 게시합니다. 웹 서버나 대시보드는 없으며 GitHub Actions의 `workflow_dispatch`로 실행됩니다.
+
+## 실행 흐름
+
+```text
+commands/main.ts
+  └─ services/{story,weekly}/execute.ts      실행 조립 (렌더러·게시 클라이언트 생성)
+       └─ services/{story,weekly}/run.ts     조회 → 렌더 → 게시 정책 (의존성 주입, 단위 테스트 대상)
+            ├─ clients/kmou/*                학교 식단 조회·파싱
+            ├─ renderer/*                    Chromium 페이지에 templates/* 주입 → JPEG
+            │    └─ renderer/art/*           선택적 AI 음식 일러스트 합성
+            └─ services/*/post.ts            clients/supabase · clients/instagram 게시와 기록
+```
+
+## 계층과 의존 규칙
+
+| 경로 | 책임 | 가져올 수 있는 계층 |
+| --- | --- | --- |
+| `src/commands` | CLI 진입점과 옵션 파싱. `.env`는 여기서만 읽습니다. | 전체 |
+| `src/config` | 환경변수 검증, 게시 설정, 자산 경로 | `domain`, `utils` |
+| `src/services` | Story·주간 피드의 실행 정책(조회·skip·재게시·순서·기록) | `clients`, `renderer`, `domain`, `utils`, `config` |
+| `src/clients` | 외부 시스템 연동(학교, Instagram, Supabase, Cloudflare, GitHub) | `domain`, `utils`, `config` |
+| `src/renderer` | Playwright 브라우저 수명, 템플릿 주입, 스크린샷·Sharp 후처리 | `templates`, `domain`, `utils`, `config`, `clients/cloudflare` |
+| `src/templates` | HTML 문자열·CSS와 `page.evaluate`로 브라우저 안에서 실행하는 레이아웃 코드 | `templates`, `domain` |
+| `src/domain` | 데이터 계약과 순수 계산(날짜, 주간 완성 판정) | `domain` |
+| `src/utils` | 비밀값을 가린 오류 문자열 등 범용 함수 | `utils` |
+| `src/assets` | 실행 폰트·캐릭터 이미지와 라이선스 | — |
+
+- `templates`와 `domain`은 Node.js 모듈, 서비스 SDK, `process` 같은 서버 전역에 접근하지 않습니다. ESLint(`no-restricted-imports`, `no-restricted-globals`)와 DOM 타입만 쓰는 `tsconfig.browser.json`으로 강제합니다.
+- `page.evaluate`로 넘기는 함수는 직렬화되어 브라우저에서 실행되므로 외부 클로저에 의존하지 않습니다.
+- 실행 진입점(`commands/*`)만 `config/env.ts`를 가져옵니다. 다른 모듈을 import하는 것만으로 환경 로딩이나 외부 연결이 일어나지 않습니다.
+- 게시 클라이언트(`clients/publishing.ts`)는 처음 게시할 때 지연 생성되므로 미리보기와 주말 skip은 인증 정보 없이 동작합니다.
+
+## 폴더 트리
+
+```text
+kmou_meal/
+├── src/
+│   ├── commands/            # main(story·feed) · options · check-setup · fetch-menu
+│   ├── config/              # env · publishing · paths
+│   ├── services/
+│   │   ├── story/           # execute · run · modes · data · post · summary
+│   │   └── weekly/          # execute · run · fetch · snapshot · caption · post · notifications
+│   ├── clients/
+│   │   ├── kmou/            # transport(재시도) · residence(기숙사·승선) · coop(학식·교직원)
+│   │   ├── instagram/       # Graph API 게시·검증·삭제
+│   │   ├── supabase/        # 이미지 업로드·게시 기록·잠금
+│   │   ├── cloudflare/      # Workers AI 메뉴 선택·음식 이미지 생성
+│   │   ├── github/          # 운영 알림용 Issues API
+│   │   └── publishing.ts    # 게시 클라이언트 지연 조립
+│   ├── renderer/
+│   │   ├── browser.ts       # 배치당 Chromium 하나, 이미지마다 새 context
+│   │   ├── assets.ts        # 템플릿 읽기·폰트 base64 캐시
+│   │   ├── story-renderer.ts · weekly-renderer.ts
+│   │   └── art/             # decorate · cache · image-processing · bubble-compositor
+│   ├── templates/
+│   │   ├── story/           # html · template.html · layout · measure-art · art-placement · styles/
+│   │   ├── weekly/          # html · layout · styles.css
+│   │   └── common/          # design.css(디자인 토큰) · escape-html
+│   ├── domain/              # menu · story · weekly · publishing · art · dates · weekly-completion
+│   ├── utils/               # safe-error
+│   └── assets/              # fonts/ · illustrations/
+├── tests/
+│   ├── unit/                # 브라우저 없이 실행. src와 같은 경로 구조
+│   ├── integration/         # Chromium으로 실제 렌더링을 검증
+│   ├── fixtures/
+│   │   ├── kmou/            # 실제 학교 응답(HTML·JSON) 회귀 자료
+│   │   └── design/          # 디자인 미리보기·벤치마크·테스트 공용 예시 식단
+│   └── helpers/             # 테스트 전용 도우미
+├── scripts/                 # build · benchmark · sync-secrets · preview/
+├── docs/                    # architecture · operations · requirements · design-references
+└── .github/                 # workflows(ci·daily·weekly) · actions(setup)
+```
+
+실행 결과는 호출한 작업 디렉터리의 `output/`, 음식 일러스트 캐시는 `.cache/story-art/`에 생성됩니다.
+
+## 변경 위치 찾기
+
+- Story 모양은 `templates/story`, 주간 피드 모양은 `templates/weekly`, 공통 색상은 `templates/common/design.css`를 수정합니다.
+- 조회·skip·재게시 판단은 `services`에, 학교 응답 파싱과 HTTP 재시도는 `clients/kmou`에 둡니다.
+- 새 외부 서비스는 `clients/<서비스>`에 구현하고 `services/*/execute.ts` 또는 `clients/publishing.ts`에서 조립합니다.
+- 공통 데이터 형태는 `domain`에 둡니다. 템플릿에 넘기는 데이터에는 인증값이나 클라이언트 객체를 포함하지 않습니다.
+- AI 장식은 요청을 `clients/cloudflare`, 캐시를 `renderer/art/cache.ts`, 픽셀 처리를 `image-processing.ts`, 합성을 `bubble-compositor.ts`로 나눕니다. 자세한 내용은 [음식 일러스트](story-art.md)를 참고하세요.
+- 학교 응답 회귀 자료는 `tests/fixtures/kmou`, 디자인 예시 식단은 `tests/fixtures/design`에 둡니다. 개발 스크립트는 `tests/helpers`를 가져오지 않습니다.
+
+## 진입점과 빌드
+
+| 명령 | 진입점 |
+| --- | --- |
+| `npm run story`, `npm start` | `src/commands/main.ts story` |
+| `npm run feed` | `src/commands/main.ts feed` |
+| `npm run preview` | `src/commands/main.ts story --preview` |
+| `npm run fetch-menu` | `src/commands/fetch-menu.ts` |
+| `npm run check-setup` | `src/commands/check-setup.ts` |
+| `npm run build` | `scripts/build.mjs` → `dist/commands/main.js` |
+
+- `tsconfig.json`은 `src`·`scripts`·`tests` 전체를 `noEmit`로 검사하고, `tsconfig.browser.json`은 `templates`·`domain`을 DOM 타입만으로 한 번 더 검사합니다. `tsconfig.build.json`은 `src`만 `dist`로 컴파일합니다.
+- 빌드는 `dist/`를 정리하고 TypeScript를 컴파일한 뒤 `src` 아래의 정적 파일(HTML·CSS·폰트·이미지)을 같은 상대 위치로 복사합니다. `config/paths.ts`가 `import.meta.url`을 기준으로 자산을 찾으므로 `tsx` 실행과 빌드 실행이 같은 경로 규칙을 씁니다.
+- `npm test`는 `tests/**/*.test.ts`를 파일 단위로 병렬 실행합니다. `npm run test:unit`은 브라우저 없이, `npm run test:integration`은 Chromium 렌더링만 실행합니다.
+- CI는 `typecheck → lint → test → build` 순서로 검증합니다.

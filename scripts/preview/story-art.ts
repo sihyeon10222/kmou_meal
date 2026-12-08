@@ -1,13 +1,13 @@
-import '../../src/backend/config/env.js';
+import '../../src/config/env.js';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { resolve, relative } from 'node:path';
 import sharp from 'sharp';
-import { createStoryRenderer } from '../../src/backend/rendering/story-renderer.js';
-import { artMode } from '../../src/shared/contracts/art.js';
-import { artMenus, createStoryArt, type StoryArtDecorator } from '../../src/backend/rendering/art/decorate.js';
-import { findArtPlacement, type ArtMeal } from '../../src/frontend/story/art-placement.js';
-import { renderThoughtBubble } from '../../src/backend/rendering/art/bubble-compositor.js';
-import { storyDesignData } from '../../fixtures/design/story-design.js';
+import { createStoryRenderer } from '../../src/renderer/story-renderer.js';
+import { artMode } from '../../src/domain/art.js';
+import { artMenus, createStoryArt, type StoryArtDecorator } from '../../src/renderer/art/decorate.js';
+import { findArtPlacement, type ArtMeal } from '../../src/templates/story/art-placement.js';
+import { renderThoughtBubble } from '../../src/renderer/art/bubble-compositor.js';
+import { storyDesignData } from '../../tests/fixtures/design/story-design.js';
 
 // Deliberately opt in to paid generation. Rerunning with the default reuses local results only.
 const args = process.argv.slice(2);
@@ -22,7 +22,7 @@ async function referenceArt(): Promise<StoryArtDecorator> {
     .extract({ left: 93, top: 128, width: 300, height: 174 })
     .composite([{ input: Buffer.from('<svg width="300" height="174"><path d="M1 97 C8 49 47 20 79 13 C98 -1 118 -5 145 2 C171 -9 208 1 221 20 C262 22 289 41 292 83 C302 124 278 152 234 163 C176 179 88 171 32 150 C9 142 -2 122 1 97Z" fill="white"/></svg>'), blend: 'dest-in' }])
     .png().toBuffer();
-  const character = await sharp('src/frontend/assets/illustrations/haeyangi.png').trim().png().toBuffer();
+  const character = await sharp('src/assets/illustrations/haeyangi.png').trim().png().toBuffer();
   return { async decorate(data, layout, base) {
     const meals = Object.keys(artMenus(data)) as ArtMeal[];
     const report = { selectionCalls: 0, imageCalls: 0, cacheHits: 0 };

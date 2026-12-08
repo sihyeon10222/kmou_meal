@@ -4,7 +4,7 @@
 
 학교에서 제공하는 식단을 조회하고, 한글 폰트가 포함된 템플릿으로 이미지를 생성한 뒤 Supabase Storage와 Instagram API를 통해 게시합니다. 이미지 생성만 수행하는 미리보기도 제공합니다.
 
-[Instagram @kmou_meal](https://www.instagram.com/kmou_meal/) · [폴더 구조](file-structure.md) · [자동화 설정](docs/operations/automation.md) · [게시 정책](docs/operations/publishing.md)
+[Instagram @kmou_meal](https://www.instagram.com/kmou_meal/) · [아키텍처](docs/architecture/README.md) · [자동화 설정](docs/operations/automation.md) · [게시 정책](docs/operations/publishing.md)
 
 ![KMOU Meal 결과물 예시](docs/assets/kmou-meal-showcase.jpg)
 
@@ -90,7 +90,7 @@ npm run feed -- --preview --restaurant combined --week 2026-W43
 | `CLOUDFLARE_ACCOUNT_ID` | 선택. 음식 일러스트 생성용 계정 ID |
 | `CLOUDFLARE_API_TOKEN` | 선택. Workers AI 실행 토큰 |
 
-게시 계정은 현재 `@kmou_meal`로 검증합니다. 다른 계정에서 운영하려면 백엔드의 [계정 검증](src/backend/integrations/instagram/client.ts)을 함께 변경해야 합니다. 비밀값은 Git에 커밋하지 않습니다.
+게시 계정은 현재 `@kmou_meal`로 검증합니다. 다른 계정에서 운영하려면 백엔드의 [계정 검증](src/clients/instagram/client.ts)을 함께 변경해야 합니다. 비밀값은 Git에 커밋하지 않습니다.
 
 ```bash
 npm run check-setup
@@ -115,16 +115,20 @@ npm run secrets:sync -- sihyeon10222/kmou_meal
 ## 코드 구조와 개발
 
 ```text
-src/frontend/  HTML·CSS·브라우저 레이아웃·폰트·일러스트
-src/backend/   CLI·식단 수집·렌더링 실행·저장·외부 게시
-src/shared/    공통 데이터 계약·날짜 계산
-fixtures/      미리보기와 벤치마크가 함께 쓰는 디자인 예시
-scripts/       개발 미리보기·자산 생성·운영 도구
-tests/        프론트엔드·백엔드·공통 로직 검증
-docs/         운영 안내·구조 설명·분석 기록
+src/
+├── commands/   CLI 진입점 (story · feed · check-setup · fetch-menu)
+├── services/   Story·주간 피드 실행 정책 (조회 → 렌더 → 게시)
+├── clients/    학교 식단 · Instagram · Supabase · Cloudflare · GitHub 연동
+├── renderer/   Playwright Chromium 렌더링 · AI 일러스트 합성
+├── templates/  브라우저에서 실행되는 HTML · CSS · 레이아웃
+├── domain/     데이터 계약 · 날짜 · 주간 완성 판정 (순수 함수)
+├── config/ · utils/ · assets/
+tests/          unit(브라우저 없음) · integration(Chromium) · fixtures
+scripts/        빌드 · 벤치마크 · 디자인 미리보기 · 비밀값 동기화
+docs/           아키텍처 · 운영 · 요구사항
 ```
 
-프론트엔드는 이미지 안에 들어갈 화면을 구성합니다. 백엔드는 그 화면을 Chromium에서 실행해 이미지로 저장합니다. 상세 트리·의존성 규칙·기존 파일 이동표는 [file-structure.md](file-structure.md)를 참고하세요.
+계층별 책임과 의존 규칙(템플릿·도메인은 Node.js에 의존하지 않음)은 [아키텍처 문서](docs/architecture/README.md)를 참고하세요.
 
 ```bash
 npm run typecheck
@@ -153,4 +157,4 @@ npx tsx scripts/preview/story-art.ts
 
 ## 자산과 출처
 
-국민연금체와 Pretendard를 로컬에 포함해 외부 폰트 다운로드 없이 렌더링합니다. 폰트별 안내와 라이선스는 [fonts](src/frontend/assets/fonts)에 있습니다. 해양이 캐릭터는 제공된 원본을 합성에 사용하며 생성형 AI에 전송하지 않습니다. 사용자 제공 배경 원본은 [디자인 참고 자료](docs/design-references)에 보관합니다.
+국민연금체와 Pretendard를 로컬에 포함해 외부 폰트 다운로드 없이 렌더링합니다. 폰트별 안내와 라이선스는 [fonts](src/assets/fonts)에 있습니다. 해양이 캐릭터는 제공된 원본을 합성에 사용하며 생성형 AI에 전송하지 않습니다. 사용자 제공 배경 원본은 [디자인 참고 자료](docs/design-references)에 보관합니다.
