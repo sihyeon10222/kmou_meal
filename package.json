@@ -16,7 +16,7 @@
     "secrets:sync": "tsx scripts/sync-secrets.ts",
     "build": "node scripts/build.mjs",
     "typecheck": "tsc --project tsconfig.json && tsc --project tsconfig.browser.json",
-    "lint": "eslint src scripts tests --max-warnings=0",
+    "lint": "eslint src scripts tests --max-warnings=0 --cache --cache-location node_modules/.cache/eslint/",
     "test": "tsx --test \"tests/**/*.test.ts\"",
     "test:unit": "tsx --test \"tests/unit/**/*.test.ts\"",
     "test:integration": "tsx --test \"tests/integration/**/*.test.ts\"",

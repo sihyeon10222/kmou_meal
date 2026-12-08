@@ -72,7 +72,7 @@ kmou_meal/
 │   └── helpers/             # 테스트 전용 도우미(파일당 Chromium 공유 등)
 ├── scripts/                 # build · benchmark · sync-secrets · preview/
 ├── docs/                    # architecture · operations · requirements · design-references
-└── .github/                 # workflows(ci·daily·weekly) · actions(setup)
+└── .github/                 # workflows(ci·daily·weekly) · actions(setup·verify-commit)
 ```
 
 실행 결과는 호출한 작업 디렉터리의 `output/`, 음식 일러스트 캐시는 `.cache/story-art/`에 생성됩니다.
@@ -101,4 +101,5 @@ kmou_meal/
 - 빌드는 `dist/`를 정리하고 TypeScript를 컴파일한 뒤 `src` 아래의 정적 파일(HTML·CSS·폰트·이미지)을 같은 상대 위치로 복사합니다. `config/paths.ts`가 `import.meta.url`을 기준으로 자산을 찾으므로 `tsx` 실행과 빌드 실행이 같은 경로 규칙을 씁니다.
 - `npm test`는 `tests/**/*.test.ts`를 파일 단위로 병렬 실행합니다. `npm run test:unit`은 브라우저 없이, `npm run test:integration`은 Chromium 렌더링만 실행합니다.
 - 통합 테스트는 파일마다 Chromium 하나를 공유하고(`tests/helpers/browser.ts`), 테스트마다 page·context를 새로 엽니다. 수십 장을 렌더링하는 디자인 검증은 별도 파일에서 하위 테스트를 동시에 실행합니다.
+- `typecheck`와 `lint`는 `node_modules/.cache`에 증분 정보를 저장해 반복 실행을 줄입니다.
 - CI는 `typecheck → lint → test → build` 순서로 검증합니다.

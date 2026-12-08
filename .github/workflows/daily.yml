@@ -43,20 +43,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup
-      # main push의 Validate KMOU가 같은 커밋을 이미 통과시켰으면 재검증을 생략합니다.
-      # 기록이 없거나 조회에 실패하면 전체 검증을 실행합니다. 게시는 tsx로 src를 실행하므로 build는 필요 없습니다.
-      - name: Check unless CI already passed
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          passed=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&status=success&per_page=1" --jq '.total_count' 2>/dev/null || echo 0)
-          if [ "${passed:-0}" -gt 0 ]; then
-            echo "Validate KMOU가 $GITHUB_SHA 커밋을 이미 통과시켜 검증을 생략합니다."
-          else
-            echo "같은 커밋의 성공한 Validate KMOU 기록이 없어 전체 검증을 실행합니다."
-            npm run typecheck && npm run lint && npm test
-          fi
+      - uses: ./.github/actions/verify-commit
+        with:
+          github-token: ${{ github.token }}
       - name: Restore food illustration cache
         uses: actions/cache/restore@v6
         with:
