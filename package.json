@@ -2,6 +2,13 @@
   "name": "kmou_meal",
   "version": "1.0.0",
   "description": "국립한국해양대학교 네 식당의 식단을 Instagram Story와 주간 피드로 만드는 자동화 서비스",
+  "license": "MIT",
+  "author": "Sihyeon10222",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sihyeon10222/kmou_meal.git"
+  },
+  "homepage": "https://github.com/sihyeon10222/kmou_meal#readme",
   "type": "module",
   "engines": {
     "node": ">=24 <25"

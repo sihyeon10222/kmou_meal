@@ -1,0 +1,26 @@
+name: 버그 신고
+description: 게시 실패, 잘못된 식단 표시, 렌더링 오류 등
+labels: [bug]
+body:
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: 무엇이 잘못되었나요?
+      description: 기대한 결과와 실제 결과를 적어 주세요.
+    validations:
+      required: true
+  - type: input
+    id: run
+    attributes:
+      label: Actions 실행 링크 또는 실행 명령
+      placeholder: https://github.com/sihyeon10222/kmou_meal/actions/runs/... 또는 npm run preview -- --date 2026-12-09
+  - type: input
+    id: target
+    attributes:
+      label: 대상 식당과 날짜(주차)
+      placeholder: 기숙사, 2026-12-09
+  - type: textarea
+    id: logs
+    attributes:
+      label: 로그·이미지
+      description: Actions Summary, `.run.json`, 생성 이미지 등을 첨부해 주세요. 토큰 등 비밀값은 지워 주세요.
