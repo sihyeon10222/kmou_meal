@@ -9,6 +9,10 @@ updates:
       # The runtime is pinned to Node.js 24 (.nvmrc, engines).
       - dependency-name: "@types/node"
         update-types: ["version-update:semver-major"]
+      # The school menu transport passes an undici Agent to Node's built-in fetch, so undici must stay
+      # on the major line bundled with Node.js 24 (v7). undici 8 Agents reject Node 24 fetch requests.
+      - dependency-name: undici
+        update-types: ["version-update:semver-major"]
     groups:
       production:
         dependency-type: production
