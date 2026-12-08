@@ -1,10 +1,16 @@
 # KMOU Meal
 
+[![Validate KMOU](https://github.com/sihyeon10222/kmou_meal/actions/workflows/ci.yml/badge.svg)](https://github.com/sihyeon10222/kmou_meal/actions/workflows/ci.yml)
+![Node.js 24](https://img.shields.io/badge/Node.js-24-339933?logo=nodedotjs&logoColor=white)
+![TypeScript strict](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white)
+![Playwright](https://img.shields.io/badge/rendering-Playwright-2EAD33?logo=playwright&logoColor=white)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
 국립한국해양대학교의 **기숙사·승선생활관·학식·교직원식당 식단을 Instagram Story와 주간 피드로 만드는 자동화 프로젝트**입니다.
 
 학교에서 제공하는 식단을 조회하고, 한글 폰트가 포함된 템플릿으로 이미지를 생성한 뒤 Supabase Storage와 Instagram API를 통해 게시합니다. 이미지 생성만 수행하는 미리보기도 제공합니다.
 
-[Instagram @kmou_meal](https://www.instagram.com/kmou_meal/) · [아키텍처](docs/architecture/README.md) · [자동화 설정](docs/operations/automation.md) · [게시 정책](docs/operations/publishing.md)
+[Instagram @kmou_meal](https://www.instagram.com/kmou_meal/) · [아키텍처](docs/architecture/README.md) · [설계 결정(ADR)](docs/adr/README.md) · [자동화 설정](docs/operations/automation.md) · [게시 정책](docs/operations/publishing.md) · [변경 이력](CHANGELOG.md)
 
 ![KMOU Meal 결과물 예시](docs/assets/kmou-meal-showcase.jpg)
 
@@ -90,7 +96,7 @@ npm run feed -- --preview --restaurant combined --week 2026-W43
 | `CLOUDFLARE_ACCOUNT_ID` | 선택. 음식 일러스트 생성용 계정 ID |
 | `CLOUDFLARE_API_TOKEN` | 선택. Workers AI 실행 토큰 |
 
-게시 계정은 현재 `@kmou_meal`로 검증합니다. 다른 계정에서 운영하려면 백엔드의 [계정 검증](src/clients/instagram/client.ts)을 함께 변경해야 합니다. 비밀값은 Git에 커밋하지 않습니다.
+게시 계정은 현재 `@kmou_meal`로 검증합니다. 다른 계정에서 운영하려면 Instagram 클라이언트의 [계정 검증](src/clients/instagram/client.ts)을 함께 변경해야 합니다. 비밀값은 Git에 커밋하지 않습니다.
 
 ```bash
 npm run check-setup
@@ -125,20 +131,22 @@ src/
 ├── config/ · utils/ · assets/
 tests/          unit(브라우저 없음) · integration(Chromium) · fixtures
 scripts/        빌드 · 벤치마크 · 디자인 미리보기 · 비밀값 동기화
-docs/           아키텍처 · 운영 · 요구사항
+docs/           아키텍처 · ADR · 운영 · 요구사항
 ```
 
-계층별 책임과 의존 규칙(템플릿·도메인은 Node.js에 의존하지 않음)은 [아키텍처 문서](docs/architecture/README.md)를 참고하세요.
+계층별 책임과 의존 규칙(템플릿·도메인은 Node.js에 의존하지 않음)은 [아키텍처 문서](docs/architecture/README.md), 주요 결정의 배경은 [ADR](docs/adr/README.md)을 참고하세요.
 
 ```bash
-npm run typecheck
-npm run lint
-npm run build
+npm run typecheck          # 전체 + 브라우저 전용 코드(DOM 타입만) 타입 검사
+npm run lint               # ESLint, 계층 경계 규칙 포함
+npm test                   # 전체 테스트 (test:unit · test:integration으로 나눠 실행 가능)
+npm run build              # dist/ 생성
+npm run benchmark -- <이름> # 고정 식단 렌더링 시간과 이미지 해시 측정
 ```
 
-빌드는 이전 `dist/`를 정리하고 TypeScript 코드와 정적 자산을 `dist/`에 함께 생성합니다. 빌드 후 CLI 경로는 `node dist/backend/cli/main.js`이며, 예를 들어 `node dist/backend/cli/main.js story --preview`로 실행합니다. 실행 환경에는 의존성과 Chromium도 필요합니다.
+빌드는 이전 `dist/`를 정리하고 TypeScript 코드와 정적 자산을 `dist/`에 함께 생성합니다. 빌드 후에는 `node dist/commands/main.js story --preview`처럼 실행하며, 실행 환경에는 의존성과 Chromium도 필요합니다.
 
-테스트는 명시적으로 실행할 때 `npm test`를 사용합니다. CI는 `typecheck → lint → test → build` 순서를 유지합니다. 프론트엔드·공통 코드의 서버 의존성은 별도 타입 검사와 ESLint로 제한합니다.
+CI는 `typecheck → lint → test → build` 순서로 검증합니다. 템플릿·도메인 코드의 Node.js 의존은 별도 타입 검사와 ESLint로 막습니다. 벤치마크에 이전 결과 JSON 경로를 함께 넘기면 생성 이미지의 SHA-256이 같은지 비교합니다.
 
 디자인 예시 미리보기:
 
@@ -153,8 +161,10 @@ npx tsx scripts/preview/story-art.ts
 
 주간 식단의 모든 칸이 등록된 식당에는 날짜 오른쪽에 초록 체크를 표시합니다. 지난 날짜도 검사하며 학교가 명시한 휴무·미운영은 등록된 내용으로 인정합니다. 재게시 시 변경 메뉴의 점과 안내는 완성된 식당은 초록색 `완성됨`, 빈칸이 남은 식당은 빨간색 `업데이트됨`으로 구분합니다. 제목 옆 날짜는 항상 검은색이고 빈 식단 안내는 빨간색으로 셀의 상하·좌우 중앙에 표시합니다. 통합 게시물도 식당별로 완성을 판단하며 실제 갱신된 식당의 상태를 두 이미지에 함께 안내합니다. 완성·미완성·혼합·강제 재게시 예시만 갱신하려면 `npx tsx scripts/preview/weekly-completion.ts`를 실행합니다.
 
-과거 최적화 측정과 장애 분석은 [audits](docs/audits)에, 이전 요구사항은 [archive](docs/archive)에 보관합니다. 현재 정책은 README와 운영 문서를 기준으로 확인하세요.
-
 ## 자산과 출처
 
-국민연금체와 Pretendard를 로컬에 포함해 외부 폰트 다운로드 없이 렌더링합니다. 폰트별 안내와 라이선스는 [fonts](src/assets/fonts)에 있습니다. 해양이 캐릭터는 제공된 원본을 합성에 사용하며 생성형 AI에 전송하지 않습니다. 사용자 제공 배경 원본은 [디자인 참고 자료](docs/design-references)에 보관합니다.
+국민연금체와 Pretendard를 로컬에 포함해 외부 폰트 다운로드 없이 렌더링합니다. 폰트별 안내와 라이선스는 [fonts](src/assets/fonts)에 있습니다. 해양이 캐릭터는 원본을 합성에만 사용하며 생성형 AI에 전송하지 않습니다. 배경 원본은 [디자인 참고 자료](docs/design-references)에 보관합니다.
+
+## 라이선스
+
+코드는 [MIT 라이선스](LICENSE)를 따릅니다. 포함된 폰트와 캐릭터 이미지는 각 폴더의 안내와 라이선스를 따릅니다.

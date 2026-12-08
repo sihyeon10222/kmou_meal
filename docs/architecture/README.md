@@ -71,7 +71,7 @@ kmou_meal/
 │   │   └── design/          # 디자인 미리보기·벤치마크·테스트 공용 예시 식단
 │   └── helpers/             # 테스트 전용 도우미(파일당 Chromium 공유 등)
 ├── scripts/                 # build · benchmark · sync-secrets · preview/
-├── docs/                    # architecture · operations · requirements · design-references
+├── docs/                    # architecture · adr · operations · requirements · design-references
 └── .github/                 # workflows(ci·daily·weekly) · actions(setup·verify-commit)
 ```
 
@@ -84,6 +84,7 @@ kmou_meal/
 - 새 외부 서비스는 `clients/<서비스>`에 구현하고 `services/*/execute.ts` 또는 `clients/publishing.ts`에서 조립합니다.
 - 공통 데이터 형태는 `domain`에 둡니다. 템플릿에 넘기는 데이터에는 인증값이나 클라이언트 객체를 포함하지 않습니다.
 - AI 장식은 요청을 `clients/cloudflare`, 캐시를 `renderer/art/cache.ts`, 픽셀 처리를 `image-processing.ts`, 합성을 `bubble-compositor.ts`로 나눕니다. 자세한 내용은 [음식 일러스트](story-art.md)를 참고하세요.
+- 구조를 이렇게 나눈 이유와 다른 주요 결정은 [ADR](../adr/README.md)에 정리했습니다.
 - 학교 응답 회귀 자료는 `tests/fixtures/kmou`, 디자인 예시 식단은 `tests/fixtures/design`에 둡니다. 개발 스크립트는 `tests/helpers`를 가져오지 않습니다.
 
 ## 진입점과 빌드
