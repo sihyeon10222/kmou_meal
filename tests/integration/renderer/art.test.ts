@@ -221,6 +221,19 @@ test('missing mascot fails decoration before any AI call, without an unhandled r
   assert.equal(result.report.selectionCalls + result.report.imageCalls, 0);
 });
 
+test('a failed mascot read is retried by the next Story in the batch', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'story-art-mascot-'));
+  const characterPath = join(dir, 'haeyangi.png');
+  try {
+    const art = createStoryArt({ mode: 'cache', cacheDir: dir, characterPath });
+    const missing = await art.decorate(storyDesignData('dormitory'), layout, Buffer.from('base'));
+    assert.equal(missing.report.status, 'failed');
+    await writeFile(characterPath, await sharp({ create: { width: 8, height: 8, channels: 4, background: '#123456ff' } }).png().toBuffer());
+    const retried = await art.decorate(storyDesignData('dormitory'), layout, Buffer.from('base'));
+    assert.equal(retried.report.reason, 'selection-cache-miss');
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
 test('Cloudflare sends authenticated JSON selection and 512px multipart FLUX requests, without the mascot', async () => {
   assert.equal(FOOD_IMAGE_MODEL, '@cf/black-forest-labs/flux-2-klein-4b');
   const requests: { url: string; init: RequestInit }[] = [];

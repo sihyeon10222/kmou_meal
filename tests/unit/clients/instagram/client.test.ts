@@ -126,6 +126,48 @@ test('Instagram 조회는 Retry-After를 지키고 60초 초과는 이번 조회
   assert.deepEqual(waits, [7000]);
 });
 
+test('container polling backs off from 1 s to 5 s and gives up after about 3 minutes', async t => {
+  let checks = 0;
+  t.mock.method(globalThis, 'fetch', async () => {
+    checks++;
+    return Response.json({ status_code: checks === 7 ? 'FINISHED' : 'IN_PROGRESS' });
+  });
+  const sleeps: number[] = [];
+  const publisher = new InstagramPublisher(config, async ms => { sleeps.push(ms); });
+  await publisher.waitUntilReady('container');
+  assert.deepEqual(sleeps, [1000, 1000, 2000, 3000, 5000, 5000]);
+
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ status_code: 'IN_PROGRESS' }));
+  sleeps.length = 0;
+  await assert.rejects(publisher.waitUntilReady('container'), /대기 시간이 초과/);
+  const waited = sleeps.reduce((sum, ms) => sum + ms, 0);
+  assert.ok(waited >= 180_000 && waited < 190_000);
+});
+
+test('carousel children are created in order and processed concurrently', async t => {
+  const events: string[] = [];
+  const polls = new Map<string, number>();
+  t.mock.method(globalThis, 'fetch', async (url: URL, init: RequestInit) => {
+    if (url.pathname === '/v27.0/123/media') {
+      const body = init.body as URLSearchParams;
+      const id = body.get('media_type') === 'CAROUSEL' ? 'parent' : `c${events.filter(event => event.startsWith('create')).length + 1}`;
+      events.push(`create:${id}`);
+      return Response.json({ id });
+    }
+    if (url.pathname === '/v27.0/123/media_publish') return Response.json({ id: 'feed' });
+    const id = url.pathname.split('/').pop()!;
+    polls.set(id, (polls.get(id) ?? 0) + 1);
+    events.push(`status:${id}`);
+    return Response.json({ status_code: polls.get(id)! >= 2 || id === 'parent' ? 'FINISHED' : 'IN_PROGRESS' });
+  });
+  const publisher = new InstagramPublisher(config, async () => {});
+  const recorded: string[] = [];
+  await publisher.publishFeed(['https://example.com/1.jpg', 'https://example.com/2.jpg'], 'caption', async id => { recorded.push(id); }, async () => {});
+  assert.deepEqual(recorded, ['c1', 'c2', 'parent']);
+  // Both children exist before either is polled.
+  assert.ok(events.indexOf('create:c2') < events.indexOf('status:c1'));
+});
+
 for (const count of [1, 2]) {
   test(`feed API publishes ${count} image(s), validates containers and retains child order`, async t => {
     const containers: string[] = [];

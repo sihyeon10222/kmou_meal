@@ -76,7 +76,9 @@ export function createStoryArt(options: StoryArtOptions): StoryArtDecorator {
       const placement = findArtPlacement(layout, meals);
       if (!placement) return skip('insufficient-space');
       try {
-        character ??= readFile(options.characterPath ?? DEFAULT_CHARACTER).then(bytes => sharp(bytes).trim().png().toBuffer());
+        // A failed read is not cached, so the next Story in the batch retries it.
+        character ??= readFile(options.characterPath ?? DEFAULT_CHARACTER).then(bytes => sharp(bytes).trim().png().toBuffer())
+          .catch(error => { character = undefined; throw error; });
         const characterImage = await character;
         const config = options.mode === 'generate' && !options.ai ? cloudflareConfig() : undefined;
         const ai = options.ai ?? (config ? createFoodAi(config) : undefined);
@@ -101,28 +103,37 @@ export function createStoryArt(options: StoryArtOptions): StoryArtDecorator {
         }
         report.selected = selected;
         // Validation requires exactly the supplied meals, so the checked placement still applies.
-        const composites: OverlayOptions[] = [];
+        // Check every cached image before spending anything on generation.
+        const dishes: { dish: SelectedDish; key: string; path: string; raw?: Buffer }[] = [];
         for (const dish of selected) {
-          const prompt = foodPrompt(dish);
           // A different translation or menu context must not regenerate the same dish.
           const key = hash({ model: FOOD_IMAGE_MODEL, version: STYLE_VERSION, size, item: dish.item.normalize('NFC'), meal: dish.meal });
           const path = resolve(cacheDir, 'images', `${key}.raw.png`);
-          let raw = await readOptional(path);
+          const raw = await readOptional(path);
           if (raw) report.cacheHits++;
           else {
             if (options.mode !== 'generate') return skip('image-cache-miss');
             if (!ai) return skip('missing-cloudflare-config');
+          }
+          dishes.push({ dish, key, path, ...(raw ? { raw } : {}) });
+        }
+        // Generate missing dishes and build their bubbles concurrently; composite order stays lunch, dinner.
+        const bubbles = await Promise.allSettled(dishes.map(async ({ dish, key, path, raw }) => {
+          if (!raw) {
+            const prompt = foodPrompt(dish);
             report.imageCalls++;
-            raw = await ai.image(prompt, size, parseInt(key.slice(0, 8), 16) % 2147483647);
+            const generated = await ai!.image(prompt, size, parseInt(key.slice(0, 8), 16) % 2147483647);
             // Save raw results too: changing the matte/composition must never require generation again.
-            raw = await sharp(raw, { limitInputPixels: 4_194_304 }).png().toBuffer();
+            raw = await sharp(generated, { limitInputPixels: 4_194_304 }).png().toBuffer();
             await save(path, raw);
             await save(path.replace('.raw.png', '.json'), JSON.stringify({ model: FOOD_IMAGE_MODEL, size, prompt, dish }));
           }
-          const bubble = await transparentBubble(raw);
           const box = placement.bubbles[dish.meal]!;
-          composites.push({ input: await renderThoughtBubble(bubble, dish.meal, box, placement.character), left: box.x, top: box.y });
-        }
+          return { input: await renderThoughtBubble(await transparentBubble(raw), dish.meal, box, placement.character), left: box.x, top: box.y };
+        }));
+        const failed = bubbles.find(result => result.status === 'rejected');
+        if (failed) throw failed.reason;
+        const composites: OverlayOptions[] = bubbles.map(result => (result as PromiseFulfilledResult<OverlayOptions>).value);
         const box = placement.character;
         composites.push({ input: await sharp(characterImage).resize(box.width, box.height, { fit: 'contain', background: '#00000000' }).png().toBuffer(), left: box.x, top: box.y });
         const image = await sharp(base).composite(composites).jpeg({ quality: 94, chromaSubsampling: '4:4:4' }).toBuffer();

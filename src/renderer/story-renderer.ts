@@ -9,6 +9,7 @@ import type { StoryRenderData, Restaurant } from '../domain/story.js';
 import { measureStoryArtLayout } from './art/measure-layout.js';
 import type { StoryArtDecorator, StoryArtReport, StoryArtResult } from './art/decorate.js';
 import { safeError } from '../utils/safe-error.js';
+import sharp from 'sharp';
 
 const STORY_SIZE = { width: 1080, height: 1920 };
 const JPEG_QUALITY = 94;
@@ -67,14 +68,16 @@ export function createStoryRenderer(options: {
       try {
         await page.setContent(html, { waitUntil: 'load' });
         await fitMenusAndValidateLayout(page);
-        await writeFile(`${stem}.html`, await page.content());
+        // The laid-out HTML is a diagnostic copy; write it while the image is captured.
+        const snapshot = page.content().then(content => writeFile(`${stem}.html`, content));
+        snapshot.catch(() => undefined);
         // Optional decoration is isolated from the validated, publishable base Story.
         let decorated: Buffer | undefined;
         if (options.art) {
-          const base = await page.screenshot({ type: 'png' });
+          const [base, layout] = await Promise.all([page.screenshot({ type: 'png' }), measureStoryArtLayout(page)]);
           let result: StoryArtResult;
           try {
-            result = await options.art.decorate(data, await measureStoryArtLayout(page), base);
+            result = await options.art.decorate(data, layout, base);
           } catch (error) {
             result = { report: { status: 'failed', reason: safeError(error), selectionCalls: 0, imageCalls: 0, cacheHits: 0 } };
           }
@@ -84,14 +87,18 @@ export function createStoryRenderer(options: {
           if (result.report.status === 'failed') console.warn(message);
           else console.info(message);
           try {
-            await writeFile(`${stem}.art.json`, JSON.stringify(result.report, null, 2));
-            if (decorated) await page.screenshot({ path: `${stem}.base.jpg`, type: 'jpeg', quality: JPEG_QUALITY });
+            await Promise.all([
+              writeFile(`${stem}.art.json`, JSON.stringify(result.report, null, 2)),
+              // Encode the undecorated copy from the capture instead of asking Chromium again.
+              decorated ? sharp(base).jpeg({ quality: JPEG_QUALITY }).toFile(`${stem}.base.jpg`) : undefined,
+            ]);
           } catch (error) {
             console.warn(`Story AI 진단 파일 저장 실패: ${safeError(error)}`);
           }
         }
         if (decorated) await writeFile(`${stem}.jpg`, decorated);
         else await page.screenshot({ path: `${stem}.jpg`, type: 'jpeg', quality: JPEG_QUALITY });
+        await snapshot;
         return `${stem}.jpg`;
       } catch (error) {
         // Diagnostic files are never returned as publishable images.

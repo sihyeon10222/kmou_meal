@@ -56,10 +56,9 @@ export async function postWeekly(data: WeeklyData, images: string[], force: bool
     record.supersededMediaIds = existing ? [...new Set([...(existing.supersededMediaIds ?? []), existing.mediaId!])] : [];
     record.pendingNotifications = existing?.pendingNotifications ? [...existing.pendingNotifications] : [];
     await persist();
-    const urls: string[] = [];
-    for (const [index, image] of images.entries()) {
-      urls.push(await storage.uploadImage(image, `weekly/${path}/${record.runId}/${index + 1}.jpg`));
-    }
+    // Upload carousel pages concurrently; Promise.all keeps the page order of the URLs.
+    const urls = await Promise.all(images.map((image, index) =>
+      storage.uploadImage(image, `weekly/${path}/${record.runId}/${index + 1}.jpg`)));
     record.mediaId = await instagram.publishFeed(urls, data.caption, async id => {
       record.containerIds.push(id); await persist();
     }, async () => {

@@ -4,7 +4,9 @@ import type { PublishConfig } from '../../config/publishing.js';
 const GRAPH_API_URL = 'https://graph.facebook.com/v27.0/';
 const REQUEST_TIMEOUT_MS = 30_000;
 const POLL_INTERVAL_MS = 5_000;
-const CONTAINER_POLL_ATTEMPTS = 36;
+// Most containers finish within a few seconds; poll quickly first, then settle at 5 s.
+const CONTAINER_POLL_DELAYS_MS = [1_000, 1_000, 2_000, 3_000];
+const CONTAINER_WAIT_LIMIT_MS = 180_000;
 const STORY_POLL_ATTEMPTS = 6;
 const RECOVERY_DELAY_MS = 10_000;
 
@@ -101,13 +103,15 @@ export class InstagramPublisher {
   }
 
   async waitUntilReady(id: string): Promise<void> {
-    for (let attempt = 0; attempt < CONTAINER_POLL_ATTEMPTS; attempt++) {
+    for (let attempt = 0, waited = 0; ; attempt++) {
       const status = await this.containerStatus(id);
       if (status === 'FINISHED') return;
       if (status !== 'IN_PROGRESS') throw new Error(`Instagram container 상태: ${status}`);
-      await this.sleep(POLL_INTERVAL_MS);
+      if (waited >= CONTAINER_WAIT_LIMIT_MS) throw new Error('Instagram 이미지 처리 대기 시간이 초과되었습니다.');
+      const delay = CONTAINER_POLL_DELAYS_MS[attempt] ?? POLL_INTERVAL_MS;
+      await this.sleep(delay);
+      waited += delay;
     }
-    throw new Error('Instagram 이미지 처리 대기 시간이 초과되었습니다.');
   }
 
   /** POST를 자동 재시도하지 않습니다. 응답 유실 시 먼저 게시 상태를 확인해야 합니다. */
@@ -138,6 +142,7 @@ export class InstagramPublisher {
   async publishFeed(imageUrls: string[], caption: string, onContainer: (id: string) => Promise<void>, beforePublish: () => Promise<void>): Promise<string> {
     if (imageUrls.length !== 1 && imageUrls.length !== 2) throw new Error('주간 피드는 1장 또는 2장이어야 합니다.');
     for (let attempt = 0; attempt < 2; attempt++) {
+      // Create children in order so their IDs are recorded first, then let Instagram process them together.
       const children: string[] = [];
       for (const imageUrl of imageUrls) {
         const parameters: Record<string, string> = { image_url: imageUrl };
@@ -146,9 +151,12 @@ export class InstagramPublisher {
         const container = await this.request(`${this.config.igUserId}/media`, 'POST', parameters);
         const id = requiredString(container, 'id', 'Instagram feed container ID가 없습니다.');
         await onContainer(id);
-        await this.waitUntilReady(id);
         children.push(id);
       }
+      // allSettled keeps no polling loop running in the background after a failure.
+      const ready = await Promise.allSettled(children.map(id => this.waitUntilReady(id)));
+      const failed = ready.find(result => result.status === 'rejected');
+      if (failed) throw failed.reason;
       let parent = children[0]!;
       if (children.length > 1) {
         const container = await this.request(`${this.config.igUserId}/media`, 'POST', {

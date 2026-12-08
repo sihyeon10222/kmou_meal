@@ -22,7 +22,7 @@ test('승선생활관은 주말에도 전용 API의 세 끼를 렌더하고 게�
   assert.equal(results[0]!.status, 'published');
 });
 
-test('순차 게시와 중간 실패 후 계속 처리, 학식은 한 번만 조회', async () => {
+test('순차 게시와 중간 실패 후 계속 처리, 학식은 한 번만 조회, 다음 Story는 게시 중에 렌더', async () => {
   const events: string[] = [];
   let coopCalls = 0;
   const deps: RunDependencies = {
@@ -44,7 +44,19 @@ test('순차 게시와 중간 실패 후 계속 처리, 학식은 한 번만 조
   const results = await runStories('today_full_batch', '2026-09-18', false, deps);
   assert.deepEqual(results.map(r => r.status), ['published', 'published', 'failed', 'published']);
   assert.equal(coopCalls, 1);
-  assert.deepEqual(events, ['today_dormitory_full', 'today_badaro_full', 'today_snack', 'today_teacher_full'].flatMap(mode => [`render:${mode}`, `start:${mode}`, `end:${mode}`]));
+  const modes = ['today_dormitory_full', 'today_badaro_full', 'today_snack', 'today_teacher_full'];
+  const at = (event: string) => { const index = events.indexOf(event); assert.notEqual(index, -1, event); return index; };
+  assert.equal(events.length, modes.length * 3);
+  for (const [index, mode] of modes.entries()) {
+    assert.ok(at(`render:${mode}`) < at(`start:${mode}`), `${mode} is rendered before it is published`);
+    assert.ok(at(`start:${mode}`) < at(`end:${mode}`));
+    if (!index) continue;
+    const previous = modes[index - 1]!;
+    assert.ok(at(`end:${previous}`) < at(`start:${mode}`), `${mode} publishes only after ${previous} finished`);
+    assert.ok(at(`render:${previous}`) < at(`render:${mode}`), 'renders keep request order');
+  }
+  // The next Story is rendered while the current one is still publishing.
+  assert.ok(at('render:today_badaro_full') < at('end:today_dormitory_full'));
 });
 
 test('preview는 평일 empty도 렌더하며 publish를 호출하지 않는다', async () => {
@@ -127,4 +139,25 @@ test('게시 성공 후 확인 오류는 media ID가 있는 published 경고로 
   assert.equal(results[0]?.mediaId, 'm1');
   assert.match(results[0]?.warning ?? '', /재게시하지 말고/);
   assert.equal(results[0]?.error, undefined);
+});
+
+test('all school menus are requested before the first render, and warm-up runs only when publishing', async () => {
+  const events: string[] = [];
+  let warmUps = 0;
+  const deps: RunDependencies = {
+    fetchDormitory: async date => { events.push('fetch:dormitory'); return { date: String(date), breakfast: ['조식'], lunch: [], dinner: [] }; },
+    fetchBadaro: async date => { events.push('fetch:badaro'); return { date: String(date), breakfast: ['조식'], lunch: [], dinner: [] }; },
+    fetchCoop: async () => { events.push('fetch:coop'); return emptyCoop; },
+    render: async data => { events.push(`render:${data.request.restaurant}`); return 'image.jpg'; },
+    publish: async () => {},
+    warmUp: () => { warmUps++; },
+  };
+  await runStories('today_full_batch', '2026-09-18', false, deps);
+  assert.deepEqual(events.slice(0, 3).sort(), ['fetch:badaro', 'fetch:coop', 'fetch:dormitory']);
+  assert.equal(events.filter(event => event === 'fetch:coop').length, 1);
+  assert.equal(warmUps, 1);
+
+  await runStories('today_full_batch', '2026-09-18', true, deps);
+  await runStories('today_snack', '2026-09-19', false, deps);
+  assert.equal(warmUps, 1, 'preview and weekend-only runs never initialize publishing');
 });

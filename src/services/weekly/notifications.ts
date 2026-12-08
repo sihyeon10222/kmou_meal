@@ -25,8 +25,14 @@ export async function notifyWeeklyReplacements(storage: Storage, week: string, k
   const issues = new GitHubIssues(repo, token);
   let number: number | undefined;
   const errors: unknown[] = [];
-  for (const kind of kinds) {
-    const record = await publishedWeekly(storage, week, kind);
+  // Read the records concurrently; notices are still sent one kind at a time.
+  const records = kinds.map(kind => {
+    const record = publishedWeekly(storage, week, kind);
+    record.catch(() => undefined);
+    return record;
+  });
+  for (const [index, kind] of kinds.entries()) {
+    const record = await records[index];
     if (!record?.pendingNotifications?.length) continue;
     for (const notice of [...record.pendingNotifications]) {
       try {

@@ -14,13 +14,20 @@ export interface WeeklyDependencies {
   published: (week: string, kind: WeeklyKind) => Promise<WeeklyRecord | undefined>;
   post: (data: WeeklyData, images: string[], force: boolean) => Promise<{ mediaId: string; skipped: boolean; replacedMediaId?: string; replacedDeleted?: boolean }>;
 }
-/** Process each feed independently so a failed kind can be retried after the others publish. */
+/** Processes each feed independently so a failed kind can be retried after the others publish. */
 export async function runWeekly(range: WeeklyRange, kind: WeeklyKind | 'all', preview: boolean, force: boolean, deps: WeeklyDependencies, today = seoulDate()): Promise<WeeklyResult[]> {
   const results: WeeklyResult[] = [];
-  for (const current of kind === 'all' ? WEEKLY_KINDS : [kind]) {
+  const kinds = kind === 'all' ? WEEKLY_KINDS : [kind];
+  // Read every publish record up front. postWeekly re-reads the record under its lock before posting.
+  const records = new Map(preview ? [] : kinds.map(current => {
+    const record = deps.published(range.week, current);
+    record.catch(() => undefined);
+    return [current, record] as const;
+  }));
+  for (const current of kinds) {
     const result: WeeklyResult = { kind: current, week: range.week, status: 'failed' };
     try {
-      const existing = !preview ? await deps.published(range.week, current) : undefined;
+      const existing = await records.get(current);
       if (existing && !force && !existing.menuSnapshot) { result.status = 'skipped'; result.mediaId = existing.mediaId!; }
       else {
         const fetched = await deps.fetch(current, range);

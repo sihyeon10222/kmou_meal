@@ -9,6 +9,8 @@ import { weeklyCompletion } from '../domain/weekly-completion.js';
 
 import sharp from 'sharp';
 
+const JPEG_OPTIONS = { quality: 94, chromaSubsampling: '4:4:4' } as const;
+
 async function loadWeeklyAssets(): Promise<WeeklyTemplateAssets> {
   const [css, font, design] = await Promise.all([
     readTemplate('weekly.css'), loadFontCss(), readTemplate('design.css'),
@@ -57,24 +59,28 @@ async function renderWeeklyPage(browser: ReturnType<typeof createRenderBrowser>,
     await page.setContent(buildWeeklyHtml(data, assets, updatedOn, menuChanges, updatedKinds, completion), { waitUntil: 'load' });
     await page.addScriptTag({ content: 'globalThis.__name ??= value => value;' });
     await page.evaluate(layoutWeekly);
-    await writeFile(`${stem}.html`, await page.content());
-    await writeFile(`${stem}.menu.json`, JSON.stringify(data, null, 2));
+    // Diagnostic copies are written while the image is captured and encoded.
+    const diagnostics = Promise.all([
+      page.content().then(content => writeFile(`${stem}.html`, content)),
+      writeFile(`${stem}.menu.json`, JSON.stringify(data, null, 2)),
+    ]);
+    diagnostics.catch(() => undefined);
     // Render the complete design before cropping. The center may cut through
     // Thursday's text intentionally; no layout element adapts to the crop line.
     const bytes = await page.screenshot({ type: 'png' });
+    const decoded = sharp(bytes);
     if (!panorama) {
       const image = `${stem}.jpg`;
-      await sharp(bytes).jpeg({ quality: 94, chromaSubsampling: '4:4:4' }).toFile(image);
+      await Promise.all([decoded.jpeg(JPEG_OPTIONS).toFile(image), diagnostics]);
       return { images: [image] };
     }
     const master = `${stem}-master.png`;
-    await writeFile(master, bytes);
-    const images: string[] = [];
-    for (let index = 0; index < 2; index++) {
-      const image = `${stem}-${index + 1}.jpg`;
-      await sharp(bytes).extract({ left: index * 1080, top: 0, width: 1080, height: 1440 }).jpeg({ quality: 94, chromaSubsampling: '4:4:4' }).toFile(image);
-      images.push(image);
-    }
+    const images = [1, 2].map(number => `${stem}-${number}.jpg`);
+    await Promise.all([
+      writeFile(master, bytes),
+      ...images.map((image, index) => decoded.clone().extract({ left: index * 1080, top: 0, width: 1080, height: 1440 }).jpeg(JPEG_OPTIONS).toFile(image)),
+      diagnostics,
+    ]);
     return { images, master };
   } finally { await page.close(); }
 }

@@ -23,6 +23,8 @@ export async function executeStories({ mode, baseDate, preview, art }: StoryOpti
     fetchDormitory: fetchDailyMenu,
     fetchBadaro: fetchBadaroMenu,
     fetchCoop: fetchCoopDailyMenu,
+    // Verify the Instagram account and Storage bucket while menus are fetched; failures surface at publish.
+    warmUp: () => { getServices().catch(() => undefined); },
     render: async data => {
       const image = await renderer.render(data);
       console.log(`Story 이미지: ${image}`);
