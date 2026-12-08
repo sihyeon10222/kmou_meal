@@ -4,6 +4,9 @@ import { once } from 'node:events';
 import { test, type TestContext } from 'node:test';
 import { fetchMenuText } from '../../../../src/clients/kmou/transport.js';
 
+/** Real sockets need real timers, so shorten the backoff instead of mocking setTimeout. */
+const fastRetry = { retryDelayMs: 10 };
+
 async function serve(t: TestContext, handler: RequestListener) {
   const server = createServer(handler);
   server.listen(0, '127.0.0.1');
@@ -32,9 +35,10 @@ test('resends the same read-only POST on a new connection after a real socket dr
   });
   server.on('connection', () => { connections++; });
   t.mock.method(console, 'warn', () => {});
+  t.mock.method(Math, 'random', () => 0);
   const recovered = t.mock.method(console, 'info', () => {});
   const body = new URLSearchParams({ sys_id: 'dorm', sch_date: '2026-10-01' });
-  assert.equal(await fetchMenuText(url, { method: 'POST', body }, '기숙사'), '복구한 식단');
+  assert.equal(await fetchMenuText(url, { method: 'POST', body }, '기숙사', fastRetry), '복구한 식단');
   assert.deepEqual(bodies, [body.toString(), body.toString()]);
   assert.equal(connections, 2);
   assert.equal(recovered.mock.callCount(), 1);
@@ -54,6 +58,7 @@ test('closes a stalled response body at the timeout and returns only a complete 
   });
   t.mock.method(console, 'warn', () => {});
   t.mock.method(console, 'info', () => {});
-  assert.equal(await fetchMenuText(url, {}, '학식'), '완전한 식단');
+  t.mock.method(Math, 'random', () => 0);
+  assert.equal(await fetchMenuText(url, {}, '학식', fastRetry), '완전한 식단');
   assert.equal(calls, 2);
 });

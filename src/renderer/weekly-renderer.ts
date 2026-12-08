@@ -21,12 +21,6 @@ export async function weeklyHtml(data: WeeklyPage, updatedOn?: string, menuChang
   return buildWeeklyHtml(data, await loadWeeklyAssets(), updatedOn, menuChanges, updatedKinds, completion);
 }
 
-export async function renderWeekly(data: WeeklyData, outputDir = 'output'): Promise<WeeklyImages> {
-  const renderer = createWeeklyRenderer();
-  try { return await renderer.render(data, outputDir); }
-  finally { await renderer.close(); }
-}
-
 /** Share Chromium across feed kinds while keeping page state and failures isolated. */
 export function createWeeklyRenderer() {
   const browser = createRenderBrowser('Weekly');

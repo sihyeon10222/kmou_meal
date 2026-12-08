@@ -1,21 +1,27 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { after, test } from 'node:test';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import sharp from 'sharp';
-import { chromium } from 'playwright';
 import { load } from 'cheerio';
 import { createWeeklyFetcher } from '../../../src/services/weekly/fetch.js';
 import { createResidenceMenuFetcher } from '../../../src/clients/kmou/residence.js';
 import { weeklyRange } from '../../../src/domain/dates.js';
-import { createWeeklyRenderer, renderWeekly, weeklyHtml } from '../../../src/renderer/weekly-renderer.js';
+import { createWeeklyRenderer, weeklyHtml } from '../../../src/renderer/weekly-renderer.js';
+import { prepareForEvaluate } from '../../../src/renderer/browser.js';
 import { coopMenu } from '../../helpers/menus.js';
 import { publishableWeekly } from '../../../src/services/weekly/snapshot.js';
 import { layoutWeekly } from '../../../src/templates/weekly/layout.js';
 import { designKinds, weeklyDesignData } from '../../fixtures/design/weekly-design.js';
 import { weeklyCompletionDesignCases } from '../../fixtures/design/weekly-completion.js';
 import { weeklyCompletion } from '../../../src/domain/weekly-completion.js';
+import { sharedBrowser } from '../../helpers/browser.js';
+
+// One Chromium and one renderer serve the whole file; each test opens its own pages.
+const openBrowser = sharedBrowser();
+const renderer = createWeeklyRenderer();
+after(() => renderer.close());
 
 const range = weeklyRange('2026-09-20');
 const fetcher = createWeeklyFetcher({
@@ -28,7 +34,7 @@ for (const kind of ['combined', 'badaro', 'dormitory'] as const) {
     const dir = await mkdtemp(join(tmpdir(), 'kmou-weekly-'));
     try {
       const data = await fetcher(kind, range);
-      const result = await renderWeekly(data, dir);
+      const result = await renderer.render(data, dir);
       assert.equal(result.images.length, 2);
       if (kind === 'combined') {
         assert.match(result.images[0]!, /snack-weekly.jpg$/);
@@ -39,7 +45,7 @@ for (const kind of ['combined', 'badaro', 'dormitory'] as const) {
         const meta = await sharp(path).metadata();
         assert.equal(meta.width, 1080); assert.equal(meta.height, 1440);
       }
-      const headerBrowser = await chromium.launch({ headless: true });
+      const headerBrowser = await openBrowser();
       try {
         const page = await headerBrowser.newPage();
         for (const restaurant of data.pages) {
@@ -66,7 +72,7 @@ for (const kind of ['combined', 'badaro', 'dormitory'] as const) {
           const expected: Buffer = await sharp(result.master).extract({ left: index * 1080, top: 0, width: 1080, height: 1440 }).jpeg({ quality: 94, chromaSubsampling: '4:4:4' }).toBuffer();
           assert.deepEqual(await readFile(path), expected);
         }
-        const browser = await chromium.launch({ headless: true });
+        const browser = await openBrowser();
         try {
           const page = await browser.newPage({ viewport: { width: 2160, height: 1440 } });
           await page.setContent(await readFile(join(dir, `${range.week}-${kind}-weekly.html`), 'utf8'));
@@ -111,7 +117,7 @@ test('empty weekday/holiday areas and HTML escaping survive rendering', async ()
     const page = data.pages[1]!;
     page.days.forEach(day => day.sections.forEach(section => { section.items = []; }));
     assert.equal(((await weeklyHtml(page)).match(/등록된 식단 없음/g) ?? []).length, 15);
-    await renderWeekly(data, dir);
+    await renderer.render(data, dir);
     page.days[0]!.sections[0]!.items = ['<script>alert("test")</script>'];
     assert.ok(!(await weeklyHtml(page)).includes('<script>'));
   } finally { await rm(dir, { recursive: true, force: true }); }
@@ -125,7 +131,7 @@ test('one available restaurant renders a single combined feed image', async () =
     assert.deepEqual(prepared.pages.map(page => page.kind), ['snack']);
     assert.match(prepared.caption, /#해양대학식/);
     assert.doesNotMatch(prepared.caption, /교직원/);
-    const rendered = await renderWeekly(prepared, dir);
+    const rendered = await renderer.render(prepared, dir);
     assert.equal(rendered.images.length, 1);
     assert.match(rendered.images[0]!, /snack-weekly.jpg$/);
   } finally { await rm(dir, { recursive: true, force: true }); }
@@ -146,7 +152,7 @@ test('wraps long parenthesized dormitory ingredient lists at 30px and keeps shor
   const data = await fixtureFetcher('dormitory', weeklyRange('2026-11-04'));
   data.pages[0]!.days[2]!.sections[1]!.items[0] += '(11/4)';
   const dir = await mkdtemp(join(tmpdir(), 'kmou-weekly-bracket-'));
-  const browser = await chromium.launch({ headless: true });
+  const browser = await openBrowser();
   try {
     const page = await browser.newPage({ viewport: { width: 2160, height: 1440 } });
     for (const repost of [false, true]) {
@@ -154,7 +160,7 @@ test('wraps long parenthesized dormitory ingredient lists at 30px and keeps shor
         data.updatedOn = '2026-11-01';
         data.menuChanges = [{ kind: 'dormitory', date: '2026-11-04', section: 'lunch', indexes: [1] }];
       }
-      const rendered = await renderWeekly(data, dir);
+      const rendered = await renderer.render(data, dir);
       assert.equal(rendered.images.length, 2);
       await page.setContent(await readFile(join(dir, `${data.week}-dormitory-weekly.html`), 'utf8'));
       const notes = await page.locator('.no-break').evaluateAll(async nodes => {
@@ -189,7 +195,7 @@ test('overflow fails before returning publishable images', async () => {
   try {
     const data = await fetcher('combined', range);
     data.pages[1]!.days[0]!.sections[1]!.items = Array.from({ length: 90 }, () => '메뉴');
-    await assert.rejects(renderWeekly(data, dir), /초과/);
+    await assert.rejects(renderer.render(data, dir), /초과/);
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
 
@@ -199,11 +205,11 @@ test('compact ranges and update notices use the full panorama header', async () 
   assert.match(html, /9\/21 ~ 9\/27/);
   assert.equal(load(html)('.update-notice').text(), '9/23(수)에 식단표 완성됨');
   assert.equal(load(await weeklyHtml(data.pages[0]!))('.update-notice').length, 0);
-  const browser = await chromium.launch({ headless: true });
+  const browser = await openBrowser();
   try {
     const page = await browser.newPage({ viewport: { width: 2160, height: 1440 } });
     await page.setContent(html);
-    await page.addScriptTag({ content: 'globalThis.__name ??= value => value;' });
+    await prepareForEvaluate(page);
     await page.evaluate(layoutWeekly);
     const boxes = await page.evaluate(() => {
       const rect = (selector: string) => {
@@ -228,7 +234,7 @@ test('compact ranges and update notices use the full panorama header', async () 
 });
 
 test('weekly font grouping minimizes day-weighted shrinkage with deterministic ties', async () => {
-  const browser = await chromium.launch({ headless: true });
+  const browser = await openBrowser();
   try {
     const page = await browser.newPage({ viewport: { width: 2160, height: 1440 } });
     const cases: { caps: (number | null)[]; sizes: (number | null)[] }[] = [
@@ -252,7 +258,7 @@ test('weekly font grouping minimizes day-weighted shrinkage with deterministic t
         day.sections[0]!.items = caps[index] === null ? [] : ['밥'];
       });
       await page.setContent(await weeklyHtml(data.pages[0]!));
-      await page.addScriptTag({ content: 'globalThis.__name ??= value => value;' });
+      await prepareForEvaluate(page);
       // Exercise real DOM overflow with a 5em inline box, independently of
       // font metrics. Each 1px size step adds 5px, beyond the 1px fit tolerance.
       await page.evaluate(async limits => {
@@ -281,11 +287,11 @@ test('weekly font grouping minimizes day-weighted shrinkage with deterministic t
 
 test('plus add-ons can move to their own line without splitting the main dish', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'kmou-weekly-plus-'));
-  const browser = await chromium.launch({ headless: true });
+  const browser = await openBrowser();
   try {
     const data = weeklyDesignData('snack', 'empty');
     data.pages[0]!.days[0]!.sections[0]!.items = ['메밀소바+유부초밥'];
-    await renderWeekly(data, dir);
+    await renderer.render(data, dir);
     const page = await browser.newPage();
     await page.setContent(await readFile(join(dir, `${data.week}-snack-weekly.html`), 'utf8'));
     const parts = await page.locator('.menu-part').evaluateAll(async nodes => {
@@ -303,8 +309,7 @@ test('plus add-ons can move to their own line without splitting the main dish', 
 
 test('replacement uses completion-colored dots while preserving original meal text and black dates', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'kmou-highlight-'));
-  const browser = await chromium.launch({ headless: true });
-  const renderer = createWeeklyRenderer();
+  const browser = await openBrowser();
   try {
     const page = await browser.newPage();
     for (const kind of designKinds) for (const complete of [true, false]) {
@@ -363,11 +368,11 @@ test('replacement uses completion-colored dots while preserving original meal te
       assert.deepEqual(await page.locator('.empty').evaluate(node => ({ font: getComputedStyle(node).fontStyle,
         dot: getComputedStyle(node, '::before').content })), { font: 'normal', dot: 'none' });
     }
-  } finally { await Promise.all([renderer.close(), browser.close()]); await rm(dir, { recursive: true, force: true }); }
+  } finally { await browser.close(); await rm(dir, { recursive: true, force: true }); }
 });
 
 test('larger green dots preserve menu font groups, wrapping and row heights', async () => {
-  const browser = await chromium.launch({ headless: true });
+  const browser = await openBrowser();
   try {
     const page = await browser.newPage();
     for (const kind of designKinds) for (const scenario of ['repost', 'repost-long'] as const) {
@@ -376,7 +381,7 @@ test('larger green dots preserve menu font groups, wrapping and row heights', as
       const measure = async (diameter: number) => {
         await page.setContent(html);
         await page.addStyleTag({ content: `.sheet[data-complete="true"] .changed-menu::before { width: ${diameter}em; height: ${diameter}em; }` });
-        await page.addScriptTag({ content: 'globalThis.__name ??= value => value;' });
+        await prepareForEvaluate(page);
         await page.evaluate(layoutWeekly);
         return page.locator('.cell').evaluateAll(cells => cells.map(cell => ({
           font: getComputedStyle(cell.querySelector('.menu')!).fontSize,
@@ -429,8 +434,7 @@ test('combined images share accurate per-restaurant completion notices, includin
 
 test('change dots leave room for long names and plus add-ons inside menu columns', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'kmou-change-dots-'));
-  const browser = await chromium.launch({ headless: true });
-  const renderer = createWeeklyRenderer();
+  const browser = await openBrowser();
   try {
     const page = await browser.newPage();
     for (const kind of designKinds) {
@@ -465,11 +469,11 @@ test('change dots leave room for long names and plus add-ons inside menu columns
       assert.ok(layout.wraps > 0, 'minimum-size fallback accounts for the dot gutter');
       assert.ok(layout.addOns > 0, 'plus add-ons retain the same text inset');
     }
-  } finally { await Promise.all([renderer.close(), browser.close()]); await rm(dir, { recursive: true, force: true }); }
+  } finally { await browser.close(); await rm(dir, { recursive: true, force: true }); }
 });
 
 test('embeds the rounded font in the HTML and keeps pill blur and shadow', async () => {
-  const browser = await chromium.launch({ headless: true });
+  const browser = await openBrowser();
   try {
     const page = await browser.newPage();
     for (const kind of designKinds) {

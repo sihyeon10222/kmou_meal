@@ -18,24 +18,32 @@ function transportReason(cause: unknown): string {
     ? code : '네트워크/본문 수신 오류';
 }
 
+export interface MenuFetchOptions {
+  /** Backoff before the first retry, doubled on each later attempt. */
+  retryDelayMs?: number;
+}
+
 /** Side-effect-free menu fetch. Parsing happens after it returns, so malformed pages are never retried. */
 export async function fetchMenuText(
   url: string,
   init: Omit<RequestInit, 'signal'>,
   source: string,
+  { retryDelayMs = RETRY_DELAY_MS }: MenuFetchOptions = {},
 ): Promise<string> {
   // AbortSignal alone does not override Undici's shorter connection timeout.
   // Scope this transport to menu reads; never alter Instagram's publish transport.
   // Fresh connections also avoid reusing sockets closed by the school/proxy.
   const dispatcher = new Agent({ connect: { timeout: CONNECT_TIMEOUT_MS }, connections: 1, pipelining: 0 });
   try {
-    return await requestMenuText(url, init, source, dispatcher);
+    return await requestMenuText(url, init, source, dispatcher, retryDelayMs);
   } finally {
     await dispatcher.destroy();
   }
 }
 
-async function requestMenuText(url: string, init: Omit<RequestInit, 'signal'>, source: string, dispatcher: Agent): Promise<string> {
+async function requestMenuText(
+  url: string, init: Omit<RequestInit, 'signal'>, source: string, dispatcher: Agent, retryDelayMs: number,
+): Promise<string> {
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
     let response: Response;
     let reason: string;
@@ -53,7 +61,7 @@ async function requestMenuText(url: string, init: Omit<RequestInit, 'signal'>, s
       if (attempt === MAX_ATTEMPTS) {
         throw new Error(`${source} 실패: ${reason} (총 ${MAX_ATTEMPTS}회 시도).`, { cause });
       }
-      await retryAfterDelay(source, reason, attempt);
+      await retryAfterDelay(source, reason, attempt, retryDelayMs);
       continue;
     }
 
@@ -63,14 +71,16 @@ async function requestMenuText(url: string, init: Omit<RequestInit, 'signal'>, s
     if (!isRetryableStatus(response.status) || attempt === MAX_ATTEMPTS) {
       throw new Error(`${source} 실패: ${reason} (${attempt}회 시도).`);
     }
-    await retryAfterDelay(source, reason, attempt, response.headers.get('retry-after'));
+    await retryAfterDelay(source, reason, attempt, retryDelayMs, response.headers.get('retry-after'));
   }
   throw new Error(`${source} 실패: 재시도 횟수를 초과했습니다.`);
 }
 
-async function retryAfterDelay(source: string, reason: string, attempt: number, retryAfter: string | null = null): Promise<void> {
+async function retryAfterDelay(
+  source: string, reason: string, attempt: number, retryDelayMs: number, retryAfter: string | null = null,
+): Promise<void> {
   const serverDelay = retryAfterMs(retryAfter);
-  const backoff = RETRY_DELAY_MS * 2 ** (attempt - 1) + Math.floor(Math.random() * 500);
+  const backoff = retryDelayMs * 2 ** (attempt - 1) + Math.floor(Math.random() * 500);
   // Do not hammer the server earlier than Retry-After, or leave a job waiting indefinitely.
   if (serverDelay > MAX_RETRY_DELAY_MS) {
     throw new Error(`${source} 실패: ${reason}. 서버의 Retry-After가 60초를 초과하여 이번 조회를 중단합니다.`);
