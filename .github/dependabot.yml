@@ -13,6 +13,11 @@ updates:
       # on the major line bundled with Node.js 24 (v7). undici 8 Agents reject Node 24 fetch requests.
       - dependency-name: undici
         update-types: ["version-update:semver-major"]
+      # typescript-eslint pins a typescript peer range (8.74: >=4.8.4 <6.1.0), and TypeScript minors are
+      # not semver-compatible. Upgrade TypeScript manually once typescript-eslint supports the new
+      # version; otherwise npm ci fails with ERESOLVE.
+      - dependency-name: typescript
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
     groups:
       production:
         dependency-type: production
