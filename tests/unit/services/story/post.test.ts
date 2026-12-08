@@ -4,11 +4,11 @@ import { postStory, PublishedStoryError } from '../../../../src/services/story/p
 import { StoryStorage } from '../../../../src/clients/supabase/storage.js';
 import type { PostRecord } from '../../../../src/domain/publishing.js';
 
-test('동일 날짜/모드 재게시, legacy 기록 무시, run별 Storage 경로', async (t) => {
+test('republishes the same date and mode, ignores legacy records and uses per-run Storage paths', async (t) => {
   const paths: string[] = [];
   t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
     const request = new Request(input, init);
-    assert.equal(request.method, 'POST'); // legacy 기록 GET은 허용하지 않음
+    assert.equal(request.method, 'POST'); // legacy record GETs are not allowed
     assert.equal(request.headers.get('x-upsert'), 'true');
     paths.push(new URL(request.url).pathname);
     return Response.json({ Key: 'ok' });
@@ -37,7 +37,7 @@ test('동일 날짜/모드 재게시, legacy 기록 무시, run별 Storage 경�
   }
 });
 
-test('실패 기록이 다음 실행을 막지 않고 게시 후 검증 실패는 published를 유지', async () => {
+test('a failure record never blocks the next run, and a post-publish verification failure stays published', async () => {
   const records: PostRecord[] = [];
   let failPublish = true;
   const storage = { uploadImage: async () => 'https://example.com/a.jpg', writeRecord: async (r: PostRecord) => { records.push(structuredClone(r)); } };

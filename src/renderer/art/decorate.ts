@@ -8,6 +8,7 @@ import { resolve } from 'node:path';
 import { renderThoughtBubble } from './bubble-compositor.js';
 import { CloudflareAiError, cloudflareConfig, createFoodAi, FOOD_IMAGE_MODEL, FOOD_SELECTION_MODEL, type CloudflareAiFailure, type FoodAi } from '../../clients/cloudflare/food-ai.js';
 import { safeError } from '../../utils/safe-error.js';
+import { JPEG_OPTIONS } from '../jpeg.js';
 import type { StoryRenderData } from '../../domain/story.js';
 import { findArtPlacement, type ArtMeal, type ArtPlacement, type StoryArtLayout } from '../../templates/story/art-placement.js';
 
@@ -136,7 +137,7 @@ export function createStoryArt(options: StoryArtOptions): StoryArtDecorator {
         const composites: OverlayOptions[] = bubbles.map(result => (result as PromiseFulfilledResult<OverlayOptions>).value);
         const box = placement.character;
         composites.push({ input: await sharp(characterImage).resize(box.width, box.height, { fit: 'contain', background: '#00000000' }).png().toBuffer(), left: box.x, top: box.y });
-        const image = await sharp(base).composite(composites).jpeg({ quality: 94, chromaSubsampling: '4:4:4' }).toBuffer();
+        const image = await sharp(base).composite(composites).jpeg(JPEG_OPTIONS).toBuffer();
         return { image, report: { ...report, status: 'applied', placement } };
       } catch (error) {
         return { report: {

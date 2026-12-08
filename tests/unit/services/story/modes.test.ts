@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { STORY_MODES, BATCH_MODES } from '../../../../src/domain/story.js';
 import { parseRunMode, resolveStoryRequest, resolveRun, resolveWorkflowMode, resolveBatchMode, resolveManualStoryMode } from '../../../../src/services/story/modes.js';
 
-test('26개 Story mode의 날짜/식당/끼니가 정확하다', () => {
+test('all 26 Story modes resolve the correct date, cafeteria and meals', () => {
   assert.equal(STORY_MODES.length, 26);
   for (const mode of STORY_MODES) {
     const r = resolveStoryRequest(mode, '2026-09-17');
@@ -25,18 +25,18 @@ const cases = [
 for (const [mode, date, expected] of cases) test(`${date} ${mode}: 대상 날짜 기준 배치 순서`, () => {
   assert.deepEqual(resolveRun(mode, date).filter(r => !r.skip).map(r => r.mode), expected);
 });
-test('평일 공휴일도 skip하지 않는다; 주말 개별 학식도 skip한다', () => {
+test('never skips weekday holidays but skips individual weekend snack bar Stories', () => {
   assert.equal(resolveStoryRequest('today_snack', '2026-12-25').skip, false);
   assert.equal(resolveStoryRequest('today_teacher_full', '2026-09-19').skip, true);
   assert.equal(resolveStoryRequest('today_snack', '2026-09-20').skip, true);
 });
 
-test('기본 모드와 개별 모드 해석', () => {
+test('resolves default and individual modes', () => {
   assert.equal(resolveWorkflowMode('today_teacher_full'), 'today_teacher_full');
   assert.equal(resolveWorkflowMode(), 'today_full_batch');
 });
 
-test('Manual 선택의 모든 조합은 26개 모드로 해석하고 자동 Batch는 오늘 전체만 허용한다', () => {
+test('every manual selection resolves to one of the 26 modes; automatic batches allow only today-all', () => {
   const modes = new Set<string>();
   for (const day of ['today', 'tomorrow']) {
     for (const restaurant of ['dormitory', 'badaro', 'snack', 'teacher']) {
@@ -55,7 +55,7 @@ test('Manual 선택의 모든 조합은 26개 모드로 해석하고 자동 Batc
   assert.throws(() => resolveManualStoryMode('today', 'snack', 'other'));
 });
 
-test('조식도 대상일 주말/공휴일 규칙을 따른다', () => {
+test('breakfast follows the target-date weekend and holiday rules', () => {
   assert.equal(resolveStoryRequest('tomorrow_teacher_breakfast', '2026-09-18').skip, true);
   assert.equal(resolveStoryRequest('tomorrow_dormitory_breakfast', '2026-09-18').skip, false);
   assert.equal(resolveStoryRequest('tomorrow_teacher_breakfast', '2026-09-20').skip, false);

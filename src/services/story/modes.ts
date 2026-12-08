@@ -27,7 +27,7 @@ export function resolveManualStoryMode(day: string, restaurant: string, meal: st
   return mode;
 }
 
-export function isWeekend(date: string): boolean {
+function isWeekend(date: string): boolean {
   const day = new Date(`${validateDate(date)}T12:00:00Z`).getUTCDay();
   return day === 0 || day === 6;
 }

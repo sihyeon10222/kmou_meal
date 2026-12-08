@@ -13,7 +13,7 @@ import { createStoryArt, type StoryArtReport } from '../../renderer/art/decorate
 
 export async function executeStories({ mode, baseDate, preview, art }: StoryOptions) {
   await mkdir('output', { recursive: true });
-  // 미리보기·주말 skip에서는 게시 서비스를 초기화하지 않습니다.
+  // Previews and weekend skips never initialize the publishing services.
   const getServices = createPublishingServices();
   const artReports = new Map<StoryMode, StoryArtReport>();
   const renderer = createStoryRenderer({ art: createStoryArt({

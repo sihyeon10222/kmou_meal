@@ -27,7 +27,7 @@ test('simple CLI resolves exact date and restaurant without exposing Story mode 
   ]) assert.throws(() => parseCliOptions(args));
 });
 
-test('승선생활관 Story는 전체와 개별 끼니를 선택할 수 있다', () => {
+test('Badaro Stories accept all meals or a single meal', () => {
   for (const meal of ['full', 'breakfast', 'lunch', 'dinner']) {
     const options = parseCliOptions(['story', '--restaurant', 'badaro', '--meal', meal, '--preview']);
     assert.equal(options.command === 'story' && options.mode, `today_badaro_${meal}`);

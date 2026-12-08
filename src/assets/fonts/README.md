@@ -1,18 +1,17 @@
 # Bundled fonts
 
-Stories and weekly posts use NationalPension (국민연금체), published by the
-National Pension Service. `NPSfontRegular.woff2` is used for menu text and dates,
-`NPSfontBold.woff2` for labels and emphasis, and `NPSfontExtraBold.woff2` for restaurant titles.
-The renderer's `Meal` and `MealTitle` aliases refer to these local files.
-The three files were downloaded unchanged from the user-specified
-`https://cdn.jsdelivr.net/gh/projectnoonnu/noonfonts_2310@1.0/` URLs.
-See `NPSfont-LICENSE.txt` for the usage summary and the
-[publisher's release and usage notice](https://www.npsonair.kr/notice/detail.html?strIdx=2936).
+| File | Use |
+| --- | --- |
+| `NPSfontRegular.woff2` | Menu text and dates |
+| `NPSfontBold.woff2` | Labels and emphasis |
+| `NPSfontExtraBold.woff2` | Restaurant titles |
+| `PretendardVariable.woff2` | Fallback for glyphs outside NationalPension |
 
-`PretendardVariable.woff2` from [Pretendard v1.3.9](https://github.com/orioncactus/pretendard/tree/v1.3.9)
-remains bundled as a fallback for characters outside NationalPension's glyph set.
-Its license is in `Pretendard-LICENSE.txt`. All fonts are embedded locally in the generated HTML.
+- **NationalPension (국민연금체)** is published by the National Pension Service. The files are unmodified copies from
+  `https://cdn.jsdelivr.net/gh/projectnoonnu/noonfonts_2310@1.0/`. See `NPSfont-LICENSE.txt` and the
+  [publisher's notice](https://www.npsonair.kr/notice/detail.html?strIdx=2936).
+- **Pretendard** comes from [v1.3.9](https://github.com/orioncactus/pretendard/tree/v1.3.9) under the SIL Open Font
+  License; see `Pretendard-LICENSE.txt`.
 
-The former NanumSquareRound and NotoSansKR fonts are no longer bundled: neither
-renderers nor asset-generation scripts use them. The four active font files above
-make Korean rendering independent of the runner's installed fonts.
+The renderer embeds these files into each generated page as base64 `@font-face` rules (`Meal` and `MealTitle`),
+so output never depends on fonts installed on the runner.

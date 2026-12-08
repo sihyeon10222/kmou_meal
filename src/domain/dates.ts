@@ -4,7 +4,7 @@ const seoulDateFormatter = new Intl.DateTimeFormat('en-US', {
   timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit',
 });
 
-/** Date는 순간을 의미하며, 한국에서 해당 순간의 날짜를 사용합니다. */
+/** A Date is an instant; this returns the calendar date of that instant in Korea. */
 export function seoulDate(date: Date = new Date()): string {
   if (!Number.isFinite(date.getTime())) throw new Error('유효하지 않은 날짜입니다.');
   const parts = seoulDateFormatter.formatToParts(date);
@@ -57,6 +57,10 @@ export function weeklyRange(baseDate = seoulDate(), targetWeek?: string): Weekly
 export function shortDate(date: string): string {
   validateDate(date);
   return `${Number(date.slice(5, 7))}/${Number(date.slice(8))}`;
+}
+/** Three-letter English weekday, e.g. `Mon`, as printed on Story and feed images. */
+export function englishWeekday(date: string): string {
+  return ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][new Date(`${validateDate(date)}T12:00:00Z`).getUTCDay()]!;
 }
 export function weekdayName(date: string): string {
   return ['일', '월', '화', '수', '목', '금', '토'][new Date(`${validateDate(date)}T12:00:00Z`).getUTCDay()]!;

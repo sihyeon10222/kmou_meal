@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { storySummary } from '../../../../src/services/story/summary.js';
 
-test('Actions Summary는 정상 빈 식단, 실패 단계, 게시 성공 후 경고를 구분한다', () => {
+test('the Actions summary distinguishes empty menus, failed stages and post-publish warnings', () => {
   const summary = storySummary([
     { mode: 'today_teacher_full', targetDate: '2026-10-05', status: 'published', emptyMenu: true },
     { mode: 'today_snack', targetDate: '2026-10-05', status: 'failed', stage: 'fetch', error: '<error>|\nHTTP 503' },

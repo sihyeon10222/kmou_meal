@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { fetchDailyMenu, fetchBadaroMenu, createResidenceMenuFetcher, seoulDate } from '../../../../src/clients/kmou/residence.js';
 import { fastMenuRetries } from '../../../helpers/menu-retries.js';
 
-test('여러 날짜의 동일 순번·부분 수정·공백 메뉴는 기존 안정 정렬과 같은 값을 선택한다', async t => {
+test('matches the stable sort for equal sequence numbers, partial edits and blank menus across dates', async t => {
   let seed = 1729;
   const random = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed; };
   const dates = Array.from({ length: 31 }, (_, day) => `2026/10/${String(day + 1).padStart(2, '0')}`);
@@ -27,7 +27,7 @@ test('여러 날짜의 동일 순번·부분 수정·공백 메뉴는 기존 안
   assert.equal(mock.mock.callCount(), 1);
 });
 
-test('같은 순번은 먼저 나온 유효한 끼니를 유지하고 비표준 응답 날짜는 사용하지 않는다', async t => {
+test('keeps the first valid meal for equal sequence numbers and ignores non-standard response dates', async t => {
   t.mock.method(globalThis, 'fetch', async () => Response.json([
     { dietSeq: 7, dietDate: '2026/10/05', dietAditCn1: '첫 조식', dietAditCn2: ' \n ' },
     { dietSeq: 7, dietDate: '2026/10/05', dietAditCn1: '두 번째 조식', dietAditCn2: '첫 유효 중식' },
@@ -41,7 +41,7 @@ test('같은 순번은 먼저 나온 유효한 끼니를 유지하고 비표준 
   assert.equal(await fetcher('2026-10-06'), null);
 });
 
-test('승선생활관은 badaro API와 sys_id로 세 끼를 조회한다', async t => {
+test('fetches the three Badaro meals from the badaro API with its sys_id', async t => {
   t.mock.method(globalThis, 'fetch', async (url: unknown, options: RequestInit) => {
     assert.equal(url, 'https://www.kmou.ac.kr/badaro/di/diet/selectDietList.do');
     assert.equal((options.body as URLSearchParams).get('sys_id'), 'badaro');
@@ -51,7 +51,7 @@ test('승선생활관은 badaro API와 sys_id로 세 끼를 조회한다', async
   assert.deepEqual(await fetchBadaroMenu('2026-09-21'), { date: '2026/09/21', breakfast: ['밥', '국'], lunch: ['중식'], dinner: ['석식'] });
 });
 
-test('최신 행에 석식만 있을 때 조식과 중식은 이전 행에서 가져온다', async t => {
+test('takes breakfast and lunch from an earlier row when the latest row has only dinner', async t => {
   t.mock.method(globalThis, 'fetch', async () => Response.json([
     { dietSeq: 25238, dietDate: '2026/09/30', dietAditCn1: '밥\n얼큰소고기국', dietAditCn2: '김가루주먹밥', dietAditCn3: '비빔막국수' },
     { dietSeq: 25239, dietDate: '2026/09/30', dietAditCn3: '비빔칼국수' },
@@ -61,7 +61,7 @@ test('최신 행에 석식만 있을 때 조식과 중식은 이전 행에서 �
   });
 });
 
-test('UTC 날짜가 전날이어도 한국 날짜로 요청하고 최신 조식/중식/석식을 반환한다', async (t) => {
+test('requests the Korean date even when the UTC date is a day behind and returns the latest meals', async (t) => {
   t.mock.method(globalThis, 'fetch', async (_url: unknown, options: RequestInit) => {
     assert.equal(options.method, 'POST');
     assert.equal((options.body as URLSearchParams).get('sch_date'), '2026-09-16');
@@ -77,7 +77,7 @@ test('UTC 날짜가 전날이어도 한국 날짜로 요청하고 최신 조식/
   });
 });
 
-test('식단 없음과 비어 있는 끼니를 구분한다', async (t) => {
+test('distinguishes a missing menu from an empty meal', async (t) => {
   const mock = t.mock.method(globalThis, 'fetch', async () => Response.json([]));
   assert.equal(await fetchDailyMenu('2026-09-16'), null);
   mock.mock.mockImplementation(async () => Response.json([
@@ -86,7 +86,7 @@ test('식단 없음과 비어 있는 끼니를 구분한다', async (t) => {
   assert.deepEqual(await fetchDailyMenu('2026-09-16'), { date: '2026/09/16', breakfast: [], lunch: [], dinner: [] });
 });
 
-test('잘못된 날짜, 응답 구조와 HTTP 실패는 정상 skip으로 숨기지 않는다', async (t) => {
+test('never hides invalid dates, malformed responses or HTTP failures as a normal skip', async (t) => {
   const mock = t.mock.method(globalThis, 'fetch', async () => Response.json({ error: 'unexpected' }));
   await assert.rejects(fetchDailyMenu('2026-02-30'), /존재하지 않는/);
   await assert.rejects(fetchDailyMenu('09-16-2026'), /YYYY-MM-DD/);
@@ -96,7 +96,7 @@ test('잘못된 날짜, 응답 구조와 HTTP 실패는 정상 skip으로 숨기
   await assert.rejects(fetchDailyMenu('2026-09-16'), /HTTP 403/);
 });
 
-test('일시적인 서버 오류는 재시도한다', async (t) => {
+test('retries transient server errors', async (t) => {
   fastMenuRetries(t);
   let calls = 0;
   t.mock.method(globalThis, 'fetch', async () => {
@@ -107,13 +107,13 @@ test('일시적인 서버 오류는 재시도한다', async (t) => {
   assert.equal(calls, 2);
 });
 
-test('잘못된 JSON은 통신 오류로 재시도하지 않는다', async t => {
+test('does not retry invalid JSON as a transport error', async t => {
   const mock = t.mock.method(globalThis, 'fetch', async () => new Response('<html>점검 중</html>'));
   await assert.rejects(fetchDailyMenu('2026-09-18'), /응답 JSON/);
   assert.equal(mock.mock.callCount(), 1);
 });
 
-test('기숙사 응답 본문 수신 실패는 재시도 후 복구한다', async t => {
+test('recovers from a failed dormitory response body by retrying', async t => {
   fastMenuRetries(t);
   let calls = 0;
   t.mock.method(globalThis, 'fetch', async () => {
@@ -127,7 +127,7 @@ test('기숙사 응답 본문 수신 실패는 재시도 후 복구한다', asyn
   assert.equal(calls, 2);
 });
 
-test('한 응답의 여러 날짜와 끼니별 최신 행을 재사용하며 실행 간 캐시는 공유하지 않는다', async t => {
+test('reuses every date and latest row of one response without sharing the cache across runs', async t => {
   const mock = t.mock.method(globalThis, 'fetch', async () => Response.json([
     { dietSeq: 1, dietDate: '2026/09/30', dietAditCn1: '밥', dietAditCn2: '국', dietAditCn3: '기존 석식' },
     { dietSeq: 2, dietDate: '2026/09/30', dietAditCn3: '수정 석식' },
@@ -146,7 +146,7 @@ test('한 응답의 여러 날짜와 끼니별 최신 행을 재사용하며 실
   assert.equal(mock.mock.callCount(), 2);
 });
 
-test('응답에 없는 날짜는 별도 조회하고 실제로 빈 날짜만 캐시한다', async t => {
+test('fetches dates missing from the response separately and caches only truly empty dates', async t => {
   const dates: string[] = [];
   t.mock.method(globalThis, 'fetch', async (_url: unknown, init: RequestInit) => {
     const date = (init.body as URLSearchParams).get('sch_date')!;
@@ -163,7 +163,7 @@ test('응답에 없는 날짜는 별도 조회하고 실제로 빈 날짜만 캐
   assert.deepEqual(dates, ['2026-09-30', '2026-10-01', '2026-10-02']);
 });
 
-test('조회 실패는 빈 식단으로 캐시하지 않고 식당과 날짜를 알린다', async t => {
+test('never caches a failed fetch as an empty menu and reports the cafeteria and date', async t => {
   const mock = t.mock.method(globalThis, 'fetch', async () => new Response('', { status: 403 }));
   const fetcher = createResidenceMenuFetcher('badaro');
   await assert.rejects(fetcher('2026-10-01'), /승선생활관.*badaro, 2026-10-01.*HTTP 403/);
@@ -172,7 +172,7 @@ test('조회 실패는 빈 식단으로 캐시하지 않고 식당과 날짜를 
   assert.equal(mock.mock.callCount(), 2);
 });
 
-test('조식 줄바꿈 정리와 잘못된 조식 응답 검증', async t => {
+test('normalizes breakfast line breaks and rejects malformed breakfast responses', async t => {
   const mock = t.mock.method(globalThis, 'fetch', async () => Response.json([
     { dietSeq: 1, dietDate: '2026/09/18', dietAditCn1: ' 밥\r\n국\n \n김치 ' },
   ]));

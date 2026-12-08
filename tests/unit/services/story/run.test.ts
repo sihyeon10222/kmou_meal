@@ -4,7 +4,7 @@ import { runStories, type RunDependencies } from '../../../../src/services/story
 import { emptyCoop } from '../../../helpers/menus.js';
 import { PublishedStoryError } from '../../../../src/services/story/post.js';
 
-test('승선생활관은 주말에도 전용 API의 세 끼를 렌더하고 게시한다', async () => {
+test('renders and publishes the three Badaro meals on weekends too', async () => {
   const fail = async (): Promise<never> => assert.fail('다른 식당 조회 금지');
   const results = await runStories('today_badaro_full', '2026-09-20', false, {
     fetchDormitory: fail, fetchCoop: fail,
@@ -22,7 +22,7 @@ test('승선생활관은 주말에도 전용 API의 세 끼를 렌더하고 게�
   assert.equal(results[0]!.status, 'published');
 });
 
-test('순차 게시와 중간 실패 후 계속 처리, 학식은 한 번만 조회, 다음 Story는 게시 중에 렌더', async () => {
+test('publishes in order, continues after a failure, fetches the coop once and renders ahead while publishing', async () => {
   const events: string[] = [];
   let coopCalls = 0;
   const deps: RunDependencies = {
@@ -59,7 +59,7 @@ test('순차 게시와 중간 실패 후 계속 처리, 학식은 한 번만 조
   assert.ok(at('render:today_badaro_full') < at('end:today_dormitory_full'));
 });
 
-test('preview는 평일 empty도 렌더하며 publish를 호출하지 않는다', async () => {
+test('preview renders empty weekday menus without publishing', async () => {
   const sections: number[] = [];
   const results = await runStories('today_full_batch', '2026-12-25', true, {
     fetchBadaro: async () => null, fetchDormitory: async () => null, fetchCoop: async () => emptyCoop,
@@ -70,7 +70,7 @@ test('preview는 평일 empty도 렌더하며 publish를 호출하지 않는다'
   assert.ok(results.every(r => r.status === 'preview'));
 });
 
-test('주말 학식은 개별/배치 모두 조회·렌더·게시 전 skip', async () => {
+test('skips weekend snack bar Stories before fetching, rendering or publishing', async () => {
   const fail = async (): Promise<never> => { assert.fail('주말 학식 호출 금지'); };
   const results = await runStories('today_snack', '2026-09-19', false, { fetchBadaro: async () => null, fetchDormitory: fail, fetchCoop: fail, render: fail, publish: fail });
   assert.equal(results[0]?.status, 'skipped');
@@ -80,7 +80,7 @@ test('주말 학식은 개별/배치 모두 조회·렌더·게시 전 skip', as
   assert.deepEqual(batch.map(r => r.status), ['preview', 'preview', 'skipped', 'skipped']);
 });
 
-test('학식 조회 실패는 등록된 식단 없음 Story로 게시하지 않는다', async () => {
+test('never publishes a failed snack bar fetch as a no-menu Story', async () => {
   const results = await runStories('today_full_batch', '2026-09-18', true, {
     fetchBadaro: async () => null, fetchDormitory: async () => null, fetchCoop: async () => { throw new Error('HTTP 500'); },
     render: async data => { assert.ok(['dormitory', 'badaro'].includes(data.request.restaurant)); return 'image.jpg'; },
@@ -89,7 +89,7 @@ test('학식 조회 실패는 등록된 식단 없음 Story로 게시하지 않�
   assert.deepEqual(results.map(r => r.status), ['preview', 'preview', 'failed', 'failed']);
 });
 
-test('실제 게시도 정상 조회의 빈 식단은 네 식당 모두 안내 이미지로 게시한다', async () => {
+test('publishes a notice image for an empty menu at all four cafeterias', async () => {
   const rendered: string[] = [];
   const posted: string[] = [];
   const results = await runStories('today_full_batch', '2026-10-05', false, {
@@ -107,7 +107,7 @@ test('실제 게시도 정상 조회의 빈 식단은 네 식당 모두 안내 �
   assert.deepEqual(results.map(r => r.mediaId), posted);
 });
 
-test('조회 오류는 실제 게시에서도 빈 식단 안내로 바꾸지 않는다', async () => {
+test('never turns a fetch error into an empty-menu notice when publishing', async () => {
   const fail = async (): Promise<never> => { throw new Error('응답 구조 오류'); };
   const results = await runStories('today_teacher_full', '2026-10-05', false, {
     fetchBadaro: fail, fetchDormitory: fail, fetchCoop: fail,
@@ -118,7 +118,7 @@ test('조회 오류는 실제 게시에서도 빈 식단 안내로 바꾸지 않
   assert.equal(results[0]?.stage, 'fetch');
 });
 
-test('학식 조회 실패 Promise를 재사용하지 않아 다음 교직원 조회는 복구할 수 있다', async () => {
+test('drops a failed coop fetch so the following staff Story can recover', async () => {
   let calls = 0;
   const results = await runStories('today_full_batch', '2026-10-05', false, {
     fetchBadaro: async () => null, fetchDormitory: async () => null,
@@ -129,7 +129,7 @@ test('학식 조회 실패 Promise를 재사용하지 않아 다음 교직원 �
   assert.deepEqual(results.map(r => r.status), ['published', 'published', 'failed', 'published']);
 });
 
-test('게시 성공 후 확인 오류는 media ID가 있는 published 경고로 남는다', async () => {
+test('a verification error after publishing stays a published warning with the media ID', async () => {
   const results = await runStories('today_teacher_full', '2026-10-05', false, {
     fetchBadaro: async () => null, fetchDormitory: async () => null, fetchCoop: async () => emptyCoop,
     render: async () => 'image.jpg',

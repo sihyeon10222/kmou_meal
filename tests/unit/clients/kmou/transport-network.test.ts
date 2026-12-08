@@ -16,7 +16,7 @@ async function serve(t: TestContext, handler: RequestListener) {
   return { server, url: `http://127.0.0.1:${address.port}/menu` };
 }
 
-test('실제 소켓이 끊겨도 새 연결로 동일한 조회 POST를 재전송하고 복구한다', async t => {
+test('resends the same read-only POST on a new connection after a real socket drop', async t => {
   const bodies: string[] = [];
   let connections = 0;
   const { server, url } = await serve(t, (request, response) => {
@@ -40,7 +40,7 @@ test('실제 소켓이 끊겨도 새 연결로 동일한 조회 POST를 재전�
   assert.equal(recovered.mock.callCount(), 1);
 });
 
-test('응답 본문이 멈추면 제한 시간에 연결을 닫고 완전한 새 응답만 반환한다', async t => {
+test('closes a stalled response body at the timeout and returns only a complete new response', async t => {
   let calls = 0;
   const { url } = await serve(t, (_request, response) => {
     if (++calls === 1) { response.writeHead(200); response.write('불완전한 식단'); }

@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { loadConfig } from '../src/config/publishing.js';
 import { safeError } from '../src/utils/safe-error.js';
 
-// 토큰을 명령행 인자/로그로 출력하지 않고 gh의 표준 입력으로 전달합니다.
+// Tokens go to gh through stdin, never through command-line arguments or logs.
 try {
   const repo = process.argv[2] ?? 'sihyeon10222/kmou_meal';
   if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) throw new Error('저장소 형식: owner/repo');

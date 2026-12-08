@@ -9,7 +9,7 @@ const config: PublishConfig = {
 };
 
 for (const scenario of ['recover', 'exhaust', 'other', 'network'] as const) {
-  test(`게시 복구: ${scenario}`, async (t) => {
+  test(`publish recovery: ${scenario}`, async (t) => {
     let containers = 0;
     let publishes = 0;
     const ids: string[] = [];
@@ -37,7 +37,7 @@ for (const scenario of ['recover', 'exhaust', 'other', 'network'] as const) {
   });
 }
 
-test('Unified Login Story 생성, 상태 확인, 게시, 활성 Story 검증', async (t) => {
+test('creates, polls, publishes and verifies an active Story with Unified Login', async (t) => {
   const requests: string[] = [];
   t.mock.method(globalThis, 'fetch', async (url: URL, init: RequestInit) => {
     assert.equal(url.origin, 'https://graph.facebook.com');
@@ -67,7 +67,7 @@ test('Unified Login Story 생성, 상태 확인, 게시, 활성 Story 검증', a
   assert.deepEqual(requests, ['/v27.0/123', '/v27.0/123/media', '/v27.0/container', '/v27.0/123/media_publish', '/v27.0/media', '/v27.0/123/stories']);
 });
 
-test('다른 계정과 처리 실패는 게시를 중단한다', async (t) => {
+test('stops publishing on a different account or a processing failure', async (t) => {
   const fetchMock = t.mock.method(globalThis, 'fetch', async () => Response.json({ id: '456', username: 'other' }));
   const publisher = new InstagramPublisher(config);
   await assert.rejects(publisher.checkAccount(), /다릅니다/);
@@ -75,14 +75,14 @@ test('다른 계정과 처리 실패는 게시를 중단한다', async (t) => {
   await assert.rejects(publisher.waitUntilReady('container'), /ERROR/);
 });
 
-test('게시 POST 응답 유실 시 자동 재전송하지 않는다', async (t) => {
+test('never resends a publish POST whose response was lost', async (t) => {
   const fetchMock = t.mock.method(globalThis, 'fetch', async () => { throw new Error('Connection reset'); });
   await assert.rejects(new InstagramPublisher(config).publish('container'), /Connection reset/);
   assert.equal(fetchMock.mock.callCount(), 1);
 });
 
 for (const failure of ['network', 'timeout', '503', '429', 'auth', 'invalid', 'exhaust'] as const) {
-  test(`Instagram GET 재시도 범위: ${failure}`, async t => {
+  test(`Instagram GET retry scope: ${failure}`, async t => {
     let calls = 0;
     const waits: number[] = [];
     t.mock.method(globalThis, 'fetch', async () => {
@@ -103,7 +103,7 @@ for (const failure of ['network', 'timeout', '503', '429', 'auth', 'invalid', 'e
   });
 }
 
-test('생성/게시 POST는 503이어도 자동 재전송하지 않는다', async t => {
+test('never resends create or publish POSTs, even on 503', async t => {
   const mock = t.mock.method(globalThis, 'fetch', async () => Response.json({ error: { code: 2 } }, { status: 503 }));
   const publisher = new InstagramPublisher(config, async () => assert.fail('POST 재시도 금지'));
   await assert.rejects(publisher.createContainer('https://example.com/a.jpg'), InstagramApiError);
@@ -111,7 +111,7 @@ test('생성/게시 POST는 503이어도 자동 재전송하지 않는다', asyn
   assert.equal(mock.mock.callCount(), 2);
 });
 
-test('Instagram 조회는 Retry-After를 지키고 60초 초과는 이번 조회를 중단한다', async t => {
+test('honors Retry-After on Instagram reads and stops when it exceeds 60 seconds', async t => {
   const waits: number[] = [];
   let calls = 0;
   const mock = t.mock.method(globalThis, 'fetch', async () => ++calls === 1

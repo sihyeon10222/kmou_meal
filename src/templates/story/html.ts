@@ -1,5 +1,6 @@
 import { escapeHtml } from '../common/escape-html.js';
-import { shortDate } from '../../domain/dates.js';
+import { englishWeekday, shortDate } from '../../domain/dates.js';
+import { RESTAURANT_NAMES } from '../../domain/restaurants.js';
 import type { MenuSection } from '../../domain/menu.js';
 import type { StoryRenderData } from '../../domain/story.js';
 
@@ -21,8 +22,8 @@ export function buildStoryHtml(data: StoryRenderData, assets: StoryTemplateAsset
     FONT: assets.font,
     CSS: `${assets.css}\n${layout}`,
     CLASSES: `${request.restaurant === 'badaro' ? 'badaro dormitory' : request.restaurant} ${request.scope}`,
-    DATE: escapeHtml(`${shortDate(request.targetDate)}(${['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][new Date(`${request.targetDate}T12:00:00Z`).getUTCDay()]})`),
-    TITLE: { dormitory: '기숙사', badaro: '승선생활관', snack: '학식', teacher: '교직원식당' }[request.restaurant],
+    DATE: escapeHtml(`${shortDate(request.targetDate)}(${englishWeekday(request.targetDate)})`),
+    TITLE: RESTAURANT_NAMES[request.restaurant],
     SECTIONS: sections.map(sectionHtml).join(''),
   };
   return assets.template.replace(/\{\{(\w+)\}\}/g, (_, key: string) => replacements[key] ?? '');

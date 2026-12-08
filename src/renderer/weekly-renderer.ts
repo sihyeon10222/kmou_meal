@@ -1,23 +1,22 @@
-import { buildWeeklyHtml, type WeeklyTemplateAssets } from '../templates/weekly/html.js';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { createRenderBrowser } from './browser.js';
-import { readTemplate, loadFontCss } from './assets.js';
+import sharp from 'sharp';
+import { buildWeeklyHtml, type WeeklyTemplateAssets } from '../templates/weekly/html.js';
 import { layoutWeekly } from '../templates/weekly/layout.js';
 import type { WeeklyCompletion, WeeklyData, WeeklyPage, WeeklyImages } from '../domain/weekly.js';
 import { weeklyCompletion } from '../domain/weekly-completion.js';
-
-import sharp from 'sharp';
-
-const JPEG_OPTIONS = { quality: 94, chromaSubsampling: '4:4:4' } as const;
+import { createRenderBrowser, prepareForEvaluate } from './browser.js';
+import { readTemplate, loadFontCss } from './assets.js';
+import { JPEG_OPTIONS } from './jpeg.js';
 
 async function loadWeeklyAssets(): Promise<WeeklyTemplateAssets> {
   const [css, font, design] = await Promise.all([
-    readTemplate('weekly.css'), loadFontCss(), readTemplate('design.css'),
+    readTemplate('weekly/styles.css'), loadFontCss(), readTemplate('common/design.css'),
   ]);
   return { css, font, design };
 }
 
+/** Builds one weekly page's HTML without rendering it. */
 export async function weeklyHtml(data: WeeklyPage, updatedOn?: string, menuChanges?: WeeklyData['menuChanges'], updatedKinds?: WeeklyData['updatedKinds'], completion?: WeeklyCompletion): Promise<string> {
   return buildWeeklyHtml(data, await loadWeeklyAssets(), updatedOn, menuChanges, updatedKinds, completion);
 }
@@ -57,7 +56,7 @@ async function renderWeeklyPage(browser: ReturnType<typeof createRenderBrowser>,
   const page = await browser.newPage({ viewport: { width: panorama ? 2160 : 1080, height: 1440 }, deviceScaleFactor: 1 });
   try {
     await page.setContent(buildWeeklyHtml(data, assets, updatedOn, menuChanges, updatedKinds, completion), { waitUntil: 'load' });
-    await page.addScriptTag({ content: 'globalThis.__name ??= value => value;' });
+    await prepareForEvaluate(page);
     await page.evaluate(layoutWeekly);
     // Diagnostic copies are written while the image is captured and encoded.
     const diagnostics = Promise.all([

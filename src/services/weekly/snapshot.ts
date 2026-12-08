@@ -2,6 +2,9 @@ import { createHash } from 'node:crypto';
 import { weeklyCaption } from './caption.js';
 import type { WeeklyData, WeeklyPage } from '../../domain/weekly.js';
 
+/** Readers cannot see whitespace differences, so menu comparisons ignore them. */
+const normalizeItem = (item: string) => item.replace(/\s+/gu, ' ').trim();
+
 const hasMenu = (page: WeeklyPage) => page.days.some(day =>
   day.sections.some(section => section.items.length > 0));
 
@@ -25,7 +28,7 @@ export function weeklyMenuHash(data: WeeklyData): string {
       date: day.date,
       sections: day.sections.map(section => ({
         key: section.key,
-        items: section.items.map(item => item.replace(/\s+/gu, ' ').trim()).filter(Boolean),
+        items: section.items.map(normalizeItem).filter(Boolean),
       })),
     })),
   }));
@@ -80,9 +83,8 @@ export function prepareWeekly(data: WeeklyData, previous: WeeklyPage[] | undefin
   if (replacement && previous) {
     preservePastMenus(prepared.pages, previous, today);
     const changes: NonNullable<WeeklyData['menuChanges']> = [];
-    const normalize = (item: string) => item.replace(/\s+/gu, ' ').trim();
     const updatedKinds = new Set<WeeklyPage['kind']>();
-    const normalizedItems = (items: string[]) => items.map(normalize).filter(Boolean).sort();
+    const normalizedItems = (items: string[]) => items.map(normalizeItem).filter(Boolean).sort();
     for (const page of prepared.pages) for (const day of page.days) {
       for (const section of day.sections) {
         const old = previous.find(candidate => candidate.kind === page.kind)?.days.find(candidate => candidate.date === day.date)
@@ -90,12 +92,12 @@ export function prepareWeekly(data: WeeklyData, previous: WeeklyPage[] | undefin
         if (JSON.stringify(normalizedItems(section.items)) !== JSON.stringify(normalizedItems(old?.items ?? []))) updatedKinds.add(page.kind);
         const remaining = new Map<string, number>();
         for (const item of old?.items ?? []) {
-          const key = normalize(item);
+          const key = normalizeItem(item);
           remaining.set(key, (remaining.get(key) ?? 0) + 1);
         }
         const indexes: number[] = [];
         section.items.forEach((item, index) => {
-          const key = normalize(item);
+          const key = normalizeItem(item);
           if (!key) return;
           const count = remaining.get(key) ?? 0;
           if (count) remaining.set(key, count - 1);

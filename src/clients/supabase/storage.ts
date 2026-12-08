@@ -5,6 +5,7 @@ import { createClient } from '@supabase/supabase-js';
 import { safeError } from '../../utils/safe-error.js';
 import type { PublishConfig } from '../../config/publishing.js';
 import type { PostRecord } from '../../domain/publishing.js';
+import { isRetryableStatus } from '../../utils/http.js';
 
 const REQUEST_TIMEOUT_MS = 30_000;
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
@@ -13,7 +14,7 @@ const IMAGE_ATTEMPTS = 3;
 function isTransient(error: unknown): boolean {
   if (!(error instanceof Error)) return false;
   if ('status' in error && typeof error.status === 'number') {
-    return error.status === 408 || error.status === 429 || error.status >= 500;
+    return isRetryableStatus(error.status);
   }
   if ('originalError' in error) return isTransient(error.originalError);
   return error instanceof TypeError || error instanceof SyntaxError || ['TimeoutError', 'AbortError'].includes(error.name);
@@ -111,7 +112,7 @@ export class StoryStorage {
   }
 
   async readWeeklyJson(path: string): Promise<unknown | undefined> {
-    // 같은 실행에서 덮어쓴 기록을 바로 읽어야 하므로 CDN에 남은 이전 응답을 피한다.
+    // A record overwritten earlier in the same run must be read back, so bypass stale CDN copies.
     const { data, error } = await this.bucket.download(`_weekly/${path}`, { cacheNonce: randomUUID() }, { cache: 'no-store' });
     if (error) {
       const code = 'statusCode' in error ? String(error.statusCode) : '';

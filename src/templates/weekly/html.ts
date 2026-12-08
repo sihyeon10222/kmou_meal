@@ -1,5 +1,6 @@
 import { escapeHtml } from '../common/escape-html.js';
-import { shortDate, weekdayName } from '../../domain/dates.js';
+import { englishWeekday, shortDate, weekdayName } from '../../domain/dates.js';
+import { RESTAURANT_NAMES } from '../../domain/restaurants.js';
 import type { WeeklyCompletion, WeeklyData, WeeklyPage } from '../../domain/weekly.js';
 import { isWeeklyPageComplete } from '../../domain/weekly-completion.js';
 
@@ -28,11 +29,11 @@ const itemsHtml = (items: string[], changed: number[] = []) => {
 export function buildWeeklyHtml(data: WeeklyPage, assets: WeeklyTemplateAssets, updatedOn?: string, menuChanges?: WeeklyData['menuChanges'], updatedKinds?: WeeklyData['updatedKinds'], completion?: WeeklyCompletion): string {
   const { css, font, design } = assets;
   const panorama = data.kind === 'dormitory' || data.kind === 'badaro';
-  const title = { dormitory: '기숙사', badaro: '승선생활관', teacher: '교직원식당', snack: '학식' }[data.kind];
+  const title = RESTAURANT_NAMES[data.kind];
   const complete = completion?.[data.kind] ?? isWeeklyPageComplete(data);
   const combinedKinds = !panorama ? (['snack', 'teacher'] as const).filter(kind => updatedKinds?.includes(kind)) : [];
   const state = (kind: 'snack' | 'teacher') => completion?.[kind] ?? (kind === data.kind && complete);
-  const name = (kind: 'snack' | 'teacher') => kind === 'snack' ? '학식' : '교직원식당';
+  const name = (kind: 'snack' | 'teacher') => RESTAURANT_NAMES[kind];
   const status = (done: boolean) => `식단표 ${done ? '완성됨' : '업데이트됨'}`;
   const noticeComplete = combinedKinds.length ? combinedKinds.every(state) : complete;
   const fragment = (names: string, done: boolean) => `<span class="notice-status" data-complete="${done}">${escapeHtml(`${names}${names ? ' ' : ''}${status(done)}`)}</span>`;
@@ -42,7 +43,7 @@ export function buildWeeklyHtml(data: WeeklyPage, assets: WeeklyTemplateAssets, 
   const check = complete ? '<svg class="completion-check" viewBox="0 0 36 36" role="img" aria-label="식단표 완성"><circle cx="18" cy="18" r="18" fill="currentColor"/><path d="m10 18 5.5 5.5L26 12.5" fill="none" stroke="#fff" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/></svg>' : '';
   const days = data.days.map((day, index) => {
     const weekdayIndex = new Date(`${day.date}T12:00:00Z`).getUTCDay();
-    const weekday = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][weekdayIndex];
+    const weekday = englishWeekday(day.date);
     return `<article class="day${weekdayIndex === 0 || weekdayIndex === 6 ? ' weekend' : ''}"><div class="day-title"><span class="weekday">${weekday}</span></div>${day.sections.map(section => {
       const changed = updatedOn ? menuChanges?.find(change => change.kind === data.kind && change.date === day.date && change.section === section.key)?.indexes : undefined;
       return `<section class="cell ${escapeHtml(section.key)}" aria-label="${escapeHtml(section.label)}">${index === 0 ? `<h2><span class="meal-label">${escapeHtml(section.label)}</span></h2>` : ''}<div class="menu">${itemsHtml(section.items, changed)}</div></section>`;

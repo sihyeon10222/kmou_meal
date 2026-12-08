@@ -13,7 +13,7 @@ export interface ArtPlacement {
 
 export const ART_MAX_WIDTH = 678;
 export const ART_MIN_WIDTH = 348;
-export const ART_TEXT_GAP = 16;
+const ART_TEXT_GAP = 16;
 const CHARACTER_RATIO = 1149 / 970;
 const BUBBLE_MAX_GROWTH = .2;
 

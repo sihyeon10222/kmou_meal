@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { fetchMenuText } from '../../../../src/clients/kmou/transport.js';
 import { fastMenuRetries } from '../../../helpers/menu-retries.js';
 
-test('HTTP 408은 새 제한 시간으로 재시도하고 오류 본문을 해제한다', async t => {
+test('retries HTTP 408 with a fresh timeout and discards the error body', async t => {
   fastMenuRetries(t);
   const signals: (AbortSignal | null | undefined)[] = [];
   let cancelled = false;
@@ -23,7 +23,7 @@ test('HTTP 408은 새 제한 시간으로 재시도하고 오류 본문을 해�
   assert.notEqual(signals[0], signals[1]);
 });
 
-test('오류 본문 해제 실패가 영구 HTTP 오류를 가리지 않는다', async t => {
+test('a failure to discard the error body does not hide a permanent HTTP error', async t => {
   const mock = t.mock.method(globalThis, 'fetch', async () => new Response(new ReadableStream({
     cancel() { throw new Error('stream reset'); },
   }), { status: 403 }));
@@ -31,7 +31,7 @@ test('오류 본문 해제 실패가 영구 HTTP 오류를 가리지 않는다',
   assert.equal(mock.mock.callCount(), 1);
 });
 
-test('연결 오류는 다섯 번까지만 시도하고 진단에 원본 URL이나 메시지를 노출하지 않는다', async t => {
+test('tries connection errors at most five times without exposing the URL or message', async t => {
   const { delays, warnings, recoveries } = fastMenuRetries(t);
   const cause = new TypeError('https://example.test?token=secret', { cause: { code: 'ECONNRESET' } });
   const mock = t.mock.method(globalThis, 'fetch', async () => { throw cause; });
@@ -51,7 +51,7 @@ test('연결 오류는 다섯 번까지만 시도하고 진단에 원본 URL이�
   }
 });
 
-test('기존 세 번 한도를 넘는 연결 타임아웃도 다섯 번째 요청에서 복구한다', async t => {
+test('recovers from connection timeouts on the fifth attempt', async t => {
   const { delays, recoveries, warnings } = fastMenuRetries(t);
   let calls = 0;
   t.mock.method(globalThis, 'fetch', async () => {
@@ -65,7 +65,7 @@ test('기존 세 번 한도를 넘는 연결 타임아웃도 다섯 번째 요�
 });
 
 for (const value of ['7', 'Thu, 01 Oct 2026 00:00:07 GMT', 'invalid']) {
-  test(`서버 Retry-After 처리: ${value}`, async t => {
+  test(`honors server Retry-After: ${value}`, async t => {
     const { delays } = fastMenuRetries(t);
     t.mock.method(Date, 'now', () => Date.parse('2026-10-01T00:00:00Z'));
     let calls = 0;
@@ -76,7 +76,7 @@ for (const value of ['7', 'Thu, 01 Oct 2026 00:00:07 GMT', 'invalid']) {
   });
 }
 
-test('60초를 초과하는 Retry-After는 조기 재요청 없이 명시적으로 실패한다', async t => {
+test('fails explicitly without retrying early when Retry-After exceeds 60 seconds', async t => {
   const { delays } = fastMenuRetries(t);
   const mock = t.mock.method(globalThis, 'fetch', async () => new Response('', { status: 503, headers: { 'Retry-After': '120' } }));
   await assert.rejects(fetchMenuText('https://example.test', {}, '학식'), /HTTP 503.*Retry-After.*중단/);

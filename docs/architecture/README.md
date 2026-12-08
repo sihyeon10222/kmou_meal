@@ -25,7 +25,7 @@ commands/main.ts
 | `src/renderer` | Playwright 브라우저 수명, 템플릿 주입, 스크린샷·Sharp 후처리 | `templates`, `domain`, `utils`, `config`, `clients/cloudflare` |
 | `src/templates` | HTML 문자열·CSS와 `page.evaluate`로 브라우저 안에서 실행하는 레이아웃 코드 | `templates`, `domain` |
 | `src/domain` | 데이터 계약과 순수 계산(날짜, 주간 완성 판정) | `domain` |
-| `src/utils` | 비밀값을 가린 오류 문자열 등 범용 함수 | `utils` |
+| `src/utils` | 비밀값을 가린 오류 문자열, HTTP 재시도 판정 등 범용 함수 | `utils` |
 | `src/assets` | 실행 폰트·캐릭터 이미지와 라이선스 | — |
 
 - `templates`와 `domain`은 Node.js 모듈, 서비스 SDK, `process` 같은 서버 전역에 접근하지 않습니다. ESLint(`no-restricted-imports`, `no-restricted-globals`)와 DOM 타입만 쓰는 `tsconfig.browser.json`으로 강제합니다.
@@ -51,16 +51,17 @@ kmou_meal/
 │   │   ├── github/          # 운영 알림용 Issues API
 │   │   └── publishing.ts    # 게시 클라이언트 지연 조립
 │   ├── renderer/
-│   │   ├── browser.ts       # 배치당 Chromium 하나, 이미지마다 새 context
+│   │   ├── browser.ts       # 배치당 Chromium 하나, 이미지마다 새 context, page.evaluate 헬퍼
 │   │   ├── assets.ts        # 템플릿 읽기·폰트 base64 캐시
+│   │   ├── jpeg.ts          # 게시 이미지 공통 JPEG 설정
 │   │   ├── story-renderer.ts · weekly-renderer.ts
 │   │   └── art/             # decorate · cache · image-processing · bubble-compositor
 │   ├── templates/
 │   │   ├── story/           # html · template.html · layout · measure-art · art-placement · styles/
 │   │   ├── weekly/          # html · layout · styles.css
 │   │   └── common/          # design.css(디자인 토큰) · escape-html
-│   ├── domain/              # menu · story · weekly · publishing · art · dates · weekly-completion
-│   ├── utils/               # safe-error
+│   ├── domain/              # menu · story · weekly · publishing · art · dates · restaurants · weekly-completion
+│   ├── utils/               # safe-error · http(재시도 판정·Retry-After)
 │   └── assets/              # fonts/ · illustrations/
 ├── tests/
 │   ├── unit/                # 브라우저 없이 실행. src와 같은 경로 구조

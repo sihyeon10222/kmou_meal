@@ -1,6 +1,6 @@
 import { loadConfig } from '../config/publishing.js';
 
-export async function initializePublishingServices() {
+async function initializePublishingServices() {
   const config = loadConfig();
   const [{ StoryStorage }, { InstagramPublisher }] = await Promise.all([
     import('./supabase/storage.js'), import('./instagram/client.js'),

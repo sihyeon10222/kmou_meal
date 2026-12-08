@@ -14,7 +14,7 @@ import { designKinds } from '../../fixtures/design/weekly-design.js';
 import { coopMenu, emptyCoop } from '../../helpers/menus.js';
 import type { CoopDailyMenu } from '../../../src/domain/menu.js';
 
-test('메뉴 HTML escape, 공통 헤더, 부분 empty 영역 유지', async () => {
+test('escapes menu HTML, shares the header and keeps partially empty sections', async () => {
   const data = dormitoryStory(resolveStoryRequest('today_dormitory_full', '2026-09-18'), {
     date: '2026/09/18', breakfast: [], lunch: ['<script>alert(1)</script>', '밥&김치'], dinner: [],
   });
@@ -29,7 +29,7 @@ test('메뉴 HTML escape, 공통 헤더, 부분 empty 영역 유지', async () =
   assert.equal($('.eyebrow').length, 0);
 });
 
-test('메뉴명은 분리하지 않고 추가 메뉴의 더하기 앞에서만 줄바꿈을 허용한다', async () => {
+test('never splits dish names and allows breaks only before an add-on plus sign', async () => {
   const request = resolveStoryRequest('today_snack', '2026-09-18');
   const html = await storyHtml(coopStory(request, {
     snackCorner: { western: ['삼겹살구이*상추쌈'], setMeal: [], ramen: [], snack: ['메밀소바+유부초밥/김치'], },
@@ -41,7 +41,7 @@ test('메뉴명은 분리하지 않고 추가 메뉴의 더하기 앞에서만 �
   assert.match(load(html)('.meal.snack .dish').html() ?? '', /메밀소바<\/span><wbr><span class="dish-part">\+유부초밥\/김치/);
 });
 
-test('26개 모드의 실제 DOM은 요청한 영역만 포함하고 영어 끼니를 유지한다', async () => {
+test('the DOM of all 26 modes contains only the requested sections with English meal labels', async () => {
   for (const mode of STORY_MODES) {
     const request = resolveStoryRequest(mode, '2026-09-17');
     const data = (request.restaurant === 'dormitory' || request.restaurant === 'badaro') ? dormitoryStory(request, null) : coopStory(request, coopMenu);
@@ -56,7 +56,7 @@ test('26개 모드의 실제 DOM은 요청한 영역만 포함하고 영어 끼�
   }
 });
 
-test('스낵/교직원 전체 및 부분 누락은 영역을 유지한다', async () => {
+test('keeps snack bar and staff sections when all or part of the menu is missing', async () => {
   for (const mode of ['today_snack', 'today_teacher_full'] as const) {
     const request = resolveStoryRequest(mode, '2026-09-18');
     const $ = load(await storyHtml(coopStory(request, emptyCoop)));
@@ -70,7 +70,7 @@ test('스낵/교직원 전체 및 부분 누락은 영역을 유지한다', asyn
   }
 });
 
-test('10/2 학식의 긴 메뉴명이 두 열을 밀어내지 않고 모든 항목이 안전 영역에 남는다', async () => {
+test('long 10/2 snack bar dish names keep both columns and every item inside the safe area', async () => {
   // School response fetched for 2026-10-02; the old 1fr grid reproduces the logged failure.
   const menu: CoopDailyMenu = JSON.parse(await readFile(new URL('../../fixtures/kmou/coop-2026-10-02.json', import.meta.url), 'utf8'));
   const data = coopStory(resolveStoryRequest('today_snack', menu.date), menu);
@@ -115,7 +115,7 @@ test('10/2 학식의 긴 메뉴명이 두 열을 밀어내지 않고 모든 항�
   }
 });
 
-test('실제 fixture 3종 렌더, 긴 메뉴 축소, 삭제 없이 초과 실패', async () => {
+test('renders three real fixtures, shrinks long menus and fails on overflow without dropping items', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'kmou-render-'));
   const renderer = createStoryRenderer();
   try {
@@ -170,7 +170,7 @@ test('실제 fixture 3종 렌더, 긴 메뉴 축소, 삭제 없이 초과 실패
   }
 });
 
-test('모든 스토리 모드에서 제목과 날짜는 같은 줄의 안전 영역에 배치된다', async () => {
+test('every Story mode places the title and date on one line inside the safe area', async () => {
   const browser = await chromium.launch({ headless: true });
   try {
     const page = await browser.newPage({ viewport: { width: 1080, height: 1920 } });
@@ -201,7 +201,7 @@ test('모든 스토리 모드에서 제목과 날짜는 같은 줄의 안전 영
   } finally { await browser.close(); }
 });
 
-test('네 식당은 메뉴를 읽기 쉬운 크기로 제한하고 모든 항목을 유지한다', async () => {
+test('all four cafeterias keep a readable font size and every item', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'kmou-story-spacing-'));
   const renderer = createStoryRenderer();
   try {
@@ -232,7 +232,7 @@ test('네 식당은 메뉴를 읽기 쉬운 크기로 제한하고 모든 항목
   }
 });
 
-test('라벨 간격을 확보한 학식은 16개 항목이 한 박스를 넘으면 내용을 자르지 않고 게시 전 실패한다', async () => {
+test('fails before publishing instead of clipping when 16 snack bar items overflow one box', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'kmou-story-dense-overflow-'));
   const renderer = createStoryRenderer();
   try {
@@ -246,7 +246,7 @@ test('라벨 간격을 확보한 학식은 16개 항목이 한 박스를 넘으�
   } finally { await renderer.close(); await rm(directory, { recursive: true, force: true }); }
 });
 
-test('공통 카드 디자인의 실제 글자 여백·안전영역·분량 배분을 네 식당과 모든 모드에서 검증한다', async () => {
+test('verifies text margins, safe area and content balance of the shared card for every cafeteria and mode', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'kmou-uniform-spacing-'));
   const renderer = createStoryRenderer();
   const browser = await chromium.launch({ headless: true });

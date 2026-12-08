@@ -1,6 +1,6 @@
 import { fetchDailyMenu } from '../clients/kmou/residence.js';
 
-// 조회 전용 진입점. 업로드나 Instagram 게시는 실행하지 않습니다.
+// Read-only entry point: never uploads or publishes to Instagram.
 try {
   if (process.argv.length > 3) throw new Error('사용법: npm run fetch-menu -- [YYYY-MM-DD]');
   const date = process.argv[2];

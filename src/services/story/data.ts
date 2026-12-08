@@ -1,13 +1,5 @@
-import type { MenuSection, DailyMenu, CoopDailyMenu } from '../../domain/menu.js';
+import { mealSections, type DailyMenu, type CoopDailyMenu } from '../../domain/menu.js';
 import type { StoryRenderData, StoryRequest } from '../../domain/story.js';
-
-export function mealSections(menu: Pick<DailyMenu, 'breakfast' | 'lunch' | 'dinner'> | null | undefined): MenuSection[] {
-  return [
-    { key: 'breakfast', label: 'Breakfast', items: menu?.breakfast ?? [] },
-    { key: 'lunch', label: 'Lunch', items: menu?.lunch ?? [] },
-    { key: 'dinner', label: 'Dinner', items: menu?.dinner ?? [] },
-  ];
-}
 
 export function dormitoryStory(request: StoryRequest, menu: DailyMenu | null): StoryRenderData {
   return { request, sections: mealSections(menu).filter(section => request.scope === 'full' || section.key === request.scope) };

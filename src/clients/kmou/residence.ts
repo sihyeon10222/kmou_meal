@@ -26,7 +26,7 @@ function cleanMenu(text: string | null | undefined): string[] {
   return (text ?? '').split(/\r\n|\n|\r/).map((line) => line.trim()).filter(Boolean);
 }
 
-/** 데이터가 없으면 null. 통신/응답 오류는 정상적인 식단 없음과 구분합니다. */
+/** Returns null when there is no data. Transport and response errors stay distinct from an empty menu. */
 export async function fetchDailyMenu(date: Date | string = new Date()): Promise<DailyMenu | null> {
   return fetchResidenceMenu('dorm', date);
 }

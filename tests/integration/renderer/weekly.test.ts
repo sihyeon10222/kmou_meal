@@ -130,14 +130,14 @@ test('one available restaurant renders a single combined feed image', async () =
     assert.match(rendered.images[0]!, /snack-weekly.jpg$/);
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
-test('괄호 안 날짜 범위와 닫는 괄호는 한 줄 단위로 유지한다', async () => {
+test('keeps parenthesized date ranges and closing parentheses on one line', async () => {
   const data = await fetcher('badaro', range);
   data.pages[0]!.days[0]!.sections[0]!.items = ['추석연휴(9/24~27)'];
   const html = await weeklyHtml(data.pages[0]!);
   assert.match(html, /추석연휴<span class="no-break">\(9\/24~27\)<\/span>/);
   assert.doesNotMatch(html, /<wbr>\)/);
 });
-test('긴 기숙사 괄호 재료 목록은 줄바꿈해 30px로 표시하고 짧은 날짜는 유지한다', async t => {
+test('wraps long parenthesized dormitory ingredient lists at 30px and keeps short dates intact', async t => {
   const response: unknown = JSON.parse(await readFile(new URL('../../fixtures/kmou/dormitory-2026-11-04.json', import.meta.url), 'utf8'));
   t.mock.method(globalThis, 'fetch', async () => Response.json(response));
   const fixtureFetcher = createWeeklyFetcher({
@@ -468,7 +468,7 @@ test('change dots leave room for long names and plus add-ons inside menu columns
   } finally { await Promise.all([renderer.close(), browser.close()]); await rm(dir, { recursive: true, force: true }); }
 });
 
-test('단색 디자인의 둥근 폰트는 HTML에 내장되고 알약은 블러와 그림자를 유지한다', async () => {
+test('embeds the rounded font in the HTML and keeps pill blur and shadow', async () => {
   const browser = await chromium.launch({ headless: true });
   try {
     const page = await browser.newPage();

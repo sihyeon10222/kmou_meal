@@ -96,7 +96,7 @@ test('API errors propagate instead of becoming empty menu data', async () => {
   await assert.rejects(fetcher('badaro', range), /badaro network/);
   await assert.rejects(fetcher('dormitory', range), /network/);
 });
-test('주간 기숙사와 승선생활관은 날짜별 메뉴를 보존하면서 각각 한 번만 조회한다', async t => {
+test('fetches the dormitory and Badaro weeks once each while keeping per-date menus', async t => {
   const requested: string[] = [];
   t.mock.method(globalThis, 'fetch', async (url: unknown) => {
     const site = String(url).includes('/badaro/') ? 'badaro' : 'dorm';
@@ -118,7 +118,7 @@ test('주간 기숙사와 승선생활관은 날짜별 메뉴를 보존하면서
   assert.deepEqual(requested, ['badaro', 'dorm']);
 });
 
-test('학식 조회 실패 Promise는 캐시에 남지 않아 같은 실행에서도 재조회할 수 있다', async () => {
+test('a failed snack bar fetch is not cached, so the same run can fetch again', async () => {
   let calls = 0;
   const fetcher = createWeeklyFetcher({
     badaro: async () => null, dormitory: async () => null,
@@ -129,7 +129,7 @@ test('학식 조회 실패 Promise는 캐시에 남지 않아 같은 실행에�
   assert.equal(calls, 6);
 });
 
-test('학교 연결 장애가 지속되면 실패로 남기고 빈 메뉴나 이전 캐시로 게시하지 않는다', async t => {
+test('a persistent school outage fails instead of publishing empty or stale menus', async t => {
   fastMenuRetries(t);
   const requests = t.mock.method(globalThis, 'fetch', async () => {
     throw new TypeError('fetch failed', { cause: { code: 'UND_ERR_CONNECT_TIMEOUT' } });
@@ -188,7 +188,7 @@ test('failed feed does not stop later feeds; rerun skips published kinds', async
   assert.deepEqual(events, ['fetch:badaro', 'render:badaro', 'post:badaro', 'fetch:combined', 'fetch:dormitory']);
 });
 
-test('메뉴가 전혀 없으면 해당 게시물만 대기한다', async () => {
+test('waits only on the post that has no menu at all', async () => {
   const deps = runDeps([]);
   deps.fetch = async kind => ({ ...data(kind), pages: [{ kind: 'badaro', days: [
     { date: range.monday, sections: [{ key: 'breakfast', label: 'Breakfast', items: [] }] },
@@ -197,7 +197,7 @@ test('메뉴가 전혀 없으면 해당 게시물만 대기한다', async () => 
   const result = await runWeeklyAt(range, 'badaro', false, false, deps);
   assert.equal(result[0]?.status, 'deferred');
 });
-test('통합 게시물은 메뉴 있는 식당 한 장만 올리고 다른 두 게시물도 처리한다', async () => {
+test('the combined post includes only cafeterias with menus and the other posts still run', async () => {
   const events: string[] = []; const deps = runDeps(events);
   deps.fetch = async kind => kind === 'combined'
     ? { ...data(kind), pages: [
@@ -567,12 +567,12 @@ test('malformed stored snapshots fail before any automatic publication', async (
   await assert.rejects(publishedWeekly(s.storage, range.week, 'combined'), /올바르지/);
 });
 
-test('재게시 본문은 변경 안내, 지연 안내, 식당 해시태그만 포함한다', () => {
+test('republish captions contain only the change notice, delay notice and cafeteria hashtags', () => {
   assert.equal(weeklyCaption('badaro', weeklyRange('2026-10-08').dates, undefined, '2026-10-08'),
     "10/8 (목)에 학교 측의 식단 업데이트로 인해 재업로드된 식단표입니다.\n\n학교 측의 식단 업데이트가 늦을 경우, 식단표에 '등록된 식단 없음'으로 표시될 수 있습니다.\n\n#해양대학교 #해양대승선생활관");
 });
 
-test('모든 식당과 통합 게시물의 최초·재게시 본문 형식', () => {
+test('first and republish caption formats for every cafeteria and the combined post', () => {
   const dates = weeklyRange('2026-10-08').dates;
   const delay = "학교 측의 식단 업데이트가 늦을 경우, 식단표에 '등록된 식단 없음'으로 표시될 수 있습니다.";
   const cases = [

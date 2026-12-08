@@ -1,5 +1,6 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import type { PublishConfig } from '../../config/publishing.js';
+import { isRetryableStatus, retryAfterMs } from '../../utils/http.js';
 
 const GRAPH_API_URL = 'https://graph.facebook.com/v27.0/';
 const REQUEST_TIMEOUT_MS = 30_000;
@@ -37,12 +38,12 @@ export class InstagramPublisher {
   constructor(private readonly config: PublishConfig, private readonly sleep: (ms: number) => Promise<unknown> = delay) {}
 
   private async request(path: string, method: 'GET' | 'POST' | 'DELETE', parameters: Record<string, string>): Promise<GraphData> {
-    // 조회만 재시도합니다. 생성/게시 POST의 응답 유실은 중복 게시 위험이 있습니다.
+    // Only reads are retried. Retrying a lost create/publish POST response risks a duplicate post.
     for (let attempt = 1; ; attempt++) {
       try { return await this.requestOnce(path, method, parameters); }
       catch (error) {
         const retryable = error instanceof InstagramApiError
-          ? error.httpStatus === 408 || error.httpStatus === 429 || error.httpStatus >= 500
+          ? isRetryableStatus(error.httpStatus)
           : error instanceof TypeError || (error instanceof Error && ['TimeoutError', 'AbortError'].includes(error.name));
         if (method !== 'GET' || attempt >= 3 || !retryable) throw error;
         const serverDelay = error instanceof InstagramApiError ? error.retryAfterMs : 0;
@@ -62,22 +63,19 @@ export class InstagramPublisher {
       ...(method === 'POST' ? { body: params } : {}),
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
-    // 응답 본문은 신뢰하지 않으며 API 오류에 토큰이나 외부 메시지를 포함하지 않습니다.
+    // Response bodies are untrusted; API errors never carry the token or upstream messages.
     const data: unknown = await response.json().catch(() => undefined);
     const apiError = isGraphData(data) ? data.error : undefined;
     if (!response.ok || apiError) {
       const details = isGraphData(apiError) ? apiError : {};
-      const retryAfter = response.headers.get('retry-after');
-      const serverDelay = retryAfter === null ? 0 : /^\d+$/.test(retryAfter.trim())
-        ? Number(retryAfter) * 1_000 : Math.max(0, Date.parse(retryAfter) - Date.now());
       throw new InstagramApiError(response.status, errorCode(details.code), errorCode(details.error_subcode),
-        Number.isNaN(serverDelay) ? 0 : serverDelay);
+        retryAfterMs(response.headers.get('retry-after')));
     }
     if (!isGraphData(data)) throw new Error('Instagram API 응답이 올바른 JSON 객체가 아닙니다.');
     return data;
   }
 
-  /** 교체된 주간 피드를 삭제합니다. 되돌릴 수 없으므로 재시도하지 않습니다. */
+  /** Deletes a replaced weekly feed post. It cannot be undone, so it is never retried. */
   async deleteMedia(mediaId: string): Promise<void> {
     const data = await this.request(mediaId, 'DELETE', {});
     if (data.success !== true) throw new Error('Instagram 게시물 삭제 응답이 올바르지 않습니다.');
@@ -114,7 +112,7 @@ export class InstagramPublisher {
     }
   }
 
-  /** POST를 자동 재시도하지 않습니다. 응답 유실 시 먼저 게시 상태를 확인해야 합니다. */
+  /** POSTs are never retried automatically; after a lost response the publish state must be checked first. */
   async publish(containerId: string): Promise<string> {
     const data = await this.request(`${this.config.igUserId}/media_publish`, 'POST', { creation_id: containerId });
     return requiredString(data, 'id', 'Instagram 게시 media ID가 없습니다.');

@@ -92,7 +92,7 @@ export async function postWeekly(data: WeeklyData, images: string[], force: bool
   }
 }
 
-/** 새 게시물 확인 후에만 이전 게시물을 지웁니다. 실패하면 기존처럼 수동 삭제 안내를 남깁니다. */
+/** Deletes the previous post only after the new one is verified; on failure, leaves manual deletion instructions. */
 async function deleteReplaced(oldMediaId: string, record: WeeklyRecord,
   instagram: Partial<Pick<InstagramPublisher, 'deleteMedia'>>, save: () => Promise<void>): Promise<boolean> {
   if (!instagram.deleteMedia) return false;

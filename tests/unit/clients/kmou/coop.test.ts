@@ -5,7 +5,7 @@ import { coopHtml, emptyCoopHtml } from '../../../helpers/menus.js';
 import { fastMenuRetries } from '../../../helpers/menu-retries.js';
 import { readFile } from 'node:fs/promises';
 
-test('학식 POST 날짜/요청 본문과 7개 카테고리', async t => {
+test('posts the snack bar date and body and parses all seven categories', async t => {
   t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
     assert.match(url, /coop\/dv\/dietView\/selectDietDateView.do\?mi=1189/);
     assert.equal(init.method, 'POST');
@@ -21,7 +21,7 @@ test('학식 POST 날짜/요청 본문과 7개 카테고리', async t => {
   assert.equal(menu.staffRestaurant.breakfast[0], '명란두부찌개');
 });
 
-test('표 순서와 무관한 식별, 공백/br 정리, 가격 제거, 부분 빈 칸', () => {
+test('identifies columns in any order, normalizes whitespace and <br>, strips prices and keeps partial blanks', () => {
   const html = coopHtml.replace('메밀소바+유부초밥', '').replace('돈까스<br>', ' 돈까스&nbsp;  (5,000원)<BR/>\r\n 6,000원 <br>');
   const menu = parseCoopMenu(html, '2026-09-18');
   assert.deepEqual(menu.snackCorner.snack, []);
@@ -31,14 +31,14 @@ test('표 순서와 무관한 식별, 공백/br 정리, 가격 제거, 부분 �
   assert.deepEqual(parseCoopMenu(tables.reverse().join(''), '2026-09-18'), menu);
 });
 
-test('날짜만 있는 colspan 행은 빈 메뉴, 없는 표는 구조 오류', () => {
+test('treats a date-only colspan row as an empty menu and a missing table as a structure error', () => {
   const menu = parseCoopMenu(emptyCoopHtml, '2026-09-19');
   assert.ok([...Object.values(menu.snackCorner), ...Object.values(menu.staffRestaurant)].every(x => x.length === 0));
   assert.throws(() => parseCoopMenu('<html>장애 페이지</html>', '2026-09-18'), /구조 오류/);
   assert.throws(() => parseCoopMenu(coopHtml.replace('양식코너', '변경됨'), '2026-09-18'), /구조 오류/);
 });
 
-test('10/5 실제 응답: 대체공휴일 학식 안내와 교직원의 빈 tbody를 구분한다', async () => {
+test('real 10/5 response: distinguishes the substitute-holiday notice from an empty staff tbody', async () => {
   const html = await readFile(new URL('../../../fixtures/kmou/coop-2026-10-05.html', import.meta.url), 'utf8');
   const menu = parseCoopMenu(html, '2026-10-05');
   assert.deepEqual(menu.snackCorner.western, ['*대체공휴일 미운영']);
@@ -46,7 +46,7 @@ test('10/5 실제 응답: 대체공휴일 학식 안내와 교직원의 빈 tbod
   assert.throws(() => parseCoopMenu(html, '2026-10-06'), /응답 날짜 오류/);
 });
 
-test('12/10 실제 응답: tr 없이 덧붙은 빈 칸 행은 무시한다', async () => {
+test('real 12/10 response: ignores empty cells appended without <tr>', async () => {
   const html = await readFile(new URL('../../../fixtures/kmou/coop-2026-12-10.html', import.meta.url), 'utf8');
   const menu = parseCoopMenu(html, '2026-12-10');
   assert.deepEqual(menu.staffRestaurant.breakfast, ['소고기뭇국']);
@@ -54,7 +54,7 @@ test('12/10 실제 응답: tr 없이 덧붙은 빈 칸 행은 무시한다', asy
   assert.equal(menu.snackCorner.snack[0], '간장불백');
 });
 
-test('메뉴 열/본문이 손상되면 정상적인 빈 식단으로 숨기지 않는다', () => {
+test('never hides damaged menu columns or bodies as a normal empty menu', () => {
   for (const html of [
     coopHtml.replace('<td>명란두부찌개</td>', ''),
     coopHtml.replace('<td>명란두부찌개</td>', '<td colspan="3">명란두부찌개</td>'),
@@ -64,7 +64,7 @@ test('메뉴 열/본문이 손상되면 정상적인 빈 식단으로 숨기지 
   ]) assert.throws(() => parseCoopMenu(html, '2026-09-18'), /구조 오류/);
 });
 
-test('잘못된 날짜/HTTP 오류/timeout은 빈 메뉴로 숨기지 않는다', async t => {
+test('never hides invalid dates, HTTP errors or timeouts as an empty menu', async t => {
   fastMenuRetries(t);
   const mock = t.mock.method(globalThis, 'fetch', async () => new Response('', { status: 503 }));
   await assert.rejects(fetchCoopDailyMenu('2026-02-30'), /존재하지 않는/);
@@ -75,7 +75,7 @@ test('잘못된 날짜/HTTP 오류/timeout은 빈 메뉴로 숨기지 않는다'
   assert.equal(mock.mock.callCount(), 10);
 });
 
-test('연결 오류와 본문 수신 실패 후 재조회로 복구한다', async t => {
+test('recovers from connection errors and failed bodies by fetching again', async t => {
   fastMenuRetries(t);
   let calls = 0;
   t.mock.method(globalThis, 'fetch', async () => {
@@ -88,7 +88,7 @@ test('연결 오류와 본문 수신 실패 후 재조회로 복구한다', asyn
   assert.equal(calls, 3);
 });
 
-test('일시 HTTP 오류는 복구하고 영구 HTTP/파싱 오류는 재시도하지 않는다', async t => {
+test('recovers from transient HTTP errors but never retries permanent HTTP or parse errors', async t => {
   fastMenuRetries(t);
   let calls = 0;
   const mock = t.mock.method(globalThis, 'fetch', async () => {

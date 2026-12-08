@@ -1,6 +1,6 @@
 import { createResidenceMenuFetcher } from '../../clients/kmou/residence.js';
 import { fetchCoopDailyMenu } from '../../clients/kmou/coop.js';
-import { mealSections } from '../story/data.js';
+import { mealSections } from '../../domain/menu.js';
 import { weeklyCaption } from './caption.js';
 import type { WeeklyKind, WeeklyRange, WeeklyData, WeeklyPage } from '../../domain/weekly.js';
 

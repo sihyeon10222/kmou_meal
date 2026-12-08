@@ -32,8 +32,8 @@ export function parseCoopMenu(html: string, date: string): CoopDailyMenu {
     if (allRows.length !== dateRows.length + rows.length || dateRows.length > 1) {
       throw new Error('학식 HTML 구조 오류: 예상하지 못한 메뉴 행/열입니다.');
     }
-    // 원본은 <tr> 없이 <td>만 나열하므로 빈 칸 행이 덧붙으면 한 행에 열 배수로 합쳐집니다.
-    // 열 수 단위로 나누고 모든 칸이 빈 묶음은 버립니다.
+    // The page lists <td> cells without <tr>, so trailing empty rows merge into one row
+    // of a multiple of the column count. Split by column count and drop all-empty groups.
     const chunks = rows.toArray().flatMap(row => {
       const cells = $(row).children('td').toArray();
       return Array.from({ length: cells.length / headers.length },
@@ -46,7 +46,7 @@ export function parseCoopMenu(html: string, date: string): CoopDailyMenu {
       copy.find('br').replaceWith('\n');
       return copy.text().split(/\r\n|\r|\n/)
         .map(line => line.replace(/\u00a0/g, ' ').replace(/\s+/g, ' ').trim())
-        // 가격만 있는 줄과 메뉴명 뒤에 붙은 원화 가격은 표시하지 않습니다.
+        // Hide price-only lines and won prices appended to dish names.
         .map(line => line.replace(/\s*[（(]?\s*(?:₩\s*)?\d[\d,]*\s*원\s*[)）]?/g, '').trim())
         .filter(line => !!line && !/^(?:₩\s*)?\d[\d,]*(?:\s*원)?$/.test(line));
     });
@@ -56,7 +56,7 @@ export function parseCoopMenu(html: string, date: string): CoopDailyMenu {
   return { date, snackCorner: { western, ramen, snack, setMeal }, staffRestaurant: { breakfast, lunch, dinner } };
 }
 
-/** 빈 메뉴와 HTTP/파서 실패를 구분합니다. 주말 정책은 실행 계층에서 적용합니다. */
+/** Distinguishes an empty menu from HTTP or parser failures. Weekend policy lives in the service layer. */
 export async function fetchCoopDailyMenu(date = seoulDate()): Promise<CoopDailyMenu> {
   validateDate(date);
   const html = await fetchMenuText(COOP_URL, {
@@ -64,6 +64,6 @@ export async function fetchCoopDailyMenu(date = seoulDate()): Promise<CoopDailyM
     headers: { 'Content-Type': 'application/x-www-form-urlencoded', Referer: COOP_URL, Accept: 'text/html' },
     body: new URLSearchParams({ sys_id: 'coop', sch_date: date.replaceAll('-', '/'), gbn: '', streFileNm: '' }),
   }, `학식·교직원 조회 (coop, ${date})`);
-  // 정상 응답의 구조 오류는 통신 재시도 대상이 아닙니다.
+  // A malformed page in a successful response is not a transport error to retry.
   return parseCoopMenu(html, date);
 }
