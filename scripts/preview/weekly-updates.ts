@@ -1,10 +1,10 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { resolve, relative } from 'node:path';
 import sharp from 'sharp';
-import { createWeeklyRenderer } from '../../src/backend/rendering/weekly-renderer.js';
-import { prepareWeekly } from '../../src/backend/features/weekly/snapshot.js';
-import { weeklyRange } from '../../src/shared/dates.js';
-import { weeklyDesignData } from '../../fixtures/design/weekly-design.js';
+import { createWeeklyRenderer } from '../../src/renderer/weekly-renderer.js';
+import { prepareWeekly } from '../../src/services/weekly/snapshot.js';
+import { weeklyRange } from '../../src/domain/dates.js';
+import { weeklyDesignData } from '../../tests/fixtures/design/weekly-design.js';
 
 const root = resolve('output/weekly-redesign');
 const renderer = createWeeklyRenderer();

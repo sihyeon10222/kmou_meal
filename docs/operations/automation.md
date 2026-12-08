@@ -65,8 +65,8 @@ https://api.github.com/repos/sihyeon10222/kmou_meal/actions/workflows/weekly.yml
 - **Daily KMOU Stories**: `restaurant`, `meal`, `date`, `preview`, `art`. `date`를 비우면 한국시간 내일 식단을 대상으로 합니다(로컬 CLI의 기본값은 오늘). `restaurant=all`, `meal=all`이면 네 식당 전체를 실행합니다. `art` 기본값은 `generate`이며, Actions의 미리보기에서도 실제 음식 그림을 생성합니다. 반복 디자인 확인에는 `cache`, 장식 제외에는 `off`를 선택합니다.
 - **KMOU Weekly Feed**: `restaurant` (`all`, `combined`, `badaro`, `dormitory`), `date` 또는 `week`, `preview`, `force`.
 - **Validate KMOU**: 입력값 없이 **Run workflow**로 `typecheck → lint → test → build` 전체 검증을 실행합니다. `main` push와 pull request의 자동 검증도 유지합니다.
-- 게시 workflow(Daily·Weekly)는 실행 커밋에 성공한 Validate KMOU 기록이 있으면 사전 검증을 생략합니다. 기록이 없거나(다른 브랜치, CI 진행 중·실패) 조회에 실패하면 `typecheck → lint → test`를 실행한 뒤 게시합니다. 게시는 `tsx`로 `src`를 직접 실행하므로 게시 workflow에서는 build를 하지 않습니다.
-- 공통 setup은 npm 캐시와 Playwright headless shell(`--only-shell`) 캐시를 사용합니다. 캐시 키는 `package-lock.json`이므로 Playwright 버전을 바꾸면 새로 설치합니다.
+- 게시 workflow(Daily·Weekly)는 공용 액션 `.github/actions/verify-commit`으로 사전 검증을 처리합니다. 실행 커밋에 성공한 Validate KMOU 기록이 있으면 검증을 생략하고, 기록이 없거나(다른 브랜치, CI 진행 중·실패) 조회에 실패하면 `typecheck → lint → test`를 실행한 뒤 게시합니다. 게시는 `tsx`로 `src`를 직접 실행하므로 게시 workflow에서는 build를 하지 않습니다.
+- 공통 setup(`.github/actions/setup`)은 npm 캐시와 Playwright headless shell(`--only-shell`) 캐시를 사용합니다. 브라우저 캐시 키는 설치된 Playwright 버전이므로 다른 의존성을 바꿔도 브라우저를 다시 받지 않고, Playwright를 올리면 새로 설치합니다.
 
 Daily의 preview 기본값은 false, Weekly의 기본값은 true입니다. 실제 게시하려면 preview를 해제합니다. 동일 계정의 게시 workflow는 하나의 대기열을 공유합니다.
 

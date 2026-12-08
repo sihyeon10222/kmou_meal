@@ -1,0 +1,11 @@
+# 설계 결정 기록 (ADR)
+
+되돌리기 어렵거나 여러 모듈에 영향을 주는 결정을 짧게 남깁니다. 형식은 맥락 → 결정 → 결과이며, 결정이 바뀌면 기존 문서를 지우지 않고 상태를 `대체됨`으로 바꾼 뒤 새 ADR을 추가합니다.
+
+| 번호 | 결정 | 상태 |
+| --- | --- | --- |
+| [0001](0001-render-with-headless-chromium.md) | HTML/CSS 템플릿을 headless Chromium으로 렌더링 | 채택 |
+| [0002](0002-external-scheduler-dispatch.md) | 외부 스케줄러가 `workflow_dispatch`로 실행 | 채택 |
+| [0003](0003-weekly-republish-and-replacement.md) | 주간 피드는 미래 메뉴 추가 시에만 재게시하고 이전 게시물을 교체 | 채택 |
+| [0004](0004-optional-ai-decoration.md) | AI 음식 일러스트는 게시를 막지 않는 선택적 장식 | 채택 |
+| [0005](0005-layered-architecture.md) | 계층형 구조와 브라우저/Node.js 경계 | 채택 |

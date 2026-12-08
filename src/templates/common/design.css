@@ -1,0 +1,39 @@
+:root {
+  --paper: #f3f8ff;
+  --ink: #0e2a5c;
+  --date: #2f6fd0;
+  /* Meal bands deepen from the surface to the deep sea. */
+  --shallow: #d9ecff;
+  --mid: #a9d2fb;
+  --deep: #1d4f9f;
+  --empty: rgb(14 42 92 / .45);
+  --changed: #ff5f5f;
+}
+* { box-sizing: border-box; }
+body { margin: 0; font-family: Meal, MealFallback, sans-serif; color: var(--ink); background: var(--paper); -webkit-font-smoothing: antialiased; }
+.sheet, .story { background: var(--paper); }
+/* One full-bleed band per meal; a Story band and a weekly row surface are the same component. */
+.meal-surface, .meal { --band: var(--mid); background: var(--band); }
+.meal-surface.breakfast, .meal.breakfast { --band: var(--shallow); }
+.meal-surface.dinner, .meal.dinner { --band: var(--deep); }
+.cell.dinner, .meal.dinner { color: #fff; }
+/* The wave rises 23px above its band and takes the band's colour. */
+.wave { position: absolute; left: 0; top: -23px; width: 100%; height: 24px; fill: var(--band); pointer-events: none; }
+h1 { font-family: MealTitle, MealFallback, sans-serif; }
+.date, .range { color: var(--date); font-weight: 700; }
+/* Glass pill riding the wave: both neighbouring depths show through it. */
+.meal-label {
+  display: inline-block;
+  white-space: nowrap;
+  border-radius: 99px;
+  background: rgb(255 255 255 / .22);
+  backdrop-filter: blur(3px) saturate(1.08);
+  -webkit-backdrop-filter: blur(3px) saturate(1.08);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / .9), inset 0 0 0 1px rgb(255 255 255 / .65), 0 2px 6px rgb(19 55 82 / .16);
+  color: var(--ink);
+  font-weight: 700;
+}
+/* Over the deep band the thin glass would turn murky, so Dinner gets a brighter tint. */
+.dinner .meal-label { background: rgb(255 255 255 / .62); }
+.empty { color: var(--empty); white-space: nowrap; text-align: center; }
+.dinner .empty { color: rgb(255 255 255 / .6); }
