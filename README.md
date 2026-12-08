@@ -12,7 +12,7 @@
 
 [Instagram @kmou_meal](https://www.instagram.com/kmou_meal/) · [아키텍처](docs/architecture/README.md) · [설계 결정(ADR)](docs/adr/README.md) · [자동화 설정](docs/operations/automation.md) · [게시 정책](docs/operations/publishing.md) · [변경 이력](docs/CHANGELOG.md)
 
-![기숙사·승선생활관·학식·교직원식당 Story와 학식 주간 피드 예시](docs/assets/readme-showcase.jpg)
+![기숙사·승선생활관 Story와 학식·교직원식당 주간 피드를 담은 @kmou_meal 프로필 배너](docs/assets/readme-showcase.jpg)
 
 ## 제공 기능
 

@@ -14,6 +14,8 @@ import type { StoryArtDecorator, StoryArtReport, StoryArtResult } from './art/de
 const STORY_SIZE = { width: 1080, height: 1920 };
 
 export interface StoryRenderer {
+  /** Starts Chromium and reads the templates and fonts before the first Story is ready to render. */
+  warmUp(): void;
   render(data: StoryRenderData, outputDir?: string): Promise<string>;
   close(): Promise<void>;
 }
@@ -47,6 +49,12 @@ export function createStoryRenderer(options: {
   let closed = false;
 
   return {
+    warmUp() {
+      if (closed) return;
+      browser.warmUp();
+      // A failed read is reported by the render that needs it.
+      (assets ??= loadStoryTemplateAssets()).catch(() => undefined);
+    },
     async render(data, outputDir = 'output') {
       if (closed) throw new Error('Story 렌더러가 이미 종료되었습니다.');
       assets ??= loadStoryTemplateAssets();

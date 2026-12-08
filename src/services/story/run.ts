@@ -24,9 +24,14 @@ export interface RunDependencies {
   fetchBadaro: typeof fetchDailyMenu;
   fetchCoop: typeof fetchCoopDailyMenu;
   render: (data: StoryRenderData) => Promise<string>;
-  publish: (data: StoryRenderData, imagePath: string) => Promise<unknown>;
-  /** Called once before the first fetch when a run will publish, to start slow setup early. */
-  warmUp?: () => void;
+  /**
+   * Prepares a rendered Story for publishing (upload, Instagram container) and returns the function
+   * that publishes it. Preparation overlaps with other Stories; the returned functions are called
+   * one at a time, in request order.
+   */
+  stage: (data: StoryRenderData, imagePath: string) => Promise<() => Promise<unknown>>;
+  /** Called once before the first fetch when a run renders anything, to start slow setup early. */
+  warmUp?: (publishing: boolean) => void;
 }
 
 type Menu = Awaited<ReturnType<typeof fetchDailyMenu>> | Awaited<ReturnType<typeof fetchCoopDailyMenu>>;
@@ -79,19 +84,26 @@ function fail(result: RunResult, error: unknown): void {
   console.error(`${result.mode} (${result.stage}): ${result.error}`);
 }
 
+/** A rendered Story. `staged` resolves to the function that publishes it, and never rejects. */
+interface PreparedStory {
+  staged?: Promise<{ publish: () => Promise<unknown> } | { error: unknown }>;
+}
+
 /**
- * Stories are published strictly one after another in request order. While one Story is
- * being published, the next one is fetched and rendered. A failed Story never blocks the next;
- * the caller records the results and exits with a failure status.
+ * Stories are published strictly one after another in request order. Fetching, rendering and the
+ * preparation for publishing (upload, Instagram container) do not wait for earlier Stories to be
+ * published: Stories are rendered one at a time in request order, and each is staged as soon as it
+ * is rendered. A failed Story never blocks the next; the caller records the results and exits with
+ * a failure status.
  */
 export async function runStories(mode: RunMode, baseDate: string, preview: boolean, deps: RunDependencies): Promise<RunResult[]> {
   const requests = resolveRun(mode, baseDate);
   const results = requests.map((request): RunResult => ({ mode: request.mode, targetDate: request.targetDate, status: 'skipped' }));
-  if (!preview && requests.some(request => !request.skip)) deps.warmUp?.();
+  if (requests.some(request => !request.skip)) deps.warmUp?.(!preview);
   const menu = prefetchMenus(requests, deps);
 
   /** Resolves to the rendered Story, or undefined when it was skipped or failed. Never rejects. */
-  const prepare = async (index: number): Promise<{ data: StoryRenderData; imagePath: string } | undefined> => {
+  const prepare = async (index: number): Promise<PreparedStory | undefined> => {
     const request = requests[index]!;
     const result = results[index]!;
     if (request.skip) {
@@ -107,23 +119,30 @@ export async function runStories(mode: RunMode, baseDate: string, preview: boole
       }
       result.stage = 'render';
       result.imagePath = await deps.render(data);
-      return { data, imagePath: result.imagePath };
+      if (preview) return {};
+      result.stage = 'publish';
+      // Staging continues while the next Story is rendered; its failure is reported at publish time.
+      return { staged: deps.stage(data, result.imagePath).then(publish => ({ publish }), (error: unknown) => ({ error })) };
     } catch (error) {
       fail(result, error);
       return undefined;
     }
   };
 
-  let next: Promise<Awaited<ReturnType<typeof prepare>>> | undefined = requests.length ? prepare(0) : undefined;
-  for (let index = 0; index < requests.length; index++) {
-    const story = await next;
-    next = index + 1 < requests.length ? prepare(index + 1) : undefined;
+  // The preparation lane runs ahead of the publishing loop below, one Story at a time.
+  const prepared: Promise<PreparedStory | undefined>[] = [];
+  for (const index of requests.keys()) {
+    prepared.push((prepared.at(-1) ?? Promise.resolve()).then(() => prepare(index)));
+  }
+  for (const [index, pending] of prepared.entries()) {
+    const story = await pending;
     if (!story) continue;
     const result = results[index]!;
     try {
-      if (!preview) {
-        result.stage = 'publish';
-        const posted = await deps.publish(story.data, story.imagePath);
+      if (story.staged) {
+        const staged = await story.staged;
+        if ('error' in staged) throw staged.error;
+        const posted = await staged.publish();
         if (typeof posted === 'object' && posted !== null && 'mediaId' in posted && typeof posted.mediaId === 'string') {
           result.mediaId = posted.mediaId;
         }

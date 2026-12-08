@@ -14,45 +14,53 @@ export interface WeeklyDependencies {
   published: (week: string, kind: WeeklyKind) => Promise<WeeklyRecord | undefined>;
   post: (data: WeeklyData, images: string[], force: boolean) => Promise<{ mediaId: string; skipped: boolean; replacedMediaId?: string; replacedDeleted?: boolean }>;
 }
-/** Processes each feed independently so a failed kind can be retried after the others publish. */
+/**
+ * Processes each feed independently so a failed kind can be retried after the others publish.
+ * Every kind is looked up, fetched and rendered at once, so a slow school response for one kind
+ * overlaps with the others. Posts are still made one at a time, in the listed order.
+ */
 export async function runWeekly(range: WeeklyRange, kind: WeeklyKind | 'all', preview: boolean, force: boolean, deps: WeeklyDependencies, today = seoulDate()): Promise<WeeklyResult[]> {
-  const results: WeeklyResult[] = [];
   const kinds = kind === 'all' ? WEEKLY_KINDS : [kind];
-  // Read every publish record up front. postWeekly re-reads the record under its lock before posting.
-  const records = new Map(preview ? [] : kinds.map(current => {
-    const record = deps.published(range.week, current);
-    record.catch(() => undefined);
-    return [current, record] as const;
-  }));
-  for (const current of kinds) {
+  /** Never rejects. `data` is set only for a rendered feed that still has to be posted. */
+  const prepare = async (current: WeeklyKind): Promise<{ result: WeeklyResult; data?: WeeklyData }> => {
     const result: WeeklyResult = { kind: current, week: range.week, status: 'failed' };
     try {
-      const existing = await records.get(current);
-      if (existing && !force && !existing.menuSnapshot) { result.status = 'skipped'; result.mediaId = existing.mediaId!; }
-      else {
-        const fetched = await deps.fetch(current, range);
-        if (!preview && !force && !hasFutureAddition(fetched, existing?.menuSnapshot ?? [], today)) {
-          result.status = existing ? 'skipped' : 'deferred';
-          if (existing) result.mediaId = existing.mediaId!;
-          results.push(result); continue;
-        }
-        const data = prepareWeekly(fetched, existing?.menuSnapshot, today, !!existing);
-        if (!data) {
-          result.status = 'deferred';
-          if (existing) result.mediaId = existing.mediaId!;
-          results.push(result); continue;
-        }
-        result.images = (await deps.render(data)).images;
-        if (preview) result.status = 'preview';
-        else {
-          const posted = await deps.post(data, result.images, force);
-          result.mediaId = posted.mediaId;
-          if (posted.replacedMediaId) result.replacedMediaId = posted.replacedMediaId;
-          if (posted.replacedDeleted) result.replacedDeleted = true;
-          result.status = posted.skipped ? 'skipped' : posted.replacedMediaId ? 'replaced' : 'published';
-        }
+      // postWeekly re-reads the record under its lock before posting.
+      const existing = preview ? undefined : await deps.published(range.week, current);
+      if (existing && !force && !existing.menuSnapshot) {
+        result.status = 'skipped'; result.mediaId = existing.mediaId!;
+        return { result };
       }
+      const fetched = await deps.fetch(current, range);
+      if (!preview && !force && !hasFutureAddition(fetched, existing?.menuSnapshot ?? [], today)) {
+        result.status = existing ? 'skipped' : 'deferred';
+        if (existing) result.mediaId = existing.mediaId!;
+        return { result };
+      }
+      const data = prepareWeekly(fetched, existing?.menuSnapshot, today, !!existing);
+      if (!data) {
+        result.status = 'deferred';
+        if (existing) result.mediaId = existing.mediaId!;
+        return { result };
+      }
+      result.images = (await deps.render(data)).images;
+      if (!preview) return { result, data };
+      result.status = 'preview';
     } catch (error) { result.error = safeError(error); }
+    return { result };
+  };
+  const results: WeeklyResult[] = [];
+  for (const pending of kinds.map(prepare)) {
+    const { result, data } = await pending;
+    if (data) {
+      try {
+        const posted = await deps.post(data, result.images!, force);
+        result.mediaId = posted.mediaId;
+        if (posted.replacedMediaId) result.replacedMediaId = posted.replacedMediaId;
+        if (posted.replacedDeleted) result.replacedDeleted = true;
+        result.status = posted.skipped ? 'skipped' : posted.replacedMediaId ? 'replaced' : 'published';
+      } catch (error) { result.error = safeError(error); }
+    }
     results.push(result);
   }
   return results;

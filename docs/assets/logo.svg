@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024" role="img" aria-label="밥">
+  <title>밥</title>
+  <!-- Full-bleed square: Instagram crops the profile picture to a circle. Background is the deep band colour of design.css. -->
+  <rect width="1024" height="1024" fill="#1d4f9f"/>
+  <g transform="translate(512 512) scale(.9) translate(-285 -315)" fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <!-- ㅂ, the stem and branch of ㅏ, and the final ㅂ drawn as a bowl -->
+    <path stroke="#fff" stroke-width="72" d="M60 40V270H250V40M60 152H250M410 210V300M410 232H510M110 412V522Q110 622 210 622H350Q450 622 450 522V412M110 504H450"/>
+    <!-- The top of ㅏ is the spoon 해양이 holds -->
+    <path fill="#fff" d="M410-28C464-28 494 14 494 68C494 122 460 150 446 196V230H374V196C360 150 326 122 326 68C326 14 356-28 410-28Z"/>
+    <path stroke="#a9d2fb" stroke-width="16" d="M366 62C366 32 382 10 404 4"/>
+    <path stroke="#ffd23f" stroke-width="34" d="M478-32L508-76M522 28L574 10"/>
+  </g>
+</svg>

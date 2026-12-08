@@ -10,18 +10,30 @@ runs:
     - run: npm ci
       shell: bash
     # Rendering only uses chromium.launch({ headless: true }), so only Playwright's headless shell is installed.
-    # Browser files are cached per Playwright version; system libraries are installed on every run.
+    # The browser is cached per Playwright version, together with the fallback fonts apt installs for it.
+    # The runner image already has the shared libraries the browser needs, so a cached browser that
+    # starts skips apt altogether; apt runs only on a cache miss or when the browser cannot start.
     - id: playwright-version
       run: echo "version=$(node -p "require('playwright-core/package.json').version")" >> "$GITHUB_OUTPUT"
       shell: bash
     - id: playwright-cache
       uses: actions/cache@v6
       with:
-        path: ~/.cache/ms-playwright
-        key: playwright-headless-shell-${{ runner.os }}-${{ steps.playwright-version.outputs.version }}
+        path: |
+          ~/.cache/ms-playwright
+          ~/.local/share/fonts/playwright
+        key: playwright-headless-shell-fonts-${{ runner.os }}-${{ steps.playwright-version.outputs.version }}
     - if: steps.playwright-cache.outputs.cache-hit != 'true'
-      run: npx playwright install --with-deps --only-shell chromium
+      run: |
+        npx playwright install --with-deps --only-shell chromium
+        # Keep the fonts for characters the bundled fonts lack in the user font directory,
+        # so later runs render them the same way without apt.
+        mkdir -p ~/.local/share/fonts/playwright
+        dpkg -L fonts-freefont-ttf fonts-ipafont-gothic fonts-tlwg-loma-otf fonts-unifont fonts-wqy-zenhei 2>/dev/null \
+          | grep -Ei '\.(ttf|ttc|otf)$' | xargs -r cp -t ~/.local/share/fonts/playwright || true
       shell: bash
     - if: steps.playwright-cache.outputs.cache-hit == 'true'
-      run: npx playwright install-deps chromium
+      run: |
+        node -e "import('playwright').then(async ({ chromium }) => (await chromium.launch()).close())" \
+          || npx playwright install-deps chromium
       shell: bash

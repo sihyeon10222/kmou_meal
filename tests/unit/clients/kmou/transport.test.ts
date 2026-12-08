@@ -83,3 +83,13 @@ test('fails explicitly without retrying early when Retry-After exceeds 60 second
   assert.equal(mock.mock.callCount(), 1);
   assert.deepEqual(delays, []);
 });
+
+test('cuts early attempts short and gives later attempts the full 45 seconds', async t => {
+  fastMenuRetries(t);
+  const limits: number[] = [];
+  const timeout = AbortSignal.timeout.bind(AbortSignal);
+  t.mock.method(AbortSignal, 'timeout', (ms: number) => { limits.push(ms); return timeout(ms); });
+  t.mock.method(globalThis, 'fetch', async () => { throw new DOMException('timed out', 'TimeoutError'); });
+  await assert.rejects(fetchMenuText('https://example.test', {}, '식단 조회'), /TimeoutError.*총 5회/);
+  assert.deepEqual(limits, [10_000, 20_000, 45_000, 45_000, 45_000]);
+});

@@ -6,7 +6,7 @@ import { createStoryRenderer } from '../../renderer/story-renderer.js';
 import { runStories } from './run.js';
 import { createPublishingServices } from '../../clients/publishing.js';
 import type { StoryOptions, StoryMode } from '../../domain/story.js';
-import { postStory } from './post.js';
+import { stageStoryPost } from './post.js';
 import { storySummary } from './summary.js';
 import { artMode } from '../../domain/art.js';
 import { createStoryArt, type StoryArtReport } from '../../renderer/art/decorate.js';
@@ -23,17 +23,21 @@ export async function executeStories({ mode, baseDate, preview, art }: StoryOpti
     fetchDormitory: fetchDailyMenu,
     fetchBadaro: fetchBadaroMenu,
     fetchCoop: fetchCoopDailyMenu,
-    // Verify the Instagram account and Storage bucket while menus are fetched; failures surface at publish.
-    warmUp: () => { getServices().catch(() => undefined); },
+    // Start Chromium, and for a real run verify the Instagram account and Storage bucket, while menus
+    // are fetched. Failures surface when the browser or the services are first used.
+    warmUp: publishing => {
+      renderer.warmUp();
+      if (publishing) getServices().catch(() => undefined);
+    },
     render: async data => {
       const image = await renderer.render(data);
       console.log(`Story 이미지: ${image}`);
       return image;
     },
-    publish: async (data, image) => {
+    stage: async (data, image) => {
       const { storage, instagram } = await getServices();
       const { targetDate, mode: storyMode } = data.request;
-      return postStory(targetDate, storyMode, image, storage, instagram, async record => {
+      return stageStoryPost(targetDate, storyMode, image, storage, instagram, async record => {
         await writeFile(`output/${targetDate}-${storyMode}-${record.runId}.publish.json`, JSON.stringify(record, null, 2));
       });
     },

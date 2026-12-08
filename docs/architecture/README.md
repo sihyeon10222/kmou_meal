@@ -8,6 +8,7 @@ KMOU Meal은 하나의 Node.js(TypeScript) 배치 애플리케이션입니다. �
 commands/main.ts
   └─ services/{story,weekly}/execute.ts      실행 조립 (렌더러·게시 클라이언트 생성)
        └─ services/{story,weekly}/run.ts     조회 → 렌더 → 게시 정책 (의존성 주입, 단위 테스트 대상)
+            │                                조회·렌더·게시 준비는 겹쳐 진행하고, 게시 요청만 순서대로 하나씩 보냅니다
             ├─ clients/kmou/*                학교 식단 조회·파싱
             ├─ renderer/*                    Chromium 페이지에 templates/* 주입 → JPEG
             │    └─ renderer/art/*           선택적 AI 음식 일러스트 합성
@@ -25,7 +26,7 @@ commands/main.ts
 | `src/renderer` | Playwright 브라우저 수명, 템플릿 주입, 스크린샷·Sharp 후처리 | `templates`, `domain`, `utils`, `config`, `clients/cloudflare` |
 | `src/templates` | HTML 문자열·CSS와 `page.evaluate`로 브라우저 안에서 실행하는 레이아웃 코드 | `templates`, `domain` |
 | `src/domain` | 데이터 계약과 순수 계산(날짜, 주간 완성 판정) | `domain` |
-| `src/utils` | 비밀값을 가린 오류 문자열, HTTP 재시도 판정 등 범용 함수 | `utils` |
+| `src/utils` | 비밀값을 가린 오류 문자열, HTTP 재시도 판정, 동시 작업 대기 등 범용 함수 | `utils` |
 | `src/assets` | 실행 폰트·캐릭터 이미지와 라이선스 | — |
 
 - `templates`와 `domain`은 Node.js 모듈, 서비스 SDK, `process` 같은 서버 전역에 접근하지 않습니다. ESLint(`no-restricted-imports`, `no-restricted-globals`)와 DOM 타입만 쓰는 `config/tsconfig.browser.json`으로 강제합니다.
@@ -61,7 +62,7 @@ kmou_meal/
 │   │   ├── weekly/          # html · layout · styles.css
 │   │   └── common/          # design.css(디자인 토큰·공통 컴포넌트) · wave(물결 경계 SVG) · escape-html
 │   ├── domain/              # menu · story · weekly · publishing · art · dates · restaurants · weekly-completion
-│   ├── utils/               # safe-error · http(재시도 판정·Retry-After)
+│   ├── utils/               # safe-error · http(재시도 판정·Retry-After) · settle(동시 작업을 모두 기다린 뒤 첫 실패 전달)
 │   └── assets/              # fonts/ · illustrations/ (해양이 원본 · haeyangi/ 변형)
 ├── tests/
 │   ├── unit/                # 브라우저 없이 실행. src와 같은 경로 구조
@@ -72,11 +73,13 @@ kmou_meal/
 │   └── helpers/             # 테스트 전용 도우미(파일당 Chromium 공유 등)
 ├── scripts/                 # build · benchmark · sync-secrets · preview/ · illustrations/
 ├── config/                  # tsconfig.browser(templates·domain DOM 검사) · tsconfig.build(dist 컴파일)
-├── docs/                    # architecture · adr · operations · requirements · design-references · CHANGELOG
+├── docs/                    # architecture · adr · operations · requirements · design-references · assets(README 이미지·계정 로고) · CHANGELOG
 └── .github/                 # workflows(ci·daily·weekly) · actions(setup·verify-commit) · SECURITY · 이슈·PR 템플릿
 ```
 
 루트에는 도구가 루트에서만 찾는 파일만 둡니다: `README.md`, `LICENSE`, `AGENTS.md`, `package.json`·`package-lock.json`, 에디터가 읽는 `tsconfig.json`·`eslint.config.js`와 점 파일. 루트 `config/`는 도구 설정이고, 실행 설정 코드는 `src/config`입니다.
+
+Instagram 계정 프로필 로고는 `docs/assets/logo.svg`가 원본이고 `logo.png`(1024×1024)는 그 SVG를 그대로 내보낸 업로드용 파일입니다. 실행 코드는 이 파일들을 읽지 않습니다.
 
 실행 결과는 호출한 작업 디렉터리의 `output/`, 음식 일러스트 캐시는 `.cache/story-art/`에 생성됩니다.
 

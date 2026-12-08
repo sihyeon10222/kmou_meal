@@ -5,26 +5,34 @@ export function createRenderBrowser(name: string) {
   let browser: Promise<Browser> | undefined;
   let closed = false;
   let closing: Promise<void> | undefined;
+  const launch = (): Promise<Browser> => {
+    if (!browser) {
+      const pending: Promise<Browser> = chromium.launch({ headless: true }).then(active => {
+        active.once('disconnected', () => { if (browser === pending) browser = undefined; });
+        return active;
+      }).catch(error => {
+        if (browser === pending) browser = undefined;
+        throw error;
+      });
+      browser = pending;
+    }
+    return browser;
+  };
   return {
+    /** Starts Chromium ahead of the first image. A failed start is not kept; newPage launches again. */
+    warmUp(): void {
+      if (!closed) launch().catch(() => undefined);
+    },
     async newPage(options: BrowserContextOptions) {
       if (closed) throw new Error(`${name} 렌더러가 이미 종료되었습니다.`);
-      if (!browser) {
-        const pending: Promise<Browser> = chromium.launch({ headless: true }).then(active => {
-          active.once('disconnected', () => { if (browser === pending) browser = undefined; });
-          return active;
-        }).catch(error => {
-          if (browser === pending) browser = undefined;
-          throw error;
-        });
-        browser = pending;
-      }
-      const active = await browser;
+      const active = await launch();
       if (closed) throw new Error(`${name} 렌더러가 이미 종료되었습니다.`);
       return active.newPage(options);
     },
     close(): Promise<void> {
       closed = true;
-      return closing ??= browser ? browser.then(active => active.close()) : Promise.resolve();
+      // A browser that never started has nothing to close.
+      return closing ??= browser ? browser.then(active => active.close(), () => undefined) : Promise.resolve();
     },
   };
 }

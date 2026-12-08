@@ -53,7 +53,8 @@ test('closes a stalled response body at the timeout and returns only a complete 
   const timeout = AbortSignal.timeout.bind(AbortSignal);
   let signals = 0;
   t.mock.method(AbortSignal, 'timeout', (ms: number) => {
-    assert.equal(ms, 45_000);
+    // The first attempt is cut after 10 seconds, the second after 20.
+    assert.equal(ms, [10_000, 20_000][signals]);
     return timeout(++signals === 1 ? 100 : 2000);
   });
   t.mock.method(console, 'warn', () => {});

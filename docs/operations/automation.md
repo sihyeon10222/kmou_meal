@@ -66,7 +66,7 @@ https://api.github.com/repos/sihyeon10222/kmou_meal/actions/workflows/weekly.yml
 - **KMOU Weekly Feed**: `restaurant` (`all`, `combined`, `badaro`, `dormitory`), `date` 또는 `week`, `preview`, `force`.
 - **Validate KMOU**: 입력값 없이 **Run workflow**로 `typecheck → lint → test → build` 전체 검증을 실행합니다. `main` push와 pull request의 자동 검증도 유지합니다.
 - 게시 workflow(Daily·Weekly)는 공용 액션 `.github/actions/verify-commit`으로 사전 검증을 처리합니다. 실행 커밋에 성공한 Validate KMOU 기록이 있으면 검증을 생략하고, 기록이 없거나(다른 브랜치, CI 진행 중·실패) 조회에 실패하면 `typecheck → lint → test`를 실행한 뒤 게시합니다. 게시는 `tsx`로 `src`를 직접 실행하므로 게시 workflow에서는 build를 하지 않습니다.
-- 공통 setup(`.github/actions/setup`)은 npm 캐시와 Playwright headless shell(`--only-shell`) 캐시를 사용합니다. 브라우저 캐시 키는 설치된 Playwright 버전이므로 다른 의존성을 바꿔도 브라우저를 다시 받지 않고, Playwright를 올리면 새로 설치합니다.
+- 공통 setup(`.github/actions/setup`)은 npm 캐시와 Playwright headless shell(`--only-shell`) 캐시를 사용합니다. 브라우저 캐시 키는 설치된 Playwright 버전이므로 다른 의존성을 바꿔도 브라우저를 다시 받지 않고, Playwright를 올리면 새로 설치합니다. 캐시된 브라우저가 바로 실행되면 apt 설치(`install-deps`)를 건너뜁니다. 러너 이미지에 필요한 공유 라이브러리가 이미 있기 때문이며, 실행에 실패할 때만 apt로 설치합니다. 내장 폰트에 없는 글자를 그리는 대체 폰트는 브라우저를 처음 설치할 때 `~/.local/share/fonts/playwright`에 복사해 같은 캐시에 보관합니다.
 
 Daily의 preview 기본값은 false, Weekly의 기본값은 true입니다. 실제 게시하려면 preview를 해제합니다. 동일 계정의 게시 workflow는 하나의 대기열을 공유합니다.
 
