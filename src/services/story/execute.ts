@@ -10,6 +10,7 @@ import { stageStoryPost } from './post.js';
 import { storySummary } from './summary.js';
 import { artMode } from '../../domain/art.js';
 import { createStoryArt, type StoryArtReport } from '../../renderer/art/decorate.js';
+import { bundledFoodLibrary } from '../../renderer/art/food-library.js';
 
 export async function executeStories({ mode, baseDate, preview, art }: StoryOptions) {
   await mkdir('output', { recursive: true });
@@ -17,7 +18,7 @@ export async function executeStories({ mode, baseDate, preview, art }: StoryOpti
   const getServices = createPublishingServices();
   const artReports = new Map<StoryMode, StoryArtReport>();
   const renderer = createStoryRenderer({ art: createStoryArt({
-    mode: artMode(art ?? process.env.STORY_ART_MODE, preview ? 'cache' : 'generate'),
+    mode: artMode(art ?? process.env.STORY_ART_MODE, 'library'), library: bundledFoodLibrary,
   }), onArtReport: (data, report) => { artReports.set(data.request.mode, report); } });
   const results = await runStories(mode, baseDate, preview, {
     fetchDormitory: fetchDailyMenu,

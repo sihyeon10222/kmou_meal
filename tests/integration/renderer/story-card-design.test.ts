@@ -145,7 +145,10 @@ test('verifies text margins, safe area and content balance of the shared meal ba
       if (columns === 2 || data.sections.every(section => !section.items.length)) rows.forEach(row => close(row.box.height, rows[0]!.box.height, 'cafeteria and empty rows have equal heights'));
       else {
         const contentHeights = rows.map((_, index) => Math.max(...layout.meals.slice(index * columns, (index + 1) * columns).map(meal => meal.content.bottom - meal.content.top)));
-        const ratios = rows.map((row, index) => (row.box.height - 136) / contentHeights[index]!);
+        // A short menu's band is lifted to exactly 380px so its picture fits; the rest share the height by content.
+        const lifted = rows.map((row, index) => contentHeights[index]! + 136 < 380 - 1 && Math.abs(row.box.height - 380) < 1);
+        rows.forEach((row, index) => assert.ok(row.box.height >= Math.min(380, contentHeights[index]! + 136) - 1, 'no band is shorter than the floor or its menu'));
+        const ratios = rows.flatMap((row, index) => lifted[index] ? [] : [(row.box.height - 136) / contentHeights[index]!]);
         ratios.forEach(ratio => assert.ok(Math.abs(ratio - ratios[0]!) < .01));
       }
       await page.close();

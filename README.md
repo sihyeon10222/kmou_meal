@@ -75,11 +75,11 @@ npm run feed -- --preview --restaurant combined --week 2026-W43
 | `--date YYYY-MM-DD` | 한국시간 기준 날짜. Feed는 월~토에 해당 주, 일요일에 다음 주를 선택 |
 | `--preview` | 이미지 생성만 수행. Supabase·Instagram·게시 기록에 접근하지 않음 |
 | `--meal` | Story 전용. `full`, `breakfast`, `lunch`, `dinner`. 개별 끼니는 식당을 지정해야 함 |
-| `--art` | Story 전용. `generate`, `cache`, `off` |
+| `--art` | Story 전용. `library`, `generate`, `cache`, `off` |
 | `--week YYYY-Www` | Feed 전용. `--date`와 함께 사용하지 않음 |
 | `--force` | Feed 전용. 기존 성공 게시물의 수동 재게시 허용 |
 
-음식 그림은 실제 게시에서 `generate`, 미리보기에서 `cache`가 기본입니다. `--art generate`는 미리보기에서도 Cloudflare 인증이 필요하며 새 생성 요청을 보낼 수 있습니다. 자세한 캐시·합성 방식은 [음식 일러스트 문서](docs/architecture/story-art.md)를 참고하세요.
+음식 그림은 미리 만든 보관함 그림만 쓰는 `library`가 기본이며 외부 호출이 없습니다. `--art generate`는 보관함에 없는 끼니를 Cloudflare Workers AI로 그리며 인증이 필요합니다. 자세한 고르기·배치 방식은 [음식 그림 문서](docs/architecture/story-art.md)를 참고하세요.
 
 ## 실제 게시 설정
 

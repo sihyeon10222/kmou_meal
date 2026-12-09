@@ -1,9 +1,9 @@
 import sharp from 'sharp';
 
-/** FLUX returns RGB. Remove the explicit chroma backdrop while retaining the white bubble. */
-export async function transparentBubble(input: Buffer): Promise<Buffer> {
+/** Pictures arrive on a flat magenta backdrop. Remove it while keeping the white plate. */
+export async function cutOutBackdrop(input: Buffer): Promise<Buffer> {
   const { data, info } = await sharp(input, { limitInputPixels: 4_194_304 }).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
-  // Flood from the edges so pink ingredients enclosed inside a white bubble are preserved.
+  // Flood from the edges so pink ingredients enclosed inside a white plate are preserved.
   const count = info.width * info.height, visited = new Uint8Array(count), queue = new Uint32Array(count);
   let head = 0, tail = 0;
   const visit = (pixel: number) => {
@@ -30,7 +30,7 @@ export async function transparentBubble(input: Buffer): Promise<Buffer> {
   }
   const fraction = transparent / (info.width * info.height);
   if (fraction < .15 || fraction > .9 || borderOpaque > (info.width + info.height) * .04) {
-    throw new Error('음식 말풍선의 배경 분리 또는 가장자리 검증에 실패했습니다.');
+    throw new Error('음식 그림의 배경 분리 또는 가장자리 검증에 실패했습니다.');
   }
   return sharp(data, { raw: { width: info.width, height: info.height, channels: 4 } }).trim().png().toBuffer();
 }

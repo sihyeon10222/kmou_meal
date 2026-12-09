@@ -21,10 +21,10 @@ on:
         type: boolean
         default: false
       art:
-        description: '음식 일러스트 (generate: 새 생성 허용 / cache: 재사용만 / off: 제외)'
+        description: '음식 그림 (library: 보관함만 / generate: 보관함에 없으면 Workers AI로 생성 / cache: 저장된 AI 그림만 / off: 제외)'
         type: choice
-        options: [generate, cache, off]
-        default: generate
+        options: [library, generate, cache, off]
+        default: library
 
 permissions:
   actions: read
@@ -59,7 +59,7 @@ jobs:
           PREVIEW: ${{ inputs.preview }}
           RESTAURANT: ${{ inputs.restaurant }}
           MEAL: ${{ inputs.meal }}
-          STORY_ART_MODE: ${{ inputs.art || 'generate' }}
+          STORY_ART_MODE: ${{ inputs.art || 'library' }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           IG_ACCESS_TOKEN: ${{ secrets.IG_ACCESS_TOKEN }}

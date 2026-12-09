@@ -7,6 +7,7 @@ export async function layoutStory(): Promise<void> {
   // before the next band so the next pill (38px above its band) never touches it.
   const inkTop = 64, inkBottom = 72, vertical = inkTop + inkBottom;
   const labelGap = 40, labelClearance = 40, emptyInset = 32;
+  const bandFloor = 380;
   const story = document.querySelector<HTMLElement>('.story')!;
   const root = story.querySelector<HTMLElement>('.sections')!;
   const sections = [...root.querySelectorAll<HTMLElement>('.meal')];
@@ -97,20 +98,31 @@ export async function layoutStory(): Promise<void> {
   // One size for every menu of a Story: the largest between --menu-min and --menu-max that fits.
   const menuMin = parseFloat(getComputedStyle(story).getPropertyValue('--menu-min'));
   const menuMax = parseFloat(getComputedStyle(story).getPropertyValue('--menu-max'));
-  let size = allEmpty ? Math.min(36, menuMax) : menuMax;
+  // A one-line band still needs room for its dish picture beside the text: it is lifted to bandFloor, and the
+  // longer menus give up a little type size for it. A menu too long for that keeps the plain proportional bands.
+  let floor = snack || allEmpty ? 0 : Math.min(bandFloor, available / rowCount);
+  let size = 0;
   let rows: number[] = [];
-  for (; size >= menuMin; size--) {
-    const measured = sections.map(section => measure(section, size));
-    rows = rowsFor(measured.map(item => item.content));
-    const fitsHeight = snack
-      ? rows.every(row => row + vertical <= available / rowCount)
-      : rows.reduce((sum, row) => sum + row + vertical, 0) <= available;
-    if (measured.every(item => item.fits) && fitsHeight) break;
+  for (;;) {
+    for (size = allEmpty ? Math.min(36, menuMax) : menuMax; size >= menuMin; size--) {
+      const measured = sections.map(section => measure(section, size));
+      rows = rowsFor(measured.map(item => item.content));
+      const fitsHeight = snack
+        ? rows.every(row => row + vertical <= available / rowCount)
+        : rows.reduce((sum, row) => sum + Math.max(row + vertical, floor), 0) <= available;
+      if (measured.every(item => item.fits) && fitsHeight) break;
+    }
+    if (size >= menuMin || !floor) break;
+    floor = 0;
   }
   if (size < menuMin) throw new Error('메뉴가 이미지 영역을 초과합니다. 최소 글자 크기와 여백에서도 들어가지 않습니다.');
-  const total = rows.reduce((sum, row) => sum + row, 0);
-  const spare = available - total - vertical * rowCount;
-  const heights = rows.map(row => snack || allEmpty ? available / rowCount : row + vertical + spare * row / total);
+  // Bands below the floor get exactly the floor; every other band shares what is left by the length of its menu.
+  const lifted = rows.map(row => row + vertical < floor);
+  const kept = rows.filter((_, index) => !lifted[index]);
+  const total = kept.reduce((sum, row) => sum + row, 0);
+  const spare = available - lifted.filter(Boolean).length * floor - total - vertical * kept.length;
+  const heights = rows.map((row, index) => snack || allEmpty ? available / rowCount
+    : lifted[index] ? floor : row + vertical + spare * row / total);
   const starts = heights.map((_, index) => heights.slice(0, index).reduce((sum, value) => sum + value, 0));
   if (snack) heights.forEach((value, index) => root.style.setProperty(`--snack-row-${index + 1}`, `${value}px`));
   sections.forEach((section, index) => {

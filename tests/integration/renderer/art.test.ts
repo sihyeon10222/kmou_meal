@@ -4,210 +4,265 @@ import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import sharp from 'sharp';
-import { CloudflareAiError, createFoodAi, cloudflareConfig, FOOD_IMAGE_MODEL, FOOD_SELECTION_MODEL } from '../../../src/clients/cloudflare/food-ai.js';
+import { CloudflareAiError, createFoodAi, cloudflareConfig, FOOD_DESCRIPTION_MODEL, FOOD_IMAGE_MODEL, FOOD_SELECTION_MODEL } from '../../../src/clients/cloudflare/food-ai.js';
 import { artMenus, createStoryArt, validateSelection, foodPrompt } from '../../../src/renderer/art/decorate.js';
 import { artMode } from '../../../src/domain/art.js';
-import { transparentBubble } from '../../../src/renderer/art/image-processing.js';
-import { ART_MAX_WIDTH, ART_MIN_WIDTH, bubbleCollisionParts, findArtPlacement, intersects, type StoryArtLayout } from '../../../src/templates/story/art-placement.js';
+import { cutOutBackdrop } from '../../../src/renderer/art/image-processing.js';
+import {
+  MASCOT_MAX, MASCOT_MIN, PLATE_MAX, PLATE_MIN, findArtPlacement, intersects, type ArtSlot, type StoryArtLayout,
+} from '../../../src/templates/story/art-placement.js';
 import { createStoryRenderer } from '../../../src/renderer/story-renderer.js';
 import { storyDesignData } from '../../fixtures/design/story-design.js';
 import { parseCliOptions } from '../../../src/commands/options.js';
 import { safeError } from '../../../src/utils/safe-error.js';
-import { cloudBody, renderThoughtBubble } from '../../../src/renderer/art/bubble-compositor.js';
+import { PLATE_SHADOW, cleanCutout, plateAspect, renderPlate } from '../../../src/renderer/art/plate-compositor.js';
 import { MASCOTS, MASCOT_FRAME, mascotFor } from '../../../src/renderer/art/mascot.js';
 import { assetUrl } from '../../../src/config/paths.js';
+import { FOOD_LIBRARY_SIZE, bundledFoodLibrary, createFoodLibrary, menuKey, type FoodLibraryEntry } from '../../../src/renderer/art/food-library.js';
 
+// Three full-width bands as a residence Story renders them; the menu text runs down the left.
 const layout: StoryArtLayout = {
   width: 1080, height: 1920,
-  meals: { lunch: { x: 32, y: 800, width: 1016, height: 500 }, dinner: { x: 32, y: 1332, width: 1016, height: 556 } },
-  obstacles: [{ x: 64, y: 900, width: 400, height: 900 }],
+  meals: {
+    breakfast: { x: 0, y: 330, width: 1080, height: 440 },
+    lunch: { x: 0, y: 770, width: 1080, height: 560 },
+    dinner: { x: 0, y: 1330, width: 1080, height: 590 },
+  },
+  obstacles: [{ x: 64, y: 120, width: 700, height: 100 }, { x: 64, y: 400, width: 380, height: 330 }, { x: 64, y: 850, width: 340, height: 420 }, { x: 64, y: 1410, width: 420, height: 440 }],
 };
-const choice = { lunch: { index: 0, description: 'Spicy beef and mushroom stew' }, dinner: { index: 1, description: 'Spicy Korean pork ribs' } };
-const bubble = () => sharp(Buffer.from('<svg width="512" height="512"><rect width="512" height="512" fill="#ff00ff"/><circle cx="256" cy="230" r="180" fill="white" stroke="#7caeff" stroke-width="8"/><ellipse cx="256" cy="250" rx="80" ry="45" fill="#dc8f42"/><circle cx="256" cy="447" r="18" fill="white"/></svg>')).png().toBuffer();
+const MASCOT = { aspect: MASCOT_FRAME.height / MASCOT_FRAME.width };
+const inside = (box: { x: number; y: number; width: number; height: number }, band: { x: number; y: number; width: number; height: number }) =>
+  box.x >= band.x && box.y >= band.y && box.x + box.width <= band.x + band.width && box.y + box.height <= band.y + band.height;
+// Picks the first lunch item and the second dinner item of whatever menu is asked about, as a real answer would name them.
+const choose = (menus: Record<string, string[]>) => Object.fromEntries(Object.entries(menus).map(([meal, items]) => [meal, meal === 'lunch'
+  ? { item: items[0]!, dish: 'Beef and mushroom stew', description: 'Spicy beef and mushroom stew' }
+  : { item: items[Math.min(1, items.length - 1)]!, dish: 'Pork ribs', description: 'Spicy Korean pork ribs' }]));
+const choice = choose({ lunch: ['찌개'], dinner: ['밥', '갈비'] });
+// A generated picture: a plate on the magenta backdrop, with a detached speck the cut-out must drop.
+const generatedPlate = () => sharp(Buffer.from('<svg width="512" height="512"><rect width="512" height="512" fill="#ff00ff"/><ellipse cx="256" cy="250" rx="200" ry="150" fill="white" stroke="#cccccc" stroke-width="6"/><ellipse cx="256" cy="245" rx="110" ry="70" fill="#dc8f42"/><circle cx="256" cy="470" r="14" fill="white"/></svg>')).png().toBuffer();
+const plainBase = () => sharp({ create: { width: 1080, height: 1920, channels: 3, background: '#f6f8fb' } }).png().toBuffer();
 
-test('actual free space selects maximum decoration, shrinks to fit, and omits below minimum', () => {
-  const full = findArtPlacement({ ...layout, meals: { ...layout.meals, lunch: { ...layout.meals.lunch!, y: 700, height: 600 } }, obstacles: [] }, ['lunch', 'dinner'])!;
-  assert.equal(full.width, ART_MAX_WIDTH);
-  assert.equal(full.character.width, 340 * 1.3);
-  assert.equal(full.bubbles.lunch!.width, 360);
-  assert.equal(full.bubbles.dinner!.width, 360);
-  assert.ok(full.bubbles.lunch!.y > full.bubbles.dinner!.y);
-  const narrow = { ...layout, obstacles: [{ x: 0, y: 0, width: 710, height: 1920 }] };
-  const fit = findArtPlacement(narrow, ['lunch', 'dinner'])!;
-  assert.ok(fit.width >= ART_MIN_WIDTH && fit.width < ART_MAX_WIDTH);
-  for (const part of [fit.character, ...Object.values(fit.bubbles)]) {
-    assert.ok(part.y + part.height <= 1856);
-  }
-  for (const part of [fit.character, ...Object.values(fit.bubbles).flatMap(bubbleCollisionParts)]) {
-    assert.ok(narrow.obstacles.every(obstacle => !intersects(part, obstacle, 16)));
-  }
-  assert.equal(findArtPlacement({ ...layout, obstacles: [{ x: 0, y: 0, width: 760, height: 1920 }] }, ['lunch', 'dinner']), undefined);
-});
-
-test('different restaurant card heights share the approved Badaro canvas anchor', () => {
-  const placements = [522, 700, 820].map(y => findArtPlacement({
-    ...layout, obstacles: [],
-    meals: { lunch: { x: 32, y, width: 1016, height: 1200 - y }, dinner: layout.meals.dinner! },
-  }, ['lunch', 'dinner']));
-  for (const placement of placements) {
-    assert.deepEqual(placement, placements[0]);
-    assert.equal(placement!.character.x, 606);
-    assert.equal(placement!.character.y, 1223);
-    assert.equal(placement!.bubbles.lunch!.y, 890);
-    assert.equal(placement!.bubbles.dinner!.y, 800);
-  }
-});
-
-test('larger clouds move around a long first Lunch line without changing the menu layout', () => {
-  const obstacle = { x: 64, y: 998, width: 398, height: 70 };
-  const crowded = {
-    ...layout,
-    meals: { lunch: { x: 32, y: 941, width: 1016, height: 457 }, dinner: { x: 32, y: 1431, width: 1016, height: 457 } },
-    obstacles: [obstacle],
-  };
-  const original = structuredClone(crowded);
-  const fit = findArtPlacement(crowded, ['lunch', 'dinner'])!;
-  assert.ok(fit.bubbles.lunch!.width > 300);
-  assert.ok(fit.bubbles.dinner!.width > 300);
-  assert.ok(fit.character.width >= 436, 'mascot does not shrink to make room for cloud growth');
-  assert.ok(fit.bubbles.lunch!.y >= obstacle.y + obstacle.height + 16);
-  for (const part of [fit.character, ...Object.values(fit.bubbles).flatMap(bubbleCollisionParts)]) {
-    assert.ok(!intersects(part, obstacle, 16));
-  }
-  assert.deepEqual(crowded, original);
-});
-
-test('a single meal also enlarges its cloud while preserving the mascot size', () => {
+test('a plate takes the free right side of its own band; the mascot only a band left without one', () => {
+  const placement = findArtPlacement(layout, [{ slot: 'lunch', aspect: .8 }, { slot: 'dinner', aspect: .8 }], MASCOT)!;
   for (const meal of ['lunch', 'dinner'] as const) {
-    const fit = findArtPlacement({
-      ...layout, meals: { [meal]: { x: 32, y: 500, width: 1016, height: 1388 } }, obstacles: [],
-    }, [meal])!;
-    assert.equal(Object.keys(fit.bubbles).length, 1);
-    assert.equal(fit.bubbles[meal]!.width, Math.round(312 * 1.2));
-    assert.equal(fit.character.width, 442);
+    const box = placement.plates[meal]!, band = layout.meals[meal]!;
+    assert.ok(inside(box, band), `${meal} plate stays in its band`);
+    assert.ok(box.width >= PLATE_MIN.band && box.width <= PLATE_MAX.band, `${meal} plate size`);
+    assert.ok(box.x + box.width <= band.x + band.width - 48, `${meal} plate keeps the right margin`);
+    assert.ok(layout.obstacles.every(obstacle => !intersects(box, obstacle, 16)), `${meal} plate keeps 16px from text`);
   }
+  assert.equal(placement.plates.lunch!.width, PLATE_MAX.band, 'a roomy band gets the largest plate');
+  const person = placement.character!;
+  assert.ok(inside(person, layout.meals.breakfast!), 'the mascot takes the band without a plate');
+  assert.ok(person.width >= MASCOT_MIN && person.width <= MASCOT_MAX.band);
+  assert.ok(layout.obstacles.every(obstacle => !intersects(person, obstacle, 16)));
+  const full = findArtPlacement(layout, (['breakfast', 'lunch', 'dinner'] as const).map(slot => ({ slot, aspect: .8 })), MASCOT)!;
+  assert.deepEqual(Object.keys(full.plates), ['breakfast', 'lunch', 'dinner']);
+  assert.equal(full.character, undefined, 'every band has a plate: no mascot');
+  // A long line leaves the lunch band too little room: its plate is omitted and the mascot may not use it either.
+  const crowded = { ...layout, obstacles: [...layout.obstacles, { x: 64, y: 800, width: 900, height: 500 }] };
+  const fit = findArtPlacement(crowded, [{ slot: 'lunch', aspect: .8 }, { slot: 'dinner', aspect: .8 }], MASCOT)!;
+  assert.deepEqual(Object.keys(fit.plates), ['dinner']);
+  assert.ok(inside(fit.character!, layout.meals.breakfast!));
+  assert.equal(findArtPlacement({ ...layout, obstacles: [{ x: 0, y: 0, width: 1080, height: 1920 }] }, [{ slot: 'lunch', aspect: .8 }], MASCOT), undefined);
 });
 
-test('snack, breakfast-only, empty/closed meals and insufficient space make zero AI calls', async () => {
-  const base = Buffer.from('never decoded');
-  const art = createStoryArt({ mode: 'generate', ai: { select: async () => { throw new Error('unexpected call'); }, image: async () => { throw new Error('unexpected call'); } } });
-  for (const data of [storyDesignData('snack'), storyDesignData('dormitory', 'empty'), storyDesignData('teacher', 'normal', 'breakfast')]) {
-    const result = await art.decorate(data, layout, base);
-    assert.equal(result.report.status, 'skipped');
-    assert.equal(result.report.selectionCalls + result.report.imageCalls, 0);
-  }
-  const closed = storyDesignData('teacher');
-  closed.sections.forEach(s => { s.items = ['*한글날 미운영']; });
-  assert.deepEqual(artMenus(closed), {});
-  const result = await art.decorate(storyDesignData('dormitory'), { ...layout, obstacles: [{ x: 0, y: 0, width: 1080, height: 1920 }] }, base);
-  assert.equal(result.report.reason, 'insufficient-space');
-  assert.equal(result.report.selectionCalls, 0);
+// The staff restaurant: a one-line breakfast band, lifted to the 380px floor, above a lunch band with room on the right.
+const staffLayout: StoryArtLayout = {
+  width: 1080, height: 1920,
+  meals: {
+    breakfast: { x: 0, y: 350, width: 1080, height: 380 },
+    lunch: { x: 0, y: 730, width: 1080, height: 600 },
+    dinner: { x: 0, y: 1330, width: 1080, height: 590 },
+  },
+  obstacles: [{ x: 64, y: 120, width: 700, height: 100 }, { x: 64, y: 310, width: 240, height: 54 }, { x: 64, y: 398, width: 350, height: 79 },
+    { x: 64, y: 692, width: 160, height: 54 }, { x: 64, y: 790, width: 420, height: 480 }, { x: 64, y: 1292, width: 160, height: 54 }, { x: 64, y: 1390, width: 420, height: 450 }],
+};
+
+test('a one-line band keeps its picture inside the band; the mascot fills a meal without a picture first', () => {
+  const soup = findArtPlacement(staffLayout, (['breakfast', 'lunch', 'dinner'] as const).map(slot => ({ slot, aspect: .9 })), MASCOT)!;
+  const bowl = soup.plates.breakfast!;
+  assert.ok(bowl.width >= PLATE_MIN.band, 'the one-line breakfast shows its dish at a readable size');
+  assert.ok(inside(bowl, staffLayout.meals.breakfast!), 'it never crosses the wave into the next band');
+  assert.ok(staffLayout.obstacles.every(obstacle => !intersects(bowl, obstacle, 16)));
+
+  const plates = (['lunch', 'dinner'] as const).map(slot => ({ slot, aspect: .9 }));
+  const person = findArtPlacement(staffLayout, plates, { ...MASCOT, prefer: ['breakfast'] })!.character!;
+  assert.ok(inside(person, staffLayout.meals.breakfast!) && person.width >= MASCOT_MIN, 'the mascot stands in the breakfast band that has no picture');
 });
 
-test('every supplied meal must select a real original menu item', () => {
-  const menus = { lunch: ['닭갈비', '배추김치'] };
-  assert.equal(validateSelection({ lunch: { index: 0, description: 'Korean stir fried chicken' } }, menus)[0]!.item, '닭갈비');
-  for (const value of [{}, { lunch: null }, { lunch: { index: 10, description: 'Not in menu' } }, { lunch: { index: '0', description: 'Wrong index' } }]) {
-    assert.throws(() => validateSelection(value, menus));
+// The snack-bar grid as rendered: the cutlet corner is full, and the pills of the lower band hang into the upper cells.
+const cornerLayout: StoryArtLayout = {
+  width: 1080, height: 1920,
+  meals: {
+    western: { x: 0, y: 340, width: 540, height: 790 },
+    'set-meal': { x: 540, y: 340, width: 540, height: 790 },
+    ramen: { x: 0, y: 1130, width: 540, height: 790 },
+    snack: { x: 540, y: 1130, width: 540, height: 790 },
+  },
+  obstacles: [
+    { x: 64, y: 302, width: 110, height: 54 }, { x: 64, y: 410, width: 420, height: 700 },
+    { x: 580, y: 302, width: 110, height: 54 }, { x: 580, y: 410, width: 380, height: 420 },
+    { x: 64, y: 1092, width: 180, height: 54 }, { x: 580, y: 1092, width: 180, height: 54 },
+    { x: 64, y: 1200, width: 370, height: 200 }, { x: 580, y: 1200, width: 190, height: 50 },
+  ],
+};
+const corners = ['western', 'set-meal', 'ramen', 'snack'] as const satisfies readonly ArtSlot[];
+
+test('snack-bar plates take the empty lower right of their own cell, smaller in a tight cell and none in a full one', () => {
+  const fit = findArtPlacement(cornerLayout, corners.map(slot => ({ slot, aspect: .8 })), MASCOT)!;
+  assert.deepEqual(Object.keys(fit.plates), ['set-meal', 'ramen', 'snack'], 'the cutlet corner has no room');
+  for (const corner of ['set-meal', 'ramen', 'snack'] as const) {
+    const box = fit.plates[corner]!, cell = cornerLayout.meals[corner]!;
+    assert.ok(box.width >= PLATE_MIN.cell && box.width <= PLATE_MAX.cell, `${corner} plate stays readable`);
+    assert.ok(inside(box, cell), `${corner} plate stays in its cell`);
+    assert.ok(box.y + box.height <= 1880, `${corner} plate clears the bottom margin`);
+    assert.ok(cornerLayout.obstacles.every(obstacle => !intersects(box, obstacle, 16)), `${corner} plate keeps 16px from text and labels`);
   }
-  assert.throws(() => validateSelection({ ...choice, dinner: null }, { lunch: ['찌개'], dinner: ['밥', '갈비'] }), /dinner/);
+  const ramen = fit.plates.ramen!, cell = cornerLayout.meals.ramen!;
+  assert.ok(ramen.width >= 440, 'an empty cell gets a plate nearly as wide as the cell');
+  assert.ok(Math.abs(ramen.x + ramen.width / 2 - (cell.x + 64 + (cell.width - 64 - 24) / 2)) <= 2, 'centred across the cell, not pushed right');
+  assert.ok(fit.plates['set-meal']!.width < ramen.width, 'a tighter cell gets a smaller plate instead of moving text');
+  assert.equal(fit.character, undefined, 'the full cutlet cell has no room for the mascot either');
 });
 
-test('chroma removal preserves opaque bubble whites; invalid backgrounds are rejected', async () => {
-  const image = await transparentBubble(await bubble());
+test('a plate is the cut-out dish over a soft shadow, filling its box', async () => {
+  const food = await cleanCutout(await cutOutBackdrop(await generatedPlate()));
+  const cut = await sharp(food).metadata();
+  assert.ok(cut.height! < 330, 'the detached speck is removed');
+  const aspect = await plateAspect(food);
+  assert.ok(Math.abs(aspect - cut.height! / cut.width! * (1 + PLATE_SHADOW)) < 1e-9);
+  const box = { x: 0, y: 0, width: 400, height: Math.round(400 * aspect) };
+  const { data, info } = await sharp(await renderPlate(food, box)).raw().toBuffer({ resolveWithObject: true });
+  assert.deepEqual([info.width, info.height], [box.width, box.height]);
+  const alpha = (x: number, y: number) => data[(y * info.width + x) * 4 + 3]!;
+  assert.equal(alpha(0, 0), 0, 'outside the plate stays transparent');
+  assert.equal(alpha(200, Math.round(box.height * .45)), 255, 'the dish is opaque');
+  const below = alpha(200, Math.round(box.height / (1 + PLATE_SHADOW)) + 3);
+  assert.ok(below > 0 && below < 120, 'a faint shadow lies under the plate');
+});
+
+test('chroma removal preserves opaque plate whites; invalid backgrounds are rejected', async () => {
+  const image = await cutOutBackdrop(await generatedPlate());
   const { data, info } = await sharp(image).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
   assert.equal(info.channels, 4);
   assert.ok(data.some((value, index) => index % 4 === 3 && value === 0));
   assert.ok(data.some((value, index) => index % 4 === 3 && value === 255));
-  await assert.rejects(transparentBubble(await sharp({ create: { width: 512, height: 512, channels: 3, background: 'white' } }).png().toBuffer()));
+  await assert.rejects(cutOutBackdrop(await sharp({ create: { width: 512, height: 512, channels: 3, background: 'white' } }).png().toBuffer()));
 });
 
-test('thought trails replace generated dots with three separated shrinking outlined circles at every size', async () => {
-  const input = await transparentBubble(await bubble());
-  const body = await sharp(await cloudBody(input)).metadata();
-  assert.ok(body.height! < 400, 'detached generated dot is removed');
-  for (const size of [150, 250, 260]) for (const meal of ['lunch', 'dinner'] as const) {
-    const height = Math.round(size * 1.28);
-    const output = await renderThoughtBubble(input, meal, { x: 500, y: 600, width: size, height },
-      { x: meal === 'lunch' ? 580 : 300, y: 900, width: 460, height: 545 });
-    const { data, info } = await sharp(output).raw().toBuffer({ resolveWithObject: true });
-    const bands: { top: number; bottom: number }[] = [];
-    let active = false;
-    for (let y = 0; y < height; y++) {
-      let occupied = false;
-      for (let x = 0; x < size; x++) if (data[(y * size + x) * 4 + 3]! > 16) occupied = true;
-      if (occupied && !active) bands.push({ top: y, bottom: y });
-      if (occupied) bands.at(-1)!.bottom = y;
-      active = occupied;
-    }
-    assert.equal(info.width, size); assert.equal(info.height, height);
-    assert.equal(bands.length, 4, 'one cloud and three detached circles');
-    assert.ok(bands[0]!.bottom - bands[0]!.top > size * .9, 'cloud uses the enlarged body area');
-    const heights = bands.slice(1).map(band => band.bottom - band.top);
-    assert.ok(heights[0]! > heights[1]! && heights[1]! > heights[2]!);
-    assert.ok(bands.at(-1)!.bottom < height - 1, 'last circle remains inside the checked rectangle');
+test('every breakfast but the dormitory set menu gets a picture; empty and closed meals get none', () => {
+  assert.deepEqual(Object.keys(artMenus(storyDesignData('badaro'))), ['breakfast', 'lunch', 'dinner']);
+  assert.deepEqual(Object.keys(artMenus(storyDesignData('dormitory'))), ['lunch', 'dinner']);
+  assert.deepEqual(Object.keys(artMenus(storyDesignData('teacher'))), ['breakfast', 'lunch', 'dinner']);
+  assert.deepEqual(Object.keys(artMenus(storyDesignData('teacher', 'normal', 'breakfast'))), ['breakfast']);
+  assert.deepEqual(Object.keys(artMenus(storyDesignData('snack'))), [...corners]);
+  assert.deepEqual(artMenus(storyDesignData('dormitory', 'empty')), {});
+  const closed = storyDesignData('teacher');
+  closed.sections.forEach(s => { s.items = ['*한글날 미운영']; });
+  assert.deepEqual(artMenus(closed), {});
+});
+
+const libraryPicture = () => sharp(Buffer.from('<svg width="256" height="200"><ellipse cx="128" cy="100" rx="120" ry="90" fill="#fff"/><ellipse cx="128" cy="100" rx="70" ry="50" fill="#c8502f"/></svg>')).png().toBuffer();
+const libraryEntry = (id: string, ...names: string[]): FoodLibraryEntry => ({ id, name: names[0]!, looks: `${names[0]} 그림`, names, source: 'test' });
+const libraryOf = (...entries: FoodLibraryEntry[]) => async () => createFoodLibrary(entries, libraryPicture);
+const refuse = async () => { throw new Error('unexpected call'); };
+
+test('the library alone decorates a Story: no AI, a plate for every known meal, the mascot where one is missing', async () => {
+  const data = storyDesignData('badaro'), menus = artMenus(data);
+  // Names only one meal has; rice and kimchi lines are on every meal.
+  const breakfast = libraryEntry('breakfast-dish', menus.breakfast![1]!), lunch = libraryEntry('lunch-dish', menus.lunch![0]!);
+  const art = createStoryArt({ mode: 'library', ai: { select: refuse, image: refuse }, library: libraryOf(breakfast, lunch) });
+  const result = await art.decorate(data, layout, await plainBase());
+  assert.equal(result.report.status, 'applied');
+  assert.equal(result.report.selectionCalls + result.report.imageCalls, 0);
+  assert.deepEqual(result.report.selected!.map(dish => `${dish.meal}:${dish.source}`), ['breakfast:library:breakfast-dish', 'lunch:library:lunch-dish']);
+  assert.deepEqual(result.report.missing, [{ meal: 'dinner', items: menus.dinner, reason: 'not-in-library' }], 'the meal without a picture is recorded');
+  assert.deepEqual(Object.keys(result.report.placement!.plates), ['breakfast', 'lunch']);
+  assert.ok(inside(result.report.placement!.character!, layout.meals.dinner!), 'the mascot fills the band left without a plate');
+  assert.equal(result.report.mascot, mascotFor(data.request));
+  const all = await createStoryArt({ mode: 'library', library: libraryOf(breakfast, lunch, libraryEntry('dinner-dish', menus.dinner![1]!)) }).decorate(data, layout, await plainBase());
+  assert.equal(all.report.placement!.character, undefined, 'every meal has its plate: no mascot');
+  assert.equal(all.report.mascot, undefined);
+  const none = await createStoryArt({ mode: 'library' }).decorate(storyDesignData('dormitory'), layout, await plainBase());
+  assert.equal(none.report.status, 'applied', 'without any picture the mascot still decorates the Story');
+  assert.deepEqual(none.report.missing!.map(dish => dish.meal), ['lunch', 'dinner']);
+  const blocked = await createStoryArt({ mode: 'library', library: libraryOf(breakfast) }).decorate(data, { ...layout, obstacles: [{ x: 0, y: 0, width: 1080, height: 1920 }] }, await plainBase());
+  assert.equal(blocked.report.reason, 'insufficient-space');
+  assert.equal(blocked.image, undefined);
+  assert.equal((await createStoryArt({ mode: 'off' }).decorate(data, layout, await plainBase())).report.reason, 'disabled');
+});
+
+test('a scoped Story pictures only its own band', async () => {
+  const data = storyDesignData('badaro', 'normal', 'lunch'), menus = artMenus(data);
+  const scoped = { ...layout, meals: { lunch: { x: 0, y: 330, width: 1080, height: 1590 } }, obstacles: [layout.obstacles[0]!] };
+  const result = await createStoryArt({ mode: 'library', library: libraryOf(libraryEntry('lunch-dish', menus.lunch![0]!)) }).decorate(data, scoped, await plainBase());
+  assert.deepEqual(Object.keys(result.report.placement!.plates), ['lunch']);
+  assert.equal(result.report.missing, undefined);
+});
+
+test('every supplied meal must select a real original menu item', () => {
+  const menus = { lunch: ['닭갈비', '배추김치'] };
+  assert.deepEqual(validateSelection({ lunch: { item: '닭갈비', dish: ' Dakgalbi (spicy stir-fried chicken) ', description: 'Korean stir fried chicken' } }, menus),
+    [{ meal: 'lunch', item: '닭갈비', dish: 'Dakgalbi (spicy stir-fried chicken)', description: 'Korean stir fried chicken' }]);
+  assert.equal(validateSelection({ lunch: { item: '닭갈비', description: 'Korean stir fried chicken' } }, menus)[0]!.dish, undefined, 'older cached selections have no name');
+  for (const value of [{}, { lunch: null }, { lunch: { item: '갈비찜', description: 'Not in menu' } }, { lunch: { item: 0, description: 'An index, not a name' } },
+    { lunch: { index: 0, description: 'The old index answer' } }, { lunch: { item: '닭갈비' } }]) {
+    assert.throws(() => validateSelection(value, menus));
   }
+  assert.throws(() => validateSelection({ ...choice, dinner: null }, { lunch: ['찌개'], dinner: ['밥', '갈비'] }), /dinner/);
+  assert.match(foodPrompt({ meal: 'lunch', item: '생선까스', description: 'A golden fish cutlet' }), /photograph of A golden fish cutlet\. .*No separate rice bowl.*thought bubble.*text/);
+  // The dish is named before it is described, and a trailing side dish is cut from the description.
+  assert.match(foodPrompt({ meal: 'dinner', item: '안동찜닭', dish: 'Andong jjimdak (soy-braised chicken).', description: 'Braised chicken in dark soy sauce, served alongside rice.' }),
+    /photograph of Andong jjimdak \(soy-braised chicken\): Braised chicken in dark soy sauce\. Show ONLY/);
 });
 
-test('cloud outline remains pixel-identical when the centered food changes', async () => {
-  const foods = await Promise.all(['#E2933D', '#79B56D'].map(fill => sharp(Buffer.from(
-    `<svg width="260" height="166"><ellipse cx="130" cy="83" rx="115" ry="70" fill="${fill}"/></svg>`,
-  )).png().toBuffer()));
-  const box = { x: 588, y: 951, width: 253, height: 302 };
-  const character = { x: 676, y: 1223, width: 372, height: 441 };
-  for (const meal of ['lunch', 'dinner'] as const) {
-    const rendered = await Promise.all(foods.map(food => renderThoughtBubble(food, meal, box, character)));
-    const outlines = await Promise.all(rendered.map(image => sharp(image).extract({ left: 0, top: 0, width: 253, height: 24 }).raw().toBuffer()));
-    assert.deepEqual(outlines[0], outlines[1]);
-    assert.notDeepEqual(rendered[0], rendered[1]);
-  }
-  assert.match(foodPrompt({ meal: 'lunch', item: '생선까스', description: 'A golden fish cutlet' }), /No accompanying rice.*sun, moon.*text/);
-});
-
-test('successful images and selection are reused offline; one-meal context reuses the same dish image', async () => {
+test('with Workers AI enabled, selections and images are reused offline and a miss is recorded, not drawn', async () => {
   const cacheDir = await mkdtemp(join(tmpdir(), 'story-art-'));
   let selections = 0, images = 0;
   const ai = {
-    select: async () => { selections++; return choice; },
-    image: async () => { images++; return bubble(); },
+    select: async (menus: Record<string, string[]>) => { selections++; return choose(menus); },
+    image: async () => { images++; return generatedPlate(); },
   };
-  const base = await sharp({ create: { width: 1080, height: 1920, channels: 3, background: '#f6f8fb' } }).png().toBuffer();
+  const base = await plainBase();
   try {
     // Two restaurants are dealt different mascots, so the comparison below pins one.
     const art = createStoryArt({ mode: 'generate', cacheDir, ai, mascot: 'classic' });
     const first = await art.decorate(storyDesignData('dormitory'), layout, base);
     assert.equal(first.report.status, 'applied');
+    assert.deepEqual(first.report.selected!.map(dish => dish.source), ['generated', 'generated']);
     assert.equal(images, 2); assert.equal(selections, 1);
-    const cached = await createStoryArt({ mode: 'cache', cacheDir, mascot: 'classic' }).decorate(storyDesignData('teacher'), layout, base);
+    // The staff restaurant also pictures its breakfast; compare only the two meals the dormitory has.
+    const staff = storyDesignData('teacher');
+    staff.sections = staff.sections.filter(section => section.key !== 'breakfast');
+    const cached = await createStoryArt({ mode: 'cache', cacheDir, mascot: 'classic' }).decorate(staff, layout, base);
     assert.equal(cached.report.status, 'applied');
     assert.equal(cached.report.cacheHits, 3); assert.equal(cached.report.imageCalls, 0);
     assert.deepEqual(cached.image, first.image);
     const selectionFile = join(cacheDir, 'selections', (await readdir(join(cacheDir, 'selections')))[0]!);
-    await writeFile(selectionFile, JSON.stringify({ ...choice, dinner: null }));
+    await writeFile(selectionFile, JSON.stringify({ ...JSON.parse(await readFile(selectionFile, 'utf8')), dinner: null }));
     const incomplete = await createStoryArt({ mode: 'cache', cacheDir }).decorate(storyDesignData('dormitory'), layout, base);
-    assert.equal(incomplete.report.reason, 'selection-cache-miss');
+    assert.deepEqual(incomplete.report.missing!.map(dish => dish.reason), ['selection-cache-miss', 'selection-cache-miss']);
     const repaired = await art.decorate(storyDesignData('dormitory'), layout, base);
-    assert.equal(repaired.report.status, 'applied');
-    assert.deepEqual(Object.keys(repaired.report.placement!.bubbles), ['lunch', 'dinner']);
+    assert.deepEqual(Object.keys(repaired.report.placement!.plates), ['lunch', 'dinner']);
     assert.equal(images, 2); assert.equal(selections, 2);
-    const one = await art.decorate(storyDesignData('dormitory', 'normal', 'lunch'), {
-      ...layout, meals: { lunch: { x: 32, y: 800, width: 1016, height: 1088 } },
-    }, base);
-    assert.equal(one.report.status, 'applied');
-    assert.equal(Object.keys(one.report.placement!.bubbles).length, 1);
-    assert.equal(images, 2); assert.equal(selections, 3);
     const different = storyDesignData('dormitory');
     different.sections[1]!.items = ['닭갈비'];
     const miss = await createStoryArt({ mode: 'cache', cacheDir, ai }).decorate(different, layout, base);
-    assert.equal(miss.report.reason, 'selection-cache-miss');
-    assert.equal(images, 2); assert.equal(selections, 3);
+    assert.deepEqual(miss.report.missing!.map(dish => dish.reason), ['selection-cache-miss', 'selection-cache-miss']);
+    assert.equal(images, 2); assert.equal(selections, 2);
+    // Only where no account is configured, so the test never reaches Cloudflare.
+    if (!cloudflareConfig()) {
+      const unconfigured = await createStoryArt({ mode: 'generate', cacheDir: join(cacheDir, 'empty') }).decorate(storyDesignData('dormitory'), layout, base);
+      assert.deepEqual(unconfigured.report.missing!.map(dish => dish.reason), ['missing-cloudflare-config', 'missing-cloudflare-config']);
+    }
   } finally { await rm(cacheDir, { recursive: true, force: true }); }
 });
 
 test('Cloudflare errors and invalid selection fail decoration without producing a replacement image', async () => {
   const cacheDir = await mkdtemp(join(tmpdir(), 'story-art-failure-'));
   try {
-    for (const select of [async () => { throw new Error('Cloudflare timeout'); }, async () => ({ lunch: { index: 99, description: 'Invented dish' } })]) {
+    for (const select of [async () => { throw new Error('Cloudflare timeout'); }, async () => ({ lunch: { item: '없는 메뉴', description: 'Invented dish' } })]) {
       const art = createStoryArt({ mode: 'generate', cacheDir, ai: { select, image: async () => { throw new Error('must not generate'); } } });
       const result = await art.decorate(storyDesignData('dormitory'), layout, Buffer.from('base'));
       assert.equal(result.report.status, 'failed'); assert.equal(result.image, undefined); assert.equal(result.report.imageCalls, 0);
@@ -215,7 +270,7 @@ test('Cloudflare errors and invalid selection fail decoration without producing 
   } finally { await rm(cacheDir, { recursive: true, force: true }); }
 });
 
-test('every mascot variant keeps the original frame and the corner the bubbles use', async () => {
+test('every mascot variant keeps the original frame and its transparent top-left corner', async () => {
   assert.equal(new Set(MASCOTS).size, MASCOTS.length);
   assert.equal(MASCOTS.length % 4, 0, 'a round of Stories deals whole days');
   const original = await sharp(await readFile(assetUrl('illustrations/haeyangi.png'))).trim().toBuffer({ resolveWithObject: true });
@@ -254,26 +309,19 @@ test('mascots are dealt per date: stable for a Story, distinct within a day and 
 });
 
 test('a Story shows the mascot dealt for it, or the pinned one, and reports which', async () => {
-  const cacheDir = await mkdtemp(join(tmpdir(), 'story-art-mascot-'));
-  const ai = { select: async () => choice, image: async () => bubble() };
-  const base = await sharp({ create: { width: 1080, height: 1920, channels: 3, background: '#f6f8fb' } }).png().toBuffer();
-  try {
-    const data = storyDesignData('dormitory');
-    const dealt = await createStoryArt({ mode: 'generate', cacheDir, ai }).decorate(data, layout, base);
-    assert.equal(dealt.report.status, 'applied');
-    assert.equal(dealt.report.mascot, mascotFor(data.request));
-    const other = MASCOTS.find(name => name !== dealt.report.mascot && name !== 'classic')!;
-    const pinned = await createStoryArt({ mode: 'cache', cacheDir, mascot: other }).decorate(data, layout, base);
-    assert.equal(pinned.report.mascot, other);
-    assert.deepEqual(pinned.report.placement, dealt.report.placement, 'the variant does not move the decoration');
-    assert.notDeepEqual(pinned.image, dealt.image);
-  } finally { await rm(cacheDir, { recursive: true, force: true }); }
+  const data = storyDesignData('dormitory'), base = await plainBase();
+  const dealt = await createStoryArt({ mode: 'library' }).decorate(data, layout, base);
+  assert.equal(dealt.report.status, 'applied');
+  assert.equal(dealt.report.mascot, mascotFor(data.request));
+  const other = MASCOTS.find(name => name !== dealt.report.mascot && name !== 'classic')!;
+  const pinned = await createStoryArt({ mode: 'library', mascot: other }).decorate(data, layout, base);
+  assert.equal(pinned.report.mascot, other);
+  assert.deepEqual(pinned.report.placement, dealt.report.placement, 'the variant does not move the decoration');
+  assert.notDeepEqual(pinned.image, dealt.image);
 });
 
 test('missing mascot fails decoration before any AI call, without an unhandled rejection', async () => {
-  const art = createStoryArt({ mode: 'generate', characterPath: '/missing-kmou-character.png', ai: {
-    select: async () => { throw new Error('must not select'); }, image: async () => { throw new Error('must not generate'); },
-  } });
+  const art = createStoryArt({ mode: 'generate', characterPath: '/missing-kmou-character.png', ai: { select: refuse, image: refuse } });
   const result = await art.decorate(storyDesignData('dormitory'), layout, Buffer.from('base'));
   assert.equal(result.report.status, 'failed');
   assert.equal(result.report.selectionCalls + result.report.imageCalls, 0);
@@ -283,39 +331,75 @@ test('a failed mascot read is retried by the next Story in the batch', async () 
   const dir = await mkdtemp(join(tmpdir(), 'story-art-mascot-'));
   const characterPath = join(dir, 'haeyangi.png');
   try {
-    const art = createStoryArt({ mode: 'cache', cacheDir: dir, characterPath });
-    const missing = await art.decorate(storyDesignData('dormitory'), layout, Buffer.from('base'));
+    const art = createStoryArt({ mode: 'library', characterPath });
+    const missing = await art.decorate(storyDesignData('dormitory'), layout, await plainBase());
     assert.equal(missing.report.status, 'failed');
     await writeFile(characterPath, await sharp({ create: { width: 8, height: 8, channels: 4, background: '#123456ff' } }).png().toBuffer());
-    const retried = await art.decorate(storyDesignData('dormitory'), layout, Buffer.from('base'));
-    assert.equal(retried.report.reason, 'selection-cache-miss');
+    const retried = await art.decorate(storyDesignData('dormitory'), layout, await plainBase());
+    assert.equal(retried.report.status, 'applied');
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
 
-test('Cloudflare sends authenticated JSON selection and 512px multipart FLUX requests, without the mascot', async () => {
+test('Cloudflare picks the dish by name, has a second model describe it, and sends multipart FLUX requests without the mascot', async () => {
   assert.equal(FOOD_IMAGE_MODEL, '@cf/black-forest-labs/flux-2-klein-4b');
   const requests: { url: string; init: RequestInit }[] = [];
-  const bytes = await bubble();
-  const ai = createFoodAi({ accountId: 'a'.repeat(32), apiToken: 'test-token' }, async (url, init) => {
+  const bytes = await generatedPlate();
+  const picked = { lunch: { item: '닭갈비' }, dinner: { item: '갈비' } };
+  const described = { lunch: { dish: 'Dakgalbi', description: 'Spicy stir-fried chicken with cabbage in red chili sauce' }, dinner: { dish: 'Galbi', description: 'Soy-braised short ribs in a glossy brown sauce' } };
+  const respond = (answers: Record<string, unknown>) => async (url: string | URL | Request, init?: RequestInit) => {
     requests.push({ url: String(url), init: init! });
-    return Response.json({ success: true, result: String(url).endsWith(FOOD_IMAGE_MODEL) ? { image: bytes.toString('base64') } : { response: choice } });
-  });
-  assert.deepEqual(await ai.select({ lunch: ['닭갈비'], dinner: ['밥', '갈비'] }), choice);
-  assert.deepEqual(await ai.image('Food only', 512, 42), bytes);
+    const model = Object.keys(answers).find(name => String(url).endsWith(name))!;
+    return Response.json({ success: true, result: answers[model] });
+  };
+  const ai = createFoodAi({ accountId: 'a'.repeat(32), apiToken: 'test-token' }, respond({
+    [FOOD_SELECTION_MODEL]: { response: picked },
+    // The description model answers in the chat-completions shape, as text.
+    [FOOD_DESCRIPTION_MODEL]: { choices: [{ message: { content: JSON.stringify(described) } }] },
+    [FOOD_IMAGE_MODEL]: { image: bytes.toString('base64') },
+  }));
+  const menus = { lunch: ['밥', '닭갈비'], dinner: ['밥', '갈비'] };
+  const selected = await ai.select(menus);
+  assert.deepEqual(selected, { lunch: { ...described.lunch, item: '닭갈비' }, dinner: { ...described.dinner, item: '갈비' } });
+  assert.deepEqual(validateSelection(selected, menus).map(dish => dish.item), ['닭갈비', '갈비']);
+  assert.deepEqual(await ai.image('Food only', 1024, 42), bytes);
   assert.ok(requests[0]!.url.endsWith(FOOD_SELECTION_MODEL));
   const selectionBody = JSON.parse(requests[0]!.init.body as string);
   assert.equal(selectionBody.response_format.type, 'json_schema');
   assert.deepEqual(selectionBody.response_format.json_schema.required, ['lunch', 'dinner']);
-  assert.deepEqual(selectionBody.response_format.json_schema.properties.lunch.properties.index.enum, [0]);
-  assert.deepEqual(selectionBody.response_format.json_schema.properties.dinner.properties.index.enum, [0, 1]);
-  const imageRequest = requests[1]!;
+  assert.deepEqual(selectionBody.response_format.json_schema.properties.lunch.properties.item.enum, ['밥', '닭갈비']);
+  assert.deepEqual(selectionBody.response_format.json_schema.properties.dinner.properties.item.enum, ['밥', '갈비']);
+  assert.deepEqual(JSON.parse(selectionBody.messages[1].content), menus);
+  assert.doesNotMatch(selectionBody.messages[0].content, /fried main dish over/, 'the prompt no longer favours fried sides');
+  // The describer sees only the chosen names, so it cannot describe another item of the menu.
+  assert.ok(requests[1]!.url.endsWith(FOOD_DESCRIPTION_MODEL));
+  const descriptionBody = JSON.parse(requests[1]!.init.body as string);
+  assert.deepEqual(JSON.parse(descriptionBody.messages[1].content), { lunch: '닭갈비', dinner: '갈비' });
+  assert.deepEqual(descriptionBody.response_format.json_schema.properties.dinner.required, ['dish', 'description']);
+  const imageRequest = requests[2]!;
   const body = imageRequest.init.body as FormData;
-  assert.equal(body.get('width'), '512'); assert.equal(body.get('height'), '512');
+  assert.equal(body.get('width'), '1024'); assert.equal(body.get('height'), '1024');
   assert.deepEqual([...body.keys()].sort(), ['height', 'prompt', 'seed', 'width']);
   assert.equal(new Headers(imageRequest.init.headers).get('Authorization'), 'Bearer test-token');
   assert.equal(new Headers(imageRequest.init.headers).get('Content-Type'), null);
+  // A name that is not on that meal's menu stops before the description is paid for.
+  requests.length = 0;
+  const wrongMeal = createFoodAi({ accountId: 'a'.repeat(32), apiToken: 'test-token' }, respond({ [FOOD_SELECTION_MODEL]: { response: { lunch: { item: '갈비' }, dinner: { item: '갈비' } } } }));
+  await assert.rejects(wrongMeal.select(menus), /lunch 메뉴 선택이 실제 식단과 일치하지 않습니다/);
+  assert.equal(requests.length, 1);
+  // A corner that serves one dish is not sent to the selection model; only the others are.
+  requests.length = 0;
+  const single = createFoodAi({ accountId: 'a'.repeat(32), apiToken: 'test-token' }, respond({
+    [FOOD_SELECTION_MODEL]: { response: { ramen: { item: '김치찌개+공깃밥' } } },
+    [FOOD_DESCRIPTION_MODEL]: { response: { ramen: described.lunch, snack: described.dinner } },
+  }));
+  assert.deepEqual(await single.select({ ramen: ['계란라면', '김치찌개+공깃밥'], snack: ['마제덮밥'] }),
+    { ramen: { ...described.lunch, item: '김치찌개+공깃밥' }, snack: { ...described.dinner, item: '마제덮밥' } });
+  assert.deepEqual(JSON.parse(JSON.parse(requests[0]!.init.body as string).messages[1].content), { ramen: ['계란라면', '김치찌개+공깃밥'] });
+  requests.length = 0;
+  await single.select({ snack: ['마제덮밥'] });
+  assert.deepEqual(requests.map(request => request.url.endsWith(FOOD_DESCRIPTION_MODEL)), [true], 'one dish everywhere: no selection call at all');
   const failing = createFoodAi({ accountId: 'a'.repeat(32), apiToken: 'secret' }, async () => new Response('secret', { status: 429 }));
-  await assert.rejects(failing.image('food', 512, 42), /HTTP 429/);
+  await assert.rejects(failing.image('food', 1024, 42), /HTTP 429/);
 });
 
 test('Cloudflare failures preserve JSON and non-JSON response bodies while redacting tokens', async () => {
@@ -354,11 +438,23 @@ test('Cloudflare response bodies survive decoration failure in serializable art 
     assert.equal(saved.cloudflareError.responseBody, responseBody);
     assert.equal(saved.cloudflareError.model, FOOD_SELECTION_MODEL);
     assert.equal(saved.cloudflareError.operation, '메뉴 선택');
+    // A failure of the second step names that step and its model.
+    const describing = createFoodAi({ accountId: 'a'.repeat(32), apiToken: 'test-token' }, async (url, init) => String(url).endsWith(FOOD_SELECTION_MODEL)
+      ? Response.json({ success: true, result: { response: Object.fromEntries(Object.entries(JSON.parse(JSON.parse(init!.body as string).messages[1].content) as Record<string, string[]>).map(([meal, items]) => [meal, { item: items[0] }])) } })
+      : new Response(responseBody, { status: 500 }));
+    const undescribed = await createStoryArt({ mode: 'generate', cacheDir, ai: describing }).decorate(storyDesignData('dormitory'), layout, Buffer.from('base'));
+    assert.equal(undescribed.report.status, 'failed');
+    assert.equal(undescribed.report.cloudflareError!.operation, '음식 설명');
+    assert.equal(undescribed.report.cloudflareError!.model, FOOD_DESCRIPTION_MODEL);
+    assert.equal(undescribed.report.imageCalls, 0);
   } finally { await rm(cacheDir, { recursive: true, force: true }); }
 });
 
 test('CLI validates art modes, configuration is optional, and Cloudflare token is redacted', () => {
-  assert.equal(artMode(undefined, 'cache'), 'cache');
+  assert.equal(artMode(undefined, 'library'), 'library');
+  assert.equal(artMode('library', 'off'), 'library');
+  const library = parseCliOptions(['story', '--preview', '--art', 'library']);
+  assert.equal(library.command === 'story' && library.art, 'library');
   const options = parseCliOptions(['story', '--preview', '--art', 'generate']);
   assert.equal(options.command === 'story' && options.art, 'generate');
   assert.throws(() => parseCliOptions(['story', '--art', 'bad']));
@@ -378,4 +474,129 @@ test('a decoration failure still returns the unchanged publishable Story', async
     const after = await failed.render(data, join(dir, 'failed'));
     assert.deepEqual(await readFile(before), await readFile(after));
   } finally { await normal.close(); await failed.close(); await rm(dir, { recursive: true, force: true }); }
+});
+
+test('every bundled food picture exists, is cut out, and no two pictures claim the same menu name', async () => {
+  const library = await bundledFoodLibrary();
+  assert.ok(library.entries.length >= 40);
+  for (const entry of library.entries) {
+    assert.ok(entry.name && entry.looks && entry.names.length, entry.id);
+    for (const name of entry.names) assert.equal(library.match(name)?.id, entry.id, name);
+    const { data, info } = await sharp(await library.image(entry.id)).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+    assert.ok(Math.max(info.width, info.height) <= FOOD_LIBRARY_SIZE && Math.min(info.width, info.height) >= 128, `${entry.id} size`);
+    for (const [x, y] of [[0, 0], [info.width - 1, 0], [0, info.height - 1], [info.width - 1, info.height - 1]] as const) {
+      assert.ok(data[(y * info.width + x) * 4 + 3]! < 16, `${entry.id} keeps a transparent corner`);
+    }
+  }
+  const files = (await readdir(assetUrl('illustrations/food/'))).filter(name => name.endsWith('.webp')).map(name => name.replace('.webp', ''));
+  assert.deepEqual(files.sort(), library.entries.map(entry => entry.id).sort(), 'no picture without a list entry');
+});
+
+test('a menu name finds its picture without AI; sauces, sides and spacing are ignored', async () => {
+  const pork = libraryEntry('jeyuk-bokkeum', '제육볶음', '고추장불고기'), ramen = libraryEntry('budae-ramyeon', '부대찌개라면');
+  const library = createFoodLibrary([pork, ramen], libraryPicture);
+  assert.equal(menuKey('부대찌개 라면+공깃밥'), '부대찌개라면');
+  assert.equal(library.match('제육볶음&쌈채소')?.id, 'jeyuk-bokkeum');
+  assert.equal(library.match('고추장불고기(국내산)')?.id, 'jeyuk-bokkeum');
+  assert.equal(library.match('부대찌개라면+공깃밥')?.id, 'budae-ramyeon');
+  // A longer name containing a listed name of three or more letters is the same family of dish.
+  assert.equal(library.match('미나리제육볶음')?.id, 'jeyuk-bokkeum');
+  assert.equal(createFoodLibrary([libraryEntry('tteokguk', '떡국')], libraryPicture).match('만두떡국'), undefined, 'a two-letter name matches only itself');
+  assert.equal(library.find('missing'), undefined);
+  await assert.rejects(library.image('missing'), /보관함에 없는 그림/);
+  assert.notEqual(library.version, createFoodLibrary([pork], libraryPicture).version, 'an added picture changes the version');
+  assert.throws(() => createFoodLibrary([pork, { ...ramen, names: ['제육 볶음'] }], libraryPicture), /이름이 겹칩니다/);
+  assert.throws(() => createFoodLibrary([pork, pork], libraryPicture), /id가 잘못되었습니다/);
+});
+
+test('a meal shows its main dish; a soup only without one, and a side dish only without either', () => {
+  const library = createFoodLibrary([
+    libraryEntry('jeyuk-bokkeum', '제육볶음'), { ...libraryEntry('doenjang-jjigae', '된장찌개'), role: 'soup' },
+    { ...libraryEntry('gyeranmari', '계란말이'), role: 'side' }, libraryEntry('tteok-mandutguk', '떡만둣국', '떡국'),
+  ], libraryPicture);
+  assert.deepEqual(library.pick(['백미밥', '된장찌개', '계란말이', '미나리제육볶음&쌈']), { item: '미나리제육볶음&쌈', entry: library.find('jeyuk-bokkeum') });
+  assert.equal(library.pick(['백미밥', '된장찌개', '계란말이'])?.item, '된장찌개');
+  assert.equal(library.pick(['백미밥', '계란말이'])?.item, '계란말이');
+  // A soup borrowing a main-dish picture still ranks as the soup.
+  assert.equal(library.pick(['떡국', '계란말이', '제육볶음'])?.item, '제육볶음');
+  assert.equal(library.pick(['떡국', '계란말이'])?.item, '떡국');
+  assert.equal(library.pick(['밥/김치', '공깃밥']), undefined);
+  // Plain rice is never the dish, even when the library lists the name; a "미니…" bowl yields to the main dish.
+  const rice = createFoodLibrary([
+    libraryEntry('jumeokbap', '주먹밥', '김가루밥'), libraryEntry('udon', '우동', '김치우동'), libraryEntry('fried-chicken', '치킨', '모래치킨'),
+    { ...libraryEntry('doenjang-jjigae', '된장찌개'), role: 'soup' },
+  ], libraryPicture);
+  assert.equal(rice.pick(['김가루밥', '미니김치우동', '모래치킨', '배추김치'])?.item, '모래치킨');
+  assert.equal(rice.pick(['김가루밥', '미니김치우동', '된장찌개'])?.item, '미니김치우동');
+  assert.equal(rice.pick(['김가루밥', '배추김치']), undefined);
+  assert.throws(() => createFoodLibrary([{ ...libraryEntry('soup', '국'), role: 'dessert' as never }], libraryPicture), /역할/);
+});
+
+test('snack-bar corners the library has are pictured without AI, even offline', async () => {
+  const data = storyDesignData('snack');
+  for (const section of data.sections) {
+    if (section.key === 'ramen') section.items = ['돈코츠라멘+공깃밥'];
+    if (section.key === 'snack') section.items = ['마제덮밥'];
+  }
+  const library = libraryOf(libraryEntry('tonkotsu-ramen', '돈코츠라멘'), libraryEntry('maze-soba', '마제소바', '마제덮밥'));
+  for (const mode of ['library', 'cache'] as const) {
+    const result = await createStoryArt({ mode, ai: { select: refuse, image: refuse }, library, cacheDir: join(tmpdir(), 'story-art-no-cache') }).decorate(data, cornerLayout, await plainBase());
+    assert.equal(result.report.status, 'applied', mode);
+    assert.equal(result.report.selectionCalls + result.report.imageCalls, 0);
+    assert.deepEqual(result.report.selected!.map(dish => `${dish.meal}:${dish.source}`), ['ramen:library:tonkotsu-ramen', 'snack:library:maze-soba']);
+  }
+});
+
+test('with Workers AI enabled, library pictures come first and a model link counts only for a real picture', async () => {
+  const cacheDir = await mkdtemp(join(tmpdir(), 'story-art-library-'));
+  const offered: (string[] | undefined)[] = [];
+  let images = 0, link = 'ghost';
+  const ai = {
+    select: async (menus: Record<string, string[]>, library?: readonly { id: string }[]) => {
+      offered.push(library?.map(entry => entry.id));
+      const answer = choose(menus) as Record<string, Record<string, string>>;
+      if (answer.dinner) answer.dinner.library = link;
+      return answer;
+    },
+    image: async () => { images++; return generatedPlate(); },
+  };
+  const base = await plainBase();
+  try {
+    const data = storyDesignData('dormitory'), menus = artMenus(data);
+    const stew = libraryEntry('stew', `${menus.lunch![0]!}&소스`), ribs = libraryEntry('ribs', '식단에없는이름');
+    const first = await createStoryArt({ mode: 'generate', cacheDir, ai, library: libraryOf(stew) }).decorate(data, layout, base);
+    assert.equal(first.report.status, 'applied');
+    assert.deepEqual(first.report.selected!.map(dish => dish.source), ['library:stew', 'generated'], 'an unknown id is not a picture');
+    assert.equal(images, 1); assert.equal(first.report.imageCalls, 1);
+    assert.deepEqual(offered, [['stew']]);
+    link = 'ribs';
+    const linked = await createStoryArt({ mode: 'generate', cacheDir, ai, library: libraryOf(stew, ribs) }).decorate(data, layout, base);
+    assert.deepEqual(linked.report.selected!.map(dish => dish.source), ['library:stew', 'library:ribs']);
+    assert.equal(linked.report.selectionCalls, 1, 'a new picture links the cached selection again');
+    assert.equal(images, 1); assert.equal(linked.report.imageCalls, 0);
+    const offline = await createStoryArt({ mode: 'cache', cacheDir, library: libraryOf(stew, ribs) }).decorate(data, layout, base);
+    assert.equal(offline.report.selectionCalls + offline.report.imageCalls, 0);
+    assert.deepEqual(offline.image, linked.image);
+  } finally { await rm(cacheDir, { recursive: true, force: true }); }
+});
+
+test('the description request offers the library pictures, so linking costs no extra request', async () => {
+  const bodies: Record<string, { messages: { content: string }[]; response_format: { json_schema: { properties: Record<string, { properties: Record<string, { enum?: string[] }> }> } } }> = {};
+  let requests = 0;
+  const ai = createFoodAi({ accountId: 'a'.repeat(32), apiToken: 'test-token' }, async (url, init) => {
+    requests++;
+    const model = String(url).split('/ai/run/')[1]!;
+    bodies[model] = JSON.parse(String(init!.body));
+    const result = model === FOOD_SELECTION_MODEL ? { response: { lunch: { item: '미나리제육볶음' } } }
+      : { choices: [{ message: { content: JSON.stringify({ lunch: { dish: 'Jeyuk bokkeum (spicy stir-fried pork)', description: 'Thin pork slices stir-fried in red chili paste with onion and scallion on a white plate.', library: 'jeyuk-bokkeum' } }) } }] };
+    return new Response(JSON.stringify({ success: true, result }), { status: 200 });
+  });
+  const selected = await ai.select({ lunch: ['밥', '미나리제육볶음'] }, [{ id: 'jeyuk-bokkeum', name: '제육볶음', looks: '빨간 돼지고기 볶음' }]) as Record<string, Record<string, string>>;
+  assert.equal(requests, 2);
+  assert.equal(selected.lunch!.library, 'jeyuk-bokkeum');
+  const description = bodies[FOOD_DESCRIPTION_MODEL]!;
+  assert.match(description.messages[0]!.content, /jeyuk-bokkeum: 제육볶음 \(빨간 돼지고기 볶음\)/);
+  assert.deepEqual(description.response_format.json_schema.properties.lunch!.properties.library!.enum, ['jeyuk-bokkeum', 'none']);
+  assert.ok(!JSON.stringify(bodies[FOOD_SELECTION_MODEL]).includes('jeyuk-bokkeum'), 'choosing the main dish does not see the library');
+  assert.deepEqual(validateSelection({ lunch: { ...selected.lunch, library: 'none' } }, { lunch: ['밥', '미나리제육볶음'] })[0]!.library, undefined);
 });

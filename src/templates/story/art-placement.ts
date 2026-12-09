@@ -1,116 +1,127 @@
 export interface ArtRect { x: number; y: number; width: number; height: number }
-export type ArtMeal = 'lunch' | 'dinner';
+/** Every section a Story can show: the three meals and the four snack-bar corners. */
+export const ART_SECTIONS = ['breakfast', 'lunch', 'dinner', 'western', 'set-meal', 'ramen', 'snack'] as const;
+export type ArtSlot = typeof ART_SECTIONS[number];
 export interface StoryArtLayout {
   width: number; height: number;
-  meals: Partial<Record<ArtMeal, ArtRect>>;
+  /** The band (or snack-bar cell) of each section, as rendered. */
+  meals: Partial<Record<ArtSlot, ArtRect>>;
+  /** Header, labels and every line of menu text. */
   obstacles: ArtRect[];
 }
+/** A plate in the band of its own meal; the mascot only in a band left without one. */
 export interface ArtPlacement {
-  width: number;
-  character: ArtRect;
-  bubbles: Partial<Record<ArtMeal, ArtRect>>;
+  plates: Partial<Record<ArtSlot, ArtRect>>;
+  character?: ArtRect;
+}
+export interface PlateRequest {
+  slot: ArtSlot;
+  /** Height over width of the picture, shadow included. */
+  aspect: number;
 }
 
-export const ART_MAX_WIDTH = 678;
-export const ART_MIN_WIDTH = 348;
-const ART_TEXT_GAP = 16;
-const CHARACTER_RATIO = 1149 / 970;
-const BUBBLE_MAX_GROWTH = .2;
-
-export function bubbleBodyHeight(box: ArtRect): number {
-  return Math.round(box.height - 72 * Math.max(.6, box.width / 375));
-}
-
-/** Reserve the trail's central corridor without reserving its transparent lower corners. */
-export function bubbleCollisionParts(box: ArtRect): ArtRect[] {
-  const height = bubbleBodyHeight(box);
-  return [
-    { ...box, height },
-    { x: box.x + box.width * .15, y: box.y + height, width: box.width * .7, height: box.height - height },
-  ];
-}
+/** A full-width band holds a plate up to 600 px wide; a half-width snack-bar cell up to 400 px. */
+export const PLATE_MAX = { band: 600, cell: 460 } as const;
+export const PLATE_MIN = { band: 260, cell: 240 } as const;
+export const MASCOT_MAX = { band: 280, cell: 240 } as const;
+export const MASCOT_MIN = 180;
+const TEXT_GAP = 16;
+const OTHER_ART_GAP = 12;
 
 export function intersects(a: ArtRect, b: ArtRect, gap = 0): boolean {
   return a.x < b.x + b.width + gap && a.x + a.width + gap > b.x
     && a.y < b.y + b.height + gap && a.y + a.height + gap > b.y;
 }
 
-/** The compositor fits the dish inside the central 72% of the cloud body. */
-function foodBounds(box: ArtRect): ArtRect {
-  const height = bubbleBodyHeight(box);
-  return { x: box.x + box.width * .14, y: box.y + height * .14, width: box.width * .72, height: height * .72 };
+/** The part of a band art may use: inside the menu margins, below its wave and above the next band's wave. */
+function usableArea(layout: StoryArtLayout, band: ArtRect): ArtRect {
+  const full = band.width > layout.width * .75;
+  const left = band.x + (full || band.x < 1 ? 64 : 40);
+  const right = band.x + band.width - (full ? 48 : band.x + band.width > layout.width - 1 ? 40 : 24);
+  const top = band.y + 24, bottom = Math.min(band.y + band.height - 32, layout.height - 40);
+  return { x: left, y: top, width: right - left, height: bottom - top };
 }
 
-/** The supplied mascot's upper-left corner is transparent; its head starts to the right. */
-function characterContent(box: ArtRect): ArtRect[] {
-  return [
-    { x: box.x + box.width * .25, y: box.y, width: box.width * .75, height: box.height * .2 },
-    { ...box, y: box.y + box.height * .2, height: box.height * .8 },
-  ];
-}
-
-/** Resize only the decoration. Menu positions, font sizes, and card heights never change. */
-export function findArtPlacement(layout: StoryArtLayout, meals: ArtMeal[]): ArtPlacement | undefined {
-  const regions = meals.flatMap(meal => layout.meals[meal] ? [layout.meals[meal]!] : []);
-  if (!regions.length) return;
-  const top = Math.min(...regions.map(r => r.y)) + 32;
-  const bottom = Math.min(layout.height - 64, Math.max(...regions.map(r => r.y + r.height)) - 32);
-  for (let width = ART_MAX_WIDTH; width >= ART_MIN_WIDTH; width -= 4) {
-    const scale = width / ART_MAX_WIDTH;
-    const characterHeight = Math.round(442 * CHARACTER_RATIO * scale);
-    const height = Math.round(532 * scale) + characterHeight;
-    // Use the same canvas anchor as the approved Badaro preview for every restaurant.
-    // The group's transparent top does not need to be inside the menu card.
-    const minimumY = top - (meals.length === 2 ? 170 : 180) * scale;
-    if (height > bottom - minimumY) continue;
-    const preferred = meals.length === 2 ? 691 : minimumY + (bottom - minimumY - height) / 2;
-    const positions: number[] = [Math.round(Math.max(minimumY, Math.min(preferred, bottom - height)))];
-    for (let y = Math.ceil(minimumY); y <= bottom - height; y += 8) positions.push(y);
+/**
+ * The largest box of this shape that fits at the right of the area without touching text, labels or
+ * other art. `anchor` is the vertical position tried first: a plate centred, the mascot standing low.
+ */
+function fitRight(layout: StoryArtLayout, area: ArtRect, aspect: number, max: number, min: number,
+  taken: ArtRect[], anchor: 'center' | 'bottom'): ArtRect | undefined {
+  for (let width = Math.min(max, Math.floor(area.width)); width >= min; width -= 4) {
+    const height = Math.round(width * aspect);
+    if (height > area.height) continue;
+    const x = Math.round(area.x + area.width - width), free = area.height - height;
+    const preferred = area.y + (anchor === 'center' ? free / 2 : free);
+    const positions: number[] = [];
+    for (let y = area.y; y <= area.y + free; y += 8) positions.push(Math.round(y));
+    positions.push(Math.round(area.y + free));
     positions.sort((a, b) => Math.abs(a - preferred) - Math.abs(b - preferred));
-    const anchors = positions.flatMap(y => {
-      const result = [];
-      for (let inset = 32; inset <= 96; inset += 8) {
-        const x = layout.width - inset - width;
-        const character: ArtRect = {
-          x: Math.round(x + 236 * scale), y: Math.round(y + 532 * scale),
-          width: Math.round(442 * scale), height: characterHeight,
-        };
-        // This check is independent of cloud growth and the Lunch offset.
-        if (character.y + character.height <= bottom + 1
-          && layout.obstacles.every(obstacle => !intersects(character, obstacle, ART_TEXT_GAP))) {
-          result.push({ x, y, character });
-        }
-      }
-      return result;
-    });
-    // Enlarge the clouds first, retaining the mascot's size and right-hand anchor.
-    // If text limits the space, reduce cloud growth before shrinking the whole group.
-    for (let growth = BUBBLE_MAX_GROWTH; growth >= -.001; growth -= .02) {
-      const progress = Math.max(0, growth) / BUBBLE_MAX_GROWTH;
-      const lerp = (small: number, large: number) => small + (large - small) * progress;
-      for (const { x, y, character } of anchors) for (let lunchOffset = 0; lunchOffset <= (meals.length === 2 ? 96 : 0); lunchOffset += 8) {
-        const box = (dx: number, dy: number, w: number, h: number): ArtRect => ({
-          x: Math.round(x + dx * scale), y: Math.round(y + dy * scale),
-          width: Math.round(w * scale), height: Math.round(h * scale),
-        });
-        const bubbles: Partial<Record<ArtMeal, ArtRect>> = {};
-        meals.forEach(meal => { bubbles[meal] = meals.length === 1
-          ? box(327 - 312 * Math.max(0, growth), lerp(180, 118), 312 * (1 + Math.max(0, growth)), lerp(372, 446))
-          : meal === 'lunch' ? box(lerp(80, 0), lerp(260, 199) + lunchOffset, lerp(300, 360), lerp(358, 430))
-            : box(lerp(341, 318), lerp(170, 109), lerp(300, 360), lerp(358, 430)); });
-        const clouds = Object.values(bubbles);
-        const parts = [character, ...clouds];
-        // The enlarged top may use empty space just above the Lunch card, but
-        // header, labels and every text line remain protected by the same 16px gap.
-        if (parts.every(part => part.x >= 32 && part.y >= top - 72 * scale * progress && part.x + part.width <= layout.width - 32
-          && part.y + part.height <= bottom + 1)
-          && clouds.flatMap(bubbleCollisionParts).every(part =>
-            layout.obstacles.every(obstacle => !intersects(part, obstacle, ART_TEXT_GAP)))
-          && clouds.every((cloud, index) => characterContent(character).every(part => !intersects(foodBounds(cloud), part))
-            && clouds.every((other, otherIndex) => index === otherIndex || !intersects(foodBounds(cloud), { ...other, height: bubbleBodyHeight(other) })))) {
-          return { width, character, bubbles };
-        }
-      }
+    for (const y of positions) {
+      const box = { x, y, width, height };
+      if (layout.obstacles.every(obstacle => !intersects(box, obstacle, TEXT_GAP))
+        && taken.every(other => !intersects(box, other, OTHER_ART_GAP))) return box;
     }
   }
+}
+
+/**
+ * A snack-bar cell has its menu on top and empty space below: the plate goes in the middle of that space,
+ * as large as the cell's width allows, shrinking only when the text leaves less room.
+ */
+function fitBelowText(layout: StoryArtLayout, area: ArtRect, aspect: number, taken: ArtRect[]): ArtRect | undefined {
+  const bottom = area.y + area.height;
+  // The next row's label pill hangs into the bottom of the cell; only text above the cell's floor counts here.
+  const text = layout.obstacles.filter(o => o.x < area.x + area.width && o.x + o.width > area.x && o.y >= area.y - 80 && o.y + o.height <= bottom);
+  const top = Math.max(area.y, ...text.map(o => o.y + o.height + TEXT_GAP));
+  const clear = (box: ArtRect) => layout.obstacles.every(o => !intersects(box, o, TEXT_GAP)) && taken.every(o => !intersects(box, o, OTHER_ART_GAP));
+  for (let width = Math.min(PLATE_MAX.cell, Math.floor(area.width)); width >= PLATE_MIN.cell; width -= 4) {
+    const height = Math.round(width * aspect);
+    const x = Math.round(area.x + (area.width - width) / 2);
+    if (height <= bottom - top) {
+      const box = { x, y: Math.round(top + (bottom - top - height) / 2), width, height };
+      if (clear(box)) return box;
+    }
+    // Text wider on one side may still leave room beside it: the right-aligned position, as in a full band.
+    const side = fitRight(layout, area, aspect, width, width, taken, 'center');
+    if (side) return side;
+  }
+}
+
+/**
+ * Menu positions and font sizes never change: a plate takes the empty right side of its own band, so
+ * the band says which meal it is. A band without a plate (no picture, or a meal not illustrated, such as
+ * the dormitory breakfast) may hold the mascot; it goes to the one with the most room, a `prefer`red band
+ * (a meal without a picture) first, and nowhere when every band has a plate or none has room.
+ */
+export function findArtPlacement(layout: StoryArtLayout, plates: readonly PlateRequest[],
+  mascot?: { aspect: number; prefer?: readonly ArtSlot[] }): ArtPlacement | undefined {
+  const placement: ArtPlacement = { plates: {} };
+  const taken: ArtRect[] = [];
+  const mascotIn = (slots: readonly ArtSlot[]) => {
+    let best: ArtRect | undefined;
+    for (const slot of slots) {
+      const band = layout.meals[slot];
+      if (!band || placement.plates[slot]) continue;
+      const size = band.width > layout.width * .75 ? 'band' : 'cell';
+      const box = fitRight(layout, usableArea(layout, band),
+        mascot!.aspect, MASCOT_MAX[size], MASCOT_MIN, taken, 'bottom');
+      if (box && (!best || box.width > best.width)) best = box;
+    }
+    if (best) { placement.character = best; taken.push(best); }
+  };
+  // The mascot stands in for a missing picture, so it claims that band before the plates below can crowd it out.
+  const prefer = ART_SECTIONS.filter(slot => mascot?.prefer?.includes(slot) && !plates.some(plate => plate.slot === slot));
+  if (mascot && prefer.length) mascotIn(prefer);
+  for (const { slot, aspect } of plates) {
+    const band = layout.meals[slot];
+    if (!band) continue;
+    const size = band.width > layout.width * .75 ? 'band' : 'cell';
+    const box = size === 'band'
+      ? fitRight(layout, usableArea(layout, band), aspect, PLATE_MAX.band, PLATE_MIN.band, taken, 'center')
+      : fitBelowText(layout, usableArea(layout, band), aspect, taken);
+    if (box) { placement.plates[slot] = box; taken.push(box); }
+  }
+  if (mascot && !placement.character) mascotIn(ART_SECTIONS);
+  return Object.keys(placement.plates).length || placement.character ? placement : undefined;
 }

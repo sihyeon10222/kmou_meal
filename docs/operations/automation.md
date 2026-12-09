@@ -9,7 +9,7 @@ Story와 게시물은 독립적으로 실행됩니다. 주말 대상 학식·교
 
 Story 실행 결과는 Actions Summary와 `.run.json`에 남습니다. 실패는 `fetch`·`render`·`publish` 단계로 구분하고, 정상 빈 식단 게시도 표시합니다. 게시 후 기록 저장/활성 Story 확인에 실패하면 `published`와 게시물 ID를 보존하고 경고를 남깁니다. 이 경고도 확인이 필요하므로 CLI는 종료 코드 1을 반환합니다. 성공/경고 항목을 포함한 전체 배치를 다시 실행하면 중복 게시되므로 실패한 식당만 선택하세요. 게시 응답이 유실된 경우에는 계정과 `.publish.json`부터 확인하세요.
 
-AI 음식 장식의 적용·생략·실패도 Actions Summary의 `AI 장식` 열과 `.run.json`의 `art`에 남습니다. AI 실패 시 기본 식단 Story가 게시되면 결과를 경고로 표시하되 CLI 종료 코드는 바꾸지 않습니다. 이 경우 이미 게시된 Story를 다시 실행하면 중복 게시됩니다. `.art.json`에서 실패 사유와 호출/캐시 횟수를 확인하고, Cloudflare 오류는 `cloudflareError`의 단계·모델·HTTP 상태·오류 코드·`cf-ray` 요청 ID와 `responseBody` 원문으로 조사하세요. 원문은 비밀값을 가린 뒤 저장되며 Actions 실행 로그와 `.run.json`의 `art.cloudflareError`에서도 확인할 수 있습니다.
+음식 그림의 적용·생략·실패도 Actions Summary의 `음식 그림` 열과 `.run.json`의 `art`에 남습니다. 보관함에 그림이 없어 해양이로 채운 끼니는 표 아래 **보관함에 그림이 없는 끼니** 목록에 나오며, 다음에 만들 그림 목록으로 씁니다. 그림 실패 시 기본 식단 Story가 게시되면 결과를 경고로 표시하되 CLI 종료 코드는 바꾸지 않습니다. 이 경우 이미 게시된 Story를 다시 실행하면 중복 게시됩니다. `.art.json`에서 실패 사유와 호출/캐시 횟수를 확인하고, `generate` 모드에서 생긴 Cloudflare 오류는 `cloudflareError`의 단계·모델·HTTP 상태·오류 코드·`cf-ray` 요청 ID와 `responseBody` 원문으로 조사하세요. 원문은 비밀값을 가린 뒤 저장되며 Actions 실행 로그와 `.run.json`의 `art.cloudflareError`에서도 확인할 수 있습니다.
 
 cron-job.org에서 시간대를 **Asia/Seoul**, 메서드를 **POST**로 설정합니다. Daily 예약은 매일 22:00, Weekly 예약은 요일 전체를 선택해 매일 18:00에 실행합니다. Daily는 날짜를 비워 호출하면 한국시간 내일 식단을 게시하므로 예약 시각을 22:00으로 두어야 합니다. 기존 세 예약 작업은 비활성화하고 Daily·Weekly 두 작업만 사용합니다.
 

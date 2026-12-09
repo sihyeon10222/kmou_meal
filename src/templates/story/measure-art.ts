@@ -14,8 +14,8 @@ export function measureStoryArt(): StoryArtLayout {
       for (const r of range.getClientRects()) obstacles.push(rect(r));
     }
   }
-  const meals: Partial<Record<'lunch' | 'dinner', { x: number; y: number; width: number; height: number }>> = {};
-  for (const key of ['lunch', 'dinner'] as const) {
+  const meals: StoryArtLayout['meals'] = {};
+  for (const key of ['breakfast', 'lunch', 'dinner', 'western', 'set-meal', 'ramen', 'snack'] as const) {
     const element = document.querySelector(`.meal.${key}`);
     if (element) meals[key] = rect(element.getBoundingClientRect());
   }
