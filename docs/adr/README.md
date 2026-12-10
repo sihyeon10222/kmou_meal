@@ -10,3 +10,5 @@
 | [0004](0004-optional-ai-decoration.md) | AI 음식 일러스트는 게시를 막지 않는 선택적 장식 | 채택 |
 | [0005](0005-layered-architecture.md) | 계층형 구조와 브라우저/Node.js 경계 | 채택 |
 | [0006](0006-food-illustration-library.md) | Story 음식 그림은 미리 만든 보관함에서만 고르고, 끼니 띠에 접시로 놓음 | 채택 |
+| [0007](0007-gemini-api-for-missing-dishes.md) | 보관함에 없는 음식은 Gemini API로 한 번만 그려 쌓음 | 채택 |
+| [0008](0008-wave-mascot-poses.md) | 물결 위 해양이 자세는 Gemini 앱에서 한 번 그려 저장소에 둠 | 채택 |

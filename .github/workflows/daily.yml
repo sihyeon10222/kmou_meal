@@ -21,14 +21,15 @@ on:
         type: boolean
         default: false
       art:
-        description: '음식 그림 (library: 보관함만 / generate: 보관함에 없으면 Workers AI로 생성 / cache: 저장된 AI 그림만 / off: 제외)'
+        description: '음식 그림 (generate: 보관함에 없으면 Gemini로 한 번 그려 저장 / library: 보관함만 / cache: 저장된 Workers AI 그림만 / off: 제외)'
         type: choice
-        options: [library, generate, cache, off]
-        default: library
+        options: [generate, library, cache, off]
+        default: generate
 
 permissions:
   actions: read
   contents: read
+  issues: write
 
 concurrency:
   group: kmou-instagram-story
@@ -59,7 +60,11 @@ jobs:
           PREVIEW: ${{ inputs.preview }}
           RESTAURANT: ${{ inputs.restaurant }}
           MEAL: ${{ inputs.meal }}
-          STORY_ART_MODE: ${{ inputs.art || 'library' }}
+          STORY_ART_MODE: ${{ inputs.art || 'generate' }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_IMAGES_PER_RUN: ${{ vars.GEMINI_IMAGES_PER_RUN }}
+          GEMINI_MONTHLY_BUDGET_USD: ${{ vars.GEMINI_MONTHLY_BUDGET_USD }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           IG_ACCESS_TOKEN: ${{ secrets.IG_ACCESS_TOKEN }}

@@ -21,8 +21,7 @@ export interface FoodLibrary {
   find(id: string): FoodLibraryEntry | undefined;
   image(id: string): Promise<Buffer>;
 }
-/** Longest side of a bundled picture; a plate is shown at up to 600 px wide. */
-export const FOOD_LIBRARY_SIZE = 640;
+export { FOOD_LIBRARY_SIZE } from './image-processing.js';
 /** A listed name this short is matched only exactly: "라면" or "우동" inside a longer name is often a side. */
 const FAMILY_MIN_LENGTH = 3;
 const ROLE_RANK: Record<FoodRole, number> = { main: 0, soup: 1, side: 2 };
@@ -106,4 +105,26 @@ export function bundledFoodLibrary(): Promise<FoodLibrary> {
   ));
   bundled.catch(() => { bundled = undefined; });
   return bundled;
+}
+
+/**
+ * The bundled library plus pictures drawn on earlier runs. A drawn picture loses any name the bundled
+ * library already claims, and is dropped when no name is left, so the bundled pictures always win.
+ */
+export function extendFoodLibrary(base: FoodLibrary, extra: readonly FoodLibraryEntry[], read: (id: string) => Promise<Buffer>): FoodLibrary {
+  const taken = new Set(base.entries.flatMap(entry => entry.names.map(menuKey)));
+  const ids = new Set(base.entries.map(entry => entry.id));
+  const added: FoodLibraryEntry[] = [];
+  for (const entry of extra) {
+    if (ids.has(entry.id)) continue;
+    const names = entry.names.filter(name => { const key = menuKey(name); return key && !taken.has(key); });
+    if (!names.length) continue;
+    names.forEach(name => taken.add(menuKey(name)));
+    ids.add(entry.id);
+    const { id, name, looks, source, role } = entry;
+    added.push({ id, name, looks, names, source, ...(role ? { role } : {}) });
+  }
+  if (!added.length) return base;
+  const own = new Set(added.map(entry => entry.id));
+  return createFoodLibrary([...base.entries, ...added], id => own.has(id) ? read(id) : base.image(id));
 }

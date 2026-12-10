@@ -142,7 +142,15 @@ test('verifies text margins, safe area and content balance of the shared meal ba
       }
       rows.slice(1).forEach((row, index) => close(row.box.top - rows[index]!.box.bottom, 0, 'bands touch'));
       if (columns === 2) close(layout.meals[1]!.box.left - layout.meals[0]!.box.right, 0, 'two corners share one band');
-      if (columns === 2 || data.sections.every(section => !section.items.length)) rows.forEach(row => close(row.box.height, rows[0]!.box.height, 'cafeteria and empty rows have equal heights'));
+      if (data.sections.every(section => !section.items.length)) rows.forEach(row => close(row.box.height, rows[0]!.box.height, 'empty rows have equal heights'));
+      else if (columns === 2) {
+        // Cafeteria rows grow with their longest menu and keep the same room under it for the plates.
+        const rooms = rows.flatMap((row, r) => {
+          const menus = layout.meals.slice(r * 2, r * 2 + 2).filter((_, i) => data.sections[r * 2 + i]!.items.length);
+          return menus.length ? [row.box.bottom - Math.max(...menus.map(meal => meal.content.bottom))] : [];
+        });
+        rooms.forEach(room => close(room, rooms[0]!, 'cafeteria rows keep equal room under their menus'));
+      }
       else {
         const contentHeights = rows.map((_, index) => Math.max(...layout.meals.slice(index * columns, (index + 1) * columns).map(meal => meal.content.bottom - meal.content.top)));
         // A short menu's band is lifted to exactly 380px so its picture fits; the rest share the height by content.

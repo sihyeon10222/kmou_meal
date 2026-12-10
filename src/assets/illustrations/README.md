@@ -4,8 +4,17 @@
 15 expression and pose variants of it; each Story is dealt one of the 16 by date and restaurant
 (`src/renderer/art/mascot.ts`).
 
-- The mascot is never sent to a generative model. It is only trimmed, resized with its aspect ratio kept, and
-  composited locally.
+- `haeyangi-wave/` holds 11 poses of 해양이 in the water (a rubber ring, a surfboard, a paper boat, a jump, a
+  telescope, a snorkel, a bowl of ramen, a fishing rod, a duck ring, a shell, a dolphin). One swims on a wave of
+  every Story that has no band mascot (`src/renderer/art/wave-mascot.ts`).
+- The band mascot and its variants are never sent to a generative model; they are only trimmed, resized and
+  composited locally. The wave poses are the one exception, at the owner's request: each was drawn in December 2026
+  in the Gemini app (web, free tier, not the API) from the original as reference, one pose per chat, on a flat
+  magenta background. `npx tsx scripts/illustrations/haeyangi-wave.ts --inbox=output/haeyangi-wave
+  --sheet=output/haeyangi-wave/sheet.jpg` cuts `<pose>.png` originals into the WebP files and writes a sheet on
+  light and navy bands. The originals are not kept in the repository. A new pose needs its file, an entry in
+  `WAVE_POSES` (where the water crosses it, how much shows above it, how far it may sink) and a look at the sheet
+  and a few rendered Stories.
 - The variants are drawn from the original by `npx tsx scripts/illustrations/haeyangi-variants.ts`: new eyes and
   mouth over the flat face colour, for some a redrawn right arm, a slight lean or different accent marks. Do not
   edit the WebP files by hand; change the script and run it again. `--sheet=output/haeyangi` also writes contact

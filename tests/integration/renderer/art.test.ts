@@ -9,7 +9,7 @@ import { artMenus, createStoryArt, validateSelection, foodPrompt } from '../../.
 import { artMode } from '../../../src/domain/art.js';
 import { cutOutBackdrop } from '../../../src/renderer/art/image-processing.js';
 import {
-  MASCOT_MAX, MASCOT_MIN, PLATE_MAX, PLATE_MIN, findArtPlacement, intersects, type ArtSlot, type StoryArtLayout,
+  MASCOT_MAX, MASCOT_MIN, PLATE_MAX, PLATE_MIN, findArtPlacement, intersects, type ArtRect, type ArtSlot, type StoryArtLayout,
 } from '../../../src/templates/story/art-placement.js';
 import { createStoryRenderer } from '../../../src/renderer/story-renderer.js';
 import { storyDesignData } from '../../fixtures/design/story-design.js';
@@ -17,8 +17,12 @@ import { parseCliOptions } from '../../../src/commands/options.js';
 import { safeError } from '../../../src/utils/safe-error.js';
 import { PLATE_SHADOW, cleanCutout, plateAspect, renderPlate } from '../../../src/renderer/art/plate-compositor.js';
 import { MASCOTS, MASCOT_FRAME, mascotFor } from '../../../src/renderer/art/mascot.js';
+import { WAVE_POSE_NAMES, wavePicture, wavePoseFor } from '../../../src/renderer/art/wave-mascot.js';
+import { findWaveSpot, waterLine, type WavePose } from '../../../src/templates/story/wave-placement.js';
+import { waveEdge } from '../../../src/templates/common/wave.js';
 import { assetUrl } from '../../../src/config/paths.js';
-import { FOOD_LIBRARY_SIZE, bundledFoodLibrary, createFoodLibrary, menuKey, type FoodLibraryEntry } from '../../../src/renderer/art/food-library.js';
+import { FOOD_LIBRARY_SIZE, bundledFoodLibrary, createFoodLibrary, extendFoodLibrary, menuKey, type FoodLibraryEntry } from '../../../src/renderer/art/food-library.js';
+import type { FoodPainter } from '../../../src/renderer/art/decorate.js';
 
 // Three full-width bands as a residence Story renders them; the menu text runs down the left.
 const layout: StoryArtLayout = {
@@ -109,7 +113,7 @@ const cornerLayout: StoryArtLayout = {
 };
 const corners = ['western', 'set-meal', 'ramen', 'snack'] as const satisfies readonly ArtSlot[];
 
-test('snack-bar plates take the empty lower right of their own cell, smaller in a tight cell and none in a full one', () => {
+test('snack-bar plates sit in the middle of their own cell under the menu, smaller in a tight cell and none in a full one', () => {
   const fit = findArtPlacement(cornerLayout, corners.map(slot => ({ slot, aspect: .8 })), MASCOT)!;
   assert.deepEqual(Object.keys(fit.plates), ['set-meal', 'ramen', 'snack'], 'the cutlet corner has no room');
   for (const corner of ['set-meal', 'ramen', 'snack'] as const) {
@@ -119,11 +123,38 @@ test('snack-bar plates take the empty lower right of their own cell, smaller in 
     assert.ok(box.y + box.height <= 1880, `${corner} plate clears the bottom margin`);
     assert.ok(cornerLayout.obstacles.every(obstacle => !intersects(box, obstacle, 16)), `${corner} plate keeps 16px from text and labels`);
   }
-  const ramen = fit.plates.ramen!, cell = cornerLayout.meals.ramen!;
-  assert.ok(ramen.width >= 440, 'an empty cell gets a plate nearly as wide as the cell');
-  assert.ok(Math.abs(ramen.x + ramen.width / 2 - (cell.x + 64 + (cell.width - 64 - 24) / 2)) <= 2, 'centred across the cell, not pushed right');
+  const ramen = fit.plates.ramen!, snack = fit.plates.snack!;
+  assert.equal(ramen.width, PLATE_MAX.cell, 'an empty cell gets the largest plate');
+  assert.equal(snack.width, ramen.width, 'the two roomy cells share one size');
+  for (const corner of ['ramen', 'snack'] as const) {
+    const box = fit.plates[corner]!, cell = cornerLayout.meals[corner]!;
+    assert.ok(Math.abs(box.x + box.width / 2 - (cell.x + cell.width / 2)) <= 1, `${corner} plate is centred across its cell, not pushed right`);
+  }
+  assert.equal(ramen.y + ramen.height, snack.y + snack.height, 'plates of one row line up');
   assert.ok(fit.plates['set-meal']!.width < ramen.width, 'a tighter cell gets a smaller plate instead of moving text');
   assert.equal(fit.character, undefined, 'the full cutlet cell has no room for the mascot either');
+});
+
+test('a snack-bar plate stays centred when its room is only a fraction of a pixel taller than the plate', () => {
+  // The ramen menu ends at y 1590.27, so the plate may start no higher than 1606.27 and no lower than 1609.
+  const tight: StoryArtLayout = { ...cornerLayout, obstacles: [{ x: 64, y: 1200, width: 370, height: 390.27 }] };
+  const box = findArtPlacement(tight, [{ slot: 'ramen', aspect: .94 }])!.plates.ramen!;
+  assert.equal(box.width, 288);
+  assert.equal(box.x + box.width / 2, 270, 'centred, not moved to the right edge');
+  assert.ok(box.y >= 1606.27 && box.y + box.height <= 1880);
+});
+
+test('plates are as large as their room allows, but all except the tightest share one size', () => {
+  const sizes = (layoutUsed: StoryArtLayout, slots: readonly ArtSlot[]) =>
+    Object.values(findArtPlacement(layoutUsed, slots.map(slot => ({ slot, aspect: .8 })))!.plates).map(box => box.width);
+  // Breakfast has one line and the least room; lunch and dinner end up the same size.
+  const [breakfast, lunch, dinner] = sizes(staffLayout, ['breakfast', 'lunch', 'dinner']);
+  assert.equal(lunch, dinner);
+  assert.ok(breakfast! <= lunch!);
+  // Two plates always match.
+  const pair = sizes(staffLayout, ['breakfast', 'lunch']);
+  assert.equal(pair[0], pair[1]);
+  assert.ok(sizes(layout, ['lunch']).every(width => width === PLATE_MAX.band), 'a lone plate takes all its room');
 });
 
 test('a plate is the cut-out dish over a soft shadow, filling its box', async () => {
@@ -151,9 +182,16 @@ test('chroma removal preserves opaque plate whites; invalid backgrounds are reje
   await assert.rejects(cutOutBackdrop(await sharp({ create: { width: 512, height: 512, channels: 3, background: 'white' } }).png().toBuffer()));
 });
 
-test('every breakfast but the dormitory set menu gets a picture; empty and closed meals get none', () => {
+/** Lunch and dinner only: the two restaurants share these design menus, and the tests below count two plates. */
+function lunchAndDinner(restaurant: 'dormitory' | 'teacher') {
+  const data = storyDesignData(restaurant);
+  data.sections = data.sections.filter(section => section.key !== 'breakfast');
+  return data;
+}
+
+test('every meal of the three-meal cafeterias gets a picture; empty and closed meals get none', () => {
   assert.deepEqual(Object.keys(artMenus(storyDesignData('badaro'))), ['breakfast', 'lunch', 'dinner']);
-  assert.deepEqual(Object.keys(artMenus(storyDesignData('dormitory'))), ['lunch', 'dinner']);
+  assert.deepEqual(Object.keys(artMenus(storyDesignData('dormitory'))), ['breakfast', 'lunch', 'dinner']);
   assert.deepEqual(Object.keys(artMenus(storyDesignData('teacher'))), ['breakfast', 'lunch', 'dinner']);
   assert.deepEqual(Object.keys(artMenus(storyDesignData('teacher', 'normal', 'breakfast'))), ['breakfast']);
   assert.deepEqual(Object.keys(artMenus(storyDesignData('snack'))), [...corners]);
@@ -186,7 +224,7 @@ test('the library alone decorates a Story: no AI, a plate for every known meal, 
   assert.equal(all.report.mascot, undefined);
   const none = await createStoryArt({ mode: 'library' }).decorate(storyDesignData('dormitory'), layout, await plainBase());
   assert.equal(none.report.status, 'applied', 'without any picture the mascot still decorates the Story');
-  assert.deepEqual(none.report.missing!.map(dish => dish.meal), ['lunch', 'dinner']);
+  assert.deepEqual(none.report.missing!.map(dish => dish.meal), ['breakfast', 'lunch', 'dinner']);
   const blocked = await createStoryArt({ mode: 'library', library: libraryOf(breakfast) }).decorate(data, { ...layout, obstacles: [{ x: 0, y: 0, width: 1080, height: 1920 }] }, await plainBase());
   assert.equal(blocked.report.reason, 'insufficient-space');
   assert.equal(blocked.image, undefined);
@@ -228,32 +266,30 @@ test('with Workers AI enabled, selections and images are reused offline and a mi
   try {
     // Two restaurants are dealt different mascots, so the comparison below pins one.
     const art = createStoryArt({ mode: 'generate', cacheDir, ai, mascot: 'classic' });
-    const first = await art.decorate(storyDesignData('dormitory'), layout, base);
+    const first = await art.decorate(lunchAndDinner('dormitory'), layout, base);
     assert.equal(first.report.status, 'applied');
     assert.deepEqual(first.report.selected!.map(dish => dish.source), ['generated', 'generated']);
     assert.equal(images, 2); assert.equal(selections, 1);
-    // The staff restaurant also pictures its breakfast; compare only the two meals the dormitory has.
-    const staff = storyDesignData('teacher');
-    staff.sections = staff.sections.filter(section => section.key !== 'breakfast');
+    const staff = lunchAndDinner('teacher');
     const cached = await createStoryArt({ mode: 'cache', cacheDir, mascot: 'classic' }).decorate(staff, layout, base);
     assert.equal(cached.report.status, 'applied');
     assert.equal(cached.report.cacheHits, 3); assert.equal(cached.report.imageCalls, 0);
     assert.deepEqual(cached.image, first.image);
     const selectionFile = join(cacheDir, 'selections', (await readdir(join(cacheDir, 'selections')))[0]!);
     await writeFile(selectionFile, JSON.stringify({ ...JSON.parse(await readFile(selectionFile, 'utf8')), dinner: null }));
-    const incomplete = await createStoryArt({ mode: 'cache', cacheDir }).decorate(storyDesignData('dormitory'), layout, base);
+    const incomplete = await createStoryArt({ mode: 'cache', cacheDir }).decorate(lunchAndDinner('dormitory'), layout, base);
     assert.deepEqual(incomplete.report.missing!.map(dish => dish.reason), ['selection-cache-miss', 'selection-cache-miss']);
-    const repaired = await art.decorate(storyDesignData('dormitory'), layout, base);
+    const repaired = await art.decorate(lunchAndDinner('dormitory'), layout, base);
     assert.deepEqual(Object.keys(repaired.report.placement!.plates), ['lunch', 'dinner']);
     assert.equal(images, 2); assert.equal(selections, 2);
-    const different = storyDesignData('dormitory');
-    different.sections[1]!.items = ['닭갈비'];
+    const different = lunchAndDinner('dormitory');
+    different.sections.find(section => section.key === 'lunch')!.items = ['닭갈비'];
     const miss = await createStoryArt({ mode: 'cache', cacheDir, ai }).decorate(different, layout, base);
     assert.deepEqual(miss.report.missing!.map(dish => dish.reason), ['selection-cache-miss', 'selection-cache-miss']);
     assert.equal(images, 2); assert.equal(selections, 2);
     // Only where no account is configured, so the test never reaches Cloudflare.
     if (!cloudflareConfig()) {
-      const unconfigured = await createStoryArt({ mode: 'generate', cacheDir: join(cacheDir, 'empty') }).decorate(storyDesignData('dormitory'), layout, base);
+      const unconfigured = await createStoryArt({ mode: 'generate', cacheDir: join(cacheDir, 'empty') }).decorate(lunchAndDinner('dormitory'), layout, base);
       assert.deepEqual(unconfigured.report.missing!.map(dish => dish.reason), ['missing-cloudflare-config', 'missing-cloudflare-config']);
     }
   } finally { await rm(cacheDir, { recursive: true, force: true }); }
@@ -490,6 +526,9 @@ test('every bundled food picture exists, is cut out, and no two pictures claim t
   }
   const files = (await readdir(assetUrl('illustrations/food/'))).filter(name => name.endsWith('.webp')).map(name => name.replace('.webp', ''));
   assert.deepEqual(files.sort(), library.entries.map(entry => entry.id).sort(), 'no picture without a list entry');
+  // The dormitory breakfast lists cereal first, but the toast is the plate of that meal.
+  assert.equal(library.pick(['우유or두유/시리얼', '셀프토스트&버터/딸기잼', '계란후라이', '야채샐러드&소스', '바나나'])?.entry.id, 'butter-toast');
+  assert.equal(library.pick(['우유/시리얼'])?.entry.id, 'cereal');
 });
 
 test('a menu name finds its picture without AI; sauces, sides and spacing are ignored', async () => {
@@ -562,7 +601,7 @@ test('with Workers AI enabled, library pictures come first and a model link coun
   };
   const base = await plainBase();
   try {
-    const data = storyDesignData('dormitory'), menus = artMenus(data);
+    const data = lunchAndDinner('dormitory'), menus = artMenus(data);
     const stew = libraryEntry('stew', `${menus.lunch![0]!}&소스`), ribs = libraryEntry('ribs', '식단에없는이름');
     const first = await createStoryArt({ mode: 'generate', cacheDir, ai, library: libraryOf(stew) }).decorate(data, layout, base);
     assert.equal(first.report.status, 'applied');
@@ -599,4 +638,137 @@ test('the description request offers the library pictures, so linking costs no e
   assert.deepEqual(description.response_format.json_schema.properties.lunch!.properties.library!.enum, ['jeyuk-bokkeum', 'none']);
   assert.ok(!JSON.stringify(bodies[FOOD_SELECTION_MODEL]).includes('jeyuk-bokkeum'), 'choosing the main dish does not see the library');
   assert.deepEqual(validateSelection({ lunch: { ...selected.lunch, library: 'none' } }, { lunch: ['밥', '미나리제육볶음'] })[0]!.library, undefined);
+});
+
+test('with a painter, a dish the library and its links lack is drawn and placed; a spent budget leaves the mascot', async () => {
+  const cacheDir = await mkdtemp(join(tmpdir(), 'story-art-painter-')), downDir = await mkdtemp(join(tmpdir(), 'story-art-down-'));
+  const ai = { select: async (menus: Record<string, string[]>) => choose(menus), image: refuse };
+  const painted: string[] = [];
+  const painter = (skip: boolean): FoodPainter => ({
+    async paint(dish) {
+      painted.push(dish.item);
+      if (skip) return { skipped: 'image-budget' };
+      return { picture: await cleanCutout(await cutOutBackdrop(await generatedPlate())), entry: libraryEntry('g-drawn', dish.item), cost: 0.035 };
+    },
+  });
+  const base = await plainBase();
+  try {
+    const data = lunchAndDinner('dormitory'), menus = artMenus(data);
+    const stew = libraryEntry('stew', menus.lunch![0]!);
+    const drawn = await createStoryArt({ mode: 'generate', cacheDir, ai, library: libraryOf(stew), painter: painter(false), mascot: 'classic' }).decorate(data, layout, base);
+    assert.equal(drawn.report.status, 'applied');
+    assert.deepEqual(drawn.report.selected!.map(dish => [dish.source, dish.library]), [['library:stew', undefined], ['generated', 'g-drawn']]);
+    assert.equal(drawn.report.imageCost, 0.035);
+    assert.deepEqual(painted, [menus.dinner![1]], 'only the dish the library lacks is painted');
+    assert.ok(drawn.report.placement!.plates.dinner);
+
+    const spent = await createStoryArt({ mode: 'generate', cacheDir, ai, library: libraryOf(stew), painter: painter(true), mascot: 'classic' }).decorate(data, layout, base);
+    assert.deepEqual(spent.report.missing!.map(dish => [dish.meal, dish.reason]), [['dinner', 'image-budget']]);
+    assert.ok(spent.report.placement!.character, 'the mascot fills the meal');
+
+    const down = { select: async () => { throw new CloudflareAiError('Workers AI down', { status: 503 } as never); }, image: refuse };
+    const failing = await createStoryArt({ mode: 'generate', cacheDir: downDir, ai: down, library: libraryOf(stew), painter: painter(false), mascot: 'classic' }).decorate(data, layout, base);
+    assert.equal(failing.report.status, 'applied', 'the library plates still go out');
+    assert.deepEqual(failing.report.selected!.map(dish => dish.source), ['library:stew']);
+    assert.deepEqual(failing.report.missing!.map(dish => dish.reason), ['image-failed']);
+  } finally { await Promise.all([cacheDir, downDir].map(dir => rm(dir, { recursive: true, force: true }))); }
+});
+
+test('pictures drawn on earlier runs join the library, but never take a name a bundled picture has', async () => {
+  const base = createFoodLibrary([libraryEntry('jeyuk', '제육볶음')], async () => Buffer.from('bundled'));
+  const library = extendFoodLibrary(base, [
+    { ...libraryEntry('g-udon', '우동장국'), cost: 0.035 } as FoodLibraryEntry,
+    libraryEntry('g-jeyuk', '제육볶음'),
+    libraryEntry('jeyuk', '다른이름'),
+  ], async id => Buffer.from(`stored ${id}`));
+  assert.deepEqual(library.entries.map(entry => entry.id), ['jeyuk', 'g-udon']);
+  assert.equal(library.match('미니우동장국')!.id, 'g-udon');
+  assert.equal(library.match('미나리제육볶음')!.id, 'jeyuk');
+  assert.equal((await library.image('g-udon')).toString(), 'stored g-udon');
+  assert.equal((await library.image('jeyuk')).toString(), 'bundled');
+  assert.equal(extendFoodLibrary(base, [], async () => Buffer.alloc(0)), base);
+});
+
+
+const POSE: WavePose = { aspect: 1.2, water: .85, rise: 150, lean: .5 };
+const allPlated = { breakfast: { x: 640, y: 360, width: 380, height: 260 }, lunch: { x: 560, y: 830, width: 460, height: 420 }, dinner: { x: 560, y: 1400, width: 460, height: 440 } };
+
+test('the water line follows the drawn wave: crests at 45 + 180k, troughs halfway, 23 px above the band', () => {
+  assert.equal(waveEdge(0), 12);
+  assert.equal(waveEdge(45), 3);
+  assert.equal(waveEdge(135), 21);
+  assert.equal(waveEdge(45 + 180 * 3), 3);
+  assert.equal(waterLine(layout.meals.lunch!, 45), 770 - 23 + 3);
+});
+
+test('해양이 swims on a wave between meals clear of text and plates, the header corner only without room, the same spot every time', () => {
+  const plates = Object.values(allPlated);
+  const places = new Set<string>();
+  for (let seed = 0; seed < 64; seed++) {
+    const spot = findWaveSpot(layout, plates, POSE, seed)!;
+    assert.ok(spot, `seed ${seed} finds a spot`);
+    assert.deepEqual(findWaveSpot(layout, plates, POSE, seed), spot, 'a re-render lands in the same spot');
+    places.add(spot.place === 'header' ? 'header' : spot.slot);
+    const shown = spot.visible;
+    assert.ok(shown.x >= 24 && shown.x + shown.width <= 1056, 'inside the page margins');
+    const band = layout.meals[spot.slot]!;
+    const water = waterLine(band, spot.pivot.x);
+    assert.ok(spot.pivot.y <= Math.round(water) && spot.pivot.y > water - 20, 'the pose floats at the water line');
+    assert.ok(Math.abs(spot.angle) <= 12, 'it leans with the wave, not over');
+    assert.ok(shown.y < spot.pivot.y - 100, 'most of it shows above the water');
+    if (spot.place === 'wave') {
+      assert.notEqual(spot.slot, 'breakfast', 'the wave under the header is the header corner, not a wave slot');
+      assert.ok(layout.obstacles.every(o => !intersects(shown, o)), `seed ${seed} keeps clear of the menu text`);
+    } else assert.ok(shown.x + shown.width > 1000, 'the header spot is the top right');
+  }
+  assert.deepEqual([...places].sort(), ['dinner', 'lunch'], 'both waves between meals are used, and the header never while they have room');
+  assert.equal(findWaveSpot(layout, plates, POSE, 3, true)!.place, 'header', 'the snack bar always takes the header');
+  // Text everywhere above the waves leaves only the header.
+  const crowded = { ...layout, obstacles: [...layout.obstacles, { x: 0, y: 560, width: 1080, height: 200 }, { x: 0, y: 1120, width: 1080, height: 200 }] };
+  for (let seed = 0; seed < 8; seed++) assert.equal(findWaveSpot(crowded, plates, POSE, seed)!.place, 'header');
+});
+
+test('wave poses are dealt per date: stable, distinct within a day, all of them within three days', () => {
+  const restaurants = ['dormitory', 'badaro', 'teacher', 'snack'] as const;
+  assert.deepEqual(wavePoseFor({ targetDate: '2026-12-09', restaurant: 'teacher' }), wavePoseFor({ targetDate: '2026-12-09', restaurant: 'teacher' }));
+  const seen = new Set<string>();
+  for (const date of ['2026-12-09', '2026-12-10', '2026-12-11']) {
+    const day = restaurants.map(restaurant => wavePoseFor({ targetDate: date, restaurant }).pose);
+    assert.equal(new Set(day).size, restaurants.length, `${date} repeats a pose`);
+    day.forEach(pose => seen.add(pose));
+  }
+  assert.equal(seen.size, WAVE_POSE_NAMES.length);
+});
+
+test('every wave pose exists and is cut out', async () => {
+  for (const name of WAVE_POSE_NAMES) {
+    const { image, pose } = await wavePicture(name);
+    const { data, info } = await sharp(image).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+    assert.ok(Math.max(info.width, info.height) <= 640 && pose.aspect > .5 && pose.aspect < 2, name);
+    assert.equal(data[3], 0, `${name} has a transparent corner`);
+    let painted = 0;
+    for (let i = 3; i < data.length; i += 4) if (data[i]! > 200) painted++;
+    assert.ok(painted > info.width * info.height * .3, `${name} is drawn`);
+  }
+});
+
+test('a Story without the band mascot shows 해양이 on a wave; with it, or switched off, none', async () => {
+  const data = storyDesignData('badaro'), menus = artMenus(data), base = await plainBase();
+  const library = libraryOf(libraryEntry('b', menus.breakfast![1]!), libraryEntry('l', menus.lunch![0]!), libraryEntry('d', menus.dinner![1]!));
+  const plated = await createStoryArt({ mode: 'library', library }).decorate(data, layout, base);
+  assert.equal(plated.report.mascot, undefined);
+  const wave = plated.report.wave!;
+  assert.equal(wave.pose, wavePoseFor(data.request).pose);
+  // A dish fills the ellipse in its box: the pose may use the empty corners, never the ellipse.
+  const offPlate = (box: ArtRect, plate: ArtRect) => {
+    const cx = plate.x + plate.width / 2, cy = plate.y + plate.height / 2;
+    const x = Math.max(box.x, Math.min(cx, box.x + box.width)), y = Math.max(box.y, Math.min(cy, box.y + box.height));
+    return ((x - cx) / (plate.width / 2)) ** 2 + ((y - cy) / (plate.height / 2)) ** 2 >= 1;
+  };
+  assert.ok(Object.values(plated.report.placement!.plates).every(plate => offPlate(wave.spot.visible, plate)), 'the pose keeps off the plates');
+  const off = await createStoryArt({ mode: 'library', library, waveMascot: false }).decorate(data, layout, base);
+  assert.equal(off.report.wave, undefined);
+  assert.notDeepEqual(off.image, plated.image);
+  const missing = await createStoryArt({ mode: 'library', library: libraryOf(libraryEntry('b', menus.breakfast![1]!)) }).decorate(data, layout, base);
+  assert.ok(missing.report.mascot && !missing.report.wave, 'one 해양이 per Story: the band mascot rules out the wave pose');
 });

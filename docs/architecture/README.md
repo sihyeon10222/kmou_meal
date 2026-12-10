@@ -22,7 +22,7 @@ commands/main.ts
 | `src/commands` | CLI 진입점과 옵션 파싱. `.env`는 여기서만 읽습니다. | 전체 |
 | `src/config` | 환경변수 검증, 게시 설정, 자산 경로 | `domain`, `utils` |
 | `src/services` | Story·주간 피드의 실행 정책(조회·skip·재게시·순서·기록) | `clients`, `renderer`, `domain`, `utils`, `config` |
-| `src/clients` | 외부 시스템 연동(학교, Instagram, Supabase, Cloudflare, GitHub) | `domain`, `utils`, `config` |
+| `src/clients` | 외부 시스템 연동(학교, Instagram, Supabase, Cloudflare, Google Gemini, GitHub) | `domain`, `utils`, `config` |
 | `src/renderer` | Playwright 브라우저 수명, 템플릿 주입, 스크린샷·Sharp 후처리 | `templates`, `domain`, `utils`, `config`, `clients/cloudflare` |
 | `src/templates` | HTML 문자열·CSS와 `page.evaluate`로 브라우저 안에서 실행하는 레이아웃 코드 | `templates`, `domain` |
 | `src/domain` | 데이터 계약과 순수 계산(날짜, 주간 완성 판정) | `domain` |
@@ -42,13 +42,14 @@ kmou_meal/
 │   ├── commands/            # main(story·feed) · options · check-setup · fetch-menu
 │   ├── config/              # env · publishing · paths
 │   ├── services/
-│   │   ├── story/           # execute · run · modes · data · post · summary
+│   │   ├── story/           # execute · run · modes · data · post · summary · food-painter(보관함에 없는 음식을 Gemini로 그려 저장·비용 상한) · notifications(Gemini 그림 비용 이슈 알림)
 │   │   └── weekly/          # execute · run · fetch · snapshot · caption · post · notifications
 │   ├── clients/
 │   │   ├── kmou/            # transport(재시도) · residence(기숙사·승선) · coop(학식·교직원)
 │   │   ├── instagram/       # Graph API 게시·검증·삭제
-│   │   ├── supabase/        # 이미지 업로드·게시 기록·잠금
+│   │   ├── supabase/        # storage(이미지 업로드·게시 기록·잠금) · food-store(Gemini로 그린 음식 그림·월 지출)
 │   │   ├── cloudflare/      # Workers AI 메인 메뉴 선택·음식 설명·이미지 생성
+│   │   ├── google/          # Gemini API 음식 사진 생성(Nano Banana 3)·토큰 비용 계산
 │   │   ├── github/          # 운영 알림용 Issues API
 │   │   └── publishing.ts    # 게시 클라이언트 지연 조립
 │   ├── renderer/
@@ -56,14 +57,14 @@ kmou_meal/
 │   │   ├── assets.ts        # 템플릿 읽기·폰트 base64 캐시
 │   │   ├── jpeg.ts          # 게시 이미지 공통 JPEG 설정
 │   │   ├── story-renderer.ts · weekly-renderer.ts
-│   │   └── art/             # decorate · food-library · mascot · cache · image-processing · plate-compositor
+│   │   └── art/             # decorate · food-library · mascot · wave-mascot · cache · image-processing · plate-compositor
 │   ├── templates/
 │   │   ├── story/           # html · template.html · layout · measure-art · art-placement · styles/
 │   │   ├── weekly/          # html · layout · styles.css
 │   │   └── common/          # design.css(디자인 토큰·공통 컴포넌트) · wave(물결 경계 SVG) · escape-html
 │   ├── domain/              # menu · story · weekly · publishing · art · dates · restaurants · weekly-completion
 │   ├── utils/               # safe-error · http(재시도 판정·Retry-After) · settle(동시 작업을 모두 기다린 뒤 첫 실패 전달)
-│   └── assets/              # fonts/ · illustrations/ (해양이 원본 · haeyangi/ 변형 · food/ 음식 보관함)
+│   └── assets/              # fonts/ · illustrations/ (해양이 원본 · haeyangi/ 변형 · haeyangi-wave/ 물결 자세 · food/ 음식 보관함)
 ├── tests/
 │   ├── unit/                # 브라우저 없이 실행. src와 같은 경로 구조
 │   ├── integration/         # Chromium으로 실제 렌더링을 검증
@@ -89,7 +90,7 @@ Instagram 계정 프로필 로고는 `docs/assets/logo.svg`가 원본이고 `log
 - 조회·skip·재게시 판단은 `services`에, 학교 응답 파싱과 HTTP 재시도는 `clients/kmou`에 둡니다.
 - 새 외부 서비스는 `clients/<서비스>`에 구현하고 `services/*/execute.ts` 또는 `clients/publishing.ts`에서 조립합니다.
 - 공통 데이터 형태는 `domain`에 둡니다. 템플릿에 넘기는 데이터에는 인증값이나 클라이언트 객체를 포함하지 않습니다.
-- 음식 그림은 미리 만든 그림 찾기·메뉴 고르기를 `renderer/art/food-library.ts`, 배치를 `templates/story/art-placement.ts`, 접시·그림자 합성을 `plate-compositor.ts`, Story별 해양이 선택을 `mascot.ts`로 나눕니다. 기본으로 꺼져 있는 Workers AI 생성은 요청을 `clients/cloudflare`, 캐시를 `renderer/art/cache.ts`, 배경 제거를 `image-processing.ts`가 맡습니다. 보관함 그림은 `scripts/illustrations/food-library.ts`로 오려 넣습니다. 해양이 변형 그림은 `scripts/illustrations/haeyangi-variants.ts`로 다시 만듭니다. 자세한 내용은 [음식 그림](story-art.md)을 참고하세요.
+- 음식 그림은 미리 만든 그림 찾기·메뉴 고르기를 `renderer/art/food-library.ts`, 배치를 `templates/story/art-placement.ts`, 접시·그림자 합성을 `plate-compositor.ts`, Story별 해양이 선택을 `mascot.ts`로 나눕니다. 물결 위 해양이는 자리 고르기를 `templates/story/wave-placement.ts`(물결 모양은 `templates/common/wave.ts`), 자세 선택과 물결선 아래 가리기를 `renderer/art/wave-mascot.ts`가 맡습니다. 기본으로 꺼져 있는 Workers AI 생성은 요청을 `clients/cloudflare`, 캐시를 `renderer/art/cache.ts`, 배경 제거를 `image-processing.ts`가 맡습니다. 보관함 그림은 `scripts/illustrations/food-library.ts`로 오려 넣습니다. 해양이 변형 그림은 `scripts/illustrations/haeyangi-variants.ts`, 물결 자세는 `scripts/illustrations/haeyangi-wave.ts`로 다시 만듭니다. 자세한 내용은 [음식 그림](story-art.md)을 참고하세요.
 - 구조를 이렇게 나눈 이유와 다른 주요 결정은 [ADR](../adr/README.md)에 정리했습니다.
 - 학교 응답 회귀 자료는 `tests/fixtures/kmou`, 디자인 예시 식단은 `tests/fixtures/design`에 둡니다. 개발 스크립트는 `tests/helpers`를 가져오지 않습니다.
 

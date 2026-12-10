@@ -1,3 +1,6 @@
+/** The GitHub account that operator notices mention, so they arrive as notifications. */
+export const OPERATOR = 'sihyeon10222';
+
 const API_URL = 'https://api.github.com';
 const REQUEST_TIMEOUT_MS = 30_000;
 

@@ -121,7 +121,10 @@ export async function layoutStory(): Promise<void> {
   const kept = rows.filter((_, index) => !lifted[index]);
   const total = kept.reduce((sum, row) => sum + row, 0);
   const spare = available - lifted.filter(Boolean).length * floor - total - vertical * kept.length;
-  const heights = rows.map((row, index) => snack || allEmpty ? available / rowCount
+  // Snack-bar cells hang their plate below the menu, so both rows get the same room under their longest menu.
+  const below = (available - rows.reduce((sum, row) => sum + row + vertical, 0)) / rowCount;
+  const heights = rows.map((row, index) => allEmpty ? available / rowCount
+    : snack ? row + vertical + below
     : lifted[index] ? floor : row + vertical + spare * row / total);
   const starts = heights.map((_, index) => heights.slice(0, index).reduce((sum, value) => sum + value, 0));
   if (snack) heights.forEach((value, index) => root.style.setProperty(`--snack-row-${index + 1}`, `${value}px`));

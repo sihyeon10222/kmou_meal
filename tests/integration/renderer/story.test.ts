@@ -138,7 +138,10 @@ test('renders three real fixtures, shrinks long menus and fails on overflow with
       if (mode === 'today_snack') {
         assert.equal(html('.meal').length, 4);
         assert.equal(numberFromStyle('.menu:first', 'font-size'), numberFromStyle('.menu:last', 'font-size'));
-        assert.equal(numberFromStyle('.sections', '--snack-row-1'), numberFromStyle('.sections', '--snack-row-2'));
+        // Both rows keep the same room below their longest menu for the plates, so the longer row is taller.
+        const lines = (from: number) => Math.max(...data.sections.slice(from, from + 2).map(section => section.items.length));
+        const [top, bottom] = [numberFromStyle('.sections', '--snack-row-1'), numberFromStyle('.sections', '--snack-row-2')];
+        assert.equal(Math.sign(top - bottom), Math.sign(lines(0) - lines(2)));
       }
       if (mode === 'today_teacher_full') {
         assert.equal(html('.meal').length, 3);

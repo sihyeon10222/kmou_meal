@@ -10,15 +10,23 @@ import { stageStoryPost } from './post.js';
 import { storySummary } from './summary.js';
 import { artMode } from '../../domain/art.js';
 import { createStoryArt, type StoryArtReport } from '../../renderer/art/decorate.js';
-import { bundledFoodLibrary } from '../../renderer/art/food-library.js';
+import { bundledFoodLibrary, extendFoodLibrary, type FoodLibrary } from '../../renderer/art/food-library.js';
+import { createGeminiFoodImage, geminiConfig } from '../../clients/google/food-image.js';
+import { createFoodPictureStore } from '../../clients/supabase/food-store.js';
+import { storageConfig } from '../../config/publishing.js';
+import { safeError } from '../../utils/safe-error.js';
+import { createFoodPainter, type RunPainter } from './food-painter.js';
+import { notifyPainting } from './notifications.js';
 
 export async function executeStories({ mode, baseDate, preview, art }: StoryOptions) {
   await mkdir('output', { recursive: true });
   // Previews and weekend skips never initialize the publishing services.
   const getServices = createPublishingServices();
   const artReports = new Map<StoryMode, StoryArtReport>();
+  const artSetting = artMode(art ?? process.env.STORY_ART_MODE, 'library');
+  const pictures = foodPictures(artSetting === 'generate');
   const renderer = createStoryRenderer({ art: createStoryArt({
-    mode: artMode(art ?? process.env.STORY_ART_MODE, 'library'), library: bundledFoodLibrary,
+    mode: artSetting, library: pictures.library, ...(pictures.painter ? { painter: pictures.painter } : {}),
   }), onArtReport: (data, report) => { artReports.set(data.request.mode, report); } });
   const results = await runStories(mode, baseDate, preview, {
     fetchDormitory: fetchDailyMenu,
@@ -49,8 +57,48 @@ export async function executeStories({ mode, baseDate, preview, art }: StoryOpti
   }
   await writeFile(`output/${baseDate}-${mode}-${randomUUID()}.run.json`, JSON.stringify({ mode, baseDate, preview, results }, null, 2));
   console.log(JSON.stringify(results, null, 2));
+  if (pictures.painter) console.log(JSON.stringify({ gemini: pictures.painter.summary() }));
   if (process.env.GITHUB_STEP_SUMMARY) {
-    await appendFile(process.env.GITHUB_STEP_SUMMARY, storySummary(results));
+    await appendFile(process.env.GITHUB_STEP_SUMMARY, storySummary(results, pictures.painter?.summary()));
+  }
+  if (pictures.painter) {
+    // The Stories are already out, so a failed notice is only a warning.
+    await notifyPainting(pictures.painter.summary(), preview).catch(error => {
+      console.warn(`Gemini 그림 비용 알림을 보내지 못했습니다: ${safeError(error)}`);
+    });
   }
   return results;
+}
+
+const positive = (value: string | undefined, fallback: number) => {
+  const number = Number(value);
+  return value?.trim() && Number.isFinite(number) && number >= 0 ? number : fallback;
+};
+
+/**
+ * The bundled library, plus the pictures earlier runs drew and kept in Supabase. With `generate`, a
+ * Gemini API key and Supabase configured, a dish still missing is drawn once and kept for good.
+ */
+function foodPictures(generate: boolean): { library: () => Promise<FoodLibrary>; painter?: RunPainter } {
+  const storage = storageConfig();
+  const store = storage && createFoodPictureStore(storage);
+  let library: Promise<FoodLibrary> | undefined;
+  const load = () => library ??= bundledFoodLibrary().then(async base => {
+    if (!store) return base;
+    try { return extendFoodLibrary(base, await store.list(), id => store.read(id)); }
+    catch (error) {
+      // Stories go out with the bundled pictures when the drawn ones cannot be read.
+      console.warn(`저장된 음식 그림을 읽지 못해 기본 보관함만 씁니다: ${safeError(error)}`);
+      return base;
+    }
+  });
+  const gemini = generate ? geminiConfig() : undefined;
+  if (!store || !gemini) return { library: load };
+  return {
+    library: load,
+    painter: createFoodPainter(createGeminiFoodImage(gemini), store, {
+      perRun: positive(process.env.GEMINI_IMAGES_PER_RUN, Number.POSITIVE_INFINITY),
+      monthlyBudget: positive(process.env.GEMINI_MONTHLY_BUDGET_USD, 3),
+    }),
+  };
 }

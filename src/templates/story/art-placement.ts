@@ -20,8 +20,8 @@ export interface PlateRequest {
   aspect: number;
 }
 
-/** A full-width band holds a plate up to 600 px wide; a half-width snack-bar cell up to 400 px. */
-export const PLATE_MAX = { band: 600, cell: 460 } as const;
+/** A full-width band holds a plate up to 520 px wide; a half-width snack-bar cell up to 400 px. */
+export const PLATE_MAX = { band: 520, cell: 400 } as const;
 export const PLATE_MIN = { band: 260, cell: 240 } as const;
 export const MASCOT_MAX = { band: 280, cell: 240 } as const;
 export const MASCOT_MIN = 180;
@@ -66,21 +66,35 @@ function fitRight(layout: StoryArtLayout, area: ArtRect, aspect: number, max: nu
 }
 
 /**
- * A snack-bar cell has its menu on top and empty space below: the plate goes in the middle of that space,
- * as large as the cell's width allows, shrinking only when the text leaves less room.
+ * A snack-bar cell has its menu on top and empty space below: the plate goes in the middle of the cell's width
+ * and of that space, as large as the cell allows, shrinking only when the text leaves less room.
  */
-function fitBelowText(layout: StoryArtLayout, area: ArtRect, aspect: number, taken: ArtRect[]): ArtRect | undefined {
+function fitBelowText(layout: StoryArtLayout, area: ArtRect, aspect: number, taken: ArtRect[],
+  max: number, min: number, cell: ArtRect): ArtRect | undefined {
   const bottom = area.y + area.height;
   // The next row's label pill hangs into the bottom of the cell; only text above the cell's floor counts here.
-  const text = layout.obstacles.filter(o => o.x < area.x + area.width && o.x + o.width > area.x && o.y >= area.y - 80 && o.y + o.height <= bottom);
+  const inRow = (o: ArtRect) => o.y >= area.y - 80 && o.y + o.height <= bottom;
+  const text = layout.obstacles.filter(o => o.x < area.x + area.width && o.x + o.width > area.x && inRow(o));
   const top = Math.max(area.y, ...text.map(o => o.y + o.height + TEXT_GAP));
+  // Both cells of a row centre their plates in the room under the row's longer menu, so the plates line up.
+  const rowTop = Math.max(top, ...layout.obstacles.filter(inRow).map(o => o.y + o.height + TEXT_GAP));
+  const centre = cell.x + cell.width / 2;
   const clear = (box: ArtRect) => layout.obstacles.every(o => !intersects(box, o, TEXT_GAP)) && taken.every(o => !intersects(box, o, OTHER_ART_GAP));
-  for (let width = Math.min(PLATE_MAX.cell, Math.floor(area.width)); width >= PLATE_MIN.cell; width -= 4) {
+  for (let width = Math.min(max, Math.floor(area.width)); width >= min; width -= 4) {
     const height = Math.round(width * aspect);
-    const x = Math.round(area.x + (area.width - width) / 2);
     if (height <= bottom - top) {
-      const box = { x, y: Math.round(top + (bottom - top - height) / 2), width, height };
-      if (clear(box)) return box;
+      const x = Math.round(Math.min(Math.max(centre - width / 2, area.x), area.x + area.width - width));
+      const preferred = Math.max(top, rowTop + (bottom - rowTop - height) / 2);
+      // Whole pixels inside the room, both ends included: rounding a fractional top up keeps the text gap.
+      const lowest = Math.ceil(top), highest = Math.floor(bottom - height);
+      const positions = [Math.min(highest, Math.max(lowest, Math.round(preferred)))];
+      for (let y = lowest; y < highest; y += 4) positions.push(y);
+      positions.push(highest);
+      positions.sort((a, b) => Math.abs(a - preferred) - Math.abs(b - preferred));
+      for (const y of positions) {
+        const box = { x, y, width, height };
+        if (clear(box)) return box;
+      }
     }
     // Text wider on one side may still leave room beside it: the right-aligned position, as in a full band.
     const side = fitRight(layout, area, aspect, width, width, taken, 'center');
@@ -89,9 +103,9 @@ function fitBelowText(layout: StoryArtLayout, area: ArtRect, aspect: number, tak
 }
 
 /**
- * Menu positions and font sizes never change: a plate takes the empty right side of its own band, so
- * the band says which meal it is. A band without a plate (no picture, or a meal not illustrated, such as
- * the dormitory breakfast) may hold the mascot; it goes to the one with the most room, a `prefer`red band
+ * Menu positions and font sizes never change: a plate takes the empty right side of its own band (the middle
+ * of a snack-bar cell, under its menu), so the band says which meal it is. A band without a plate (no picture,
+ * or a meal not illustrated) may hold the mascot; it goes to the one with the most room, a `prefer`red band
  * (a meal without a picture) first, and nowhere when every band has a plate or none has room.
  */
 export function findArtPlacement(layout: StoryArtLayout, plates: readonly PlateRequest[],
@@ -113,14 +127,32 @@ export function findArtPlacement(layout: StoryArtLayout, plates: readonly PlateR
   // The mascot stands in for a missing picture, so it claims that band before the plates below can crowd it out.
   const prefer = ART_SECTIONS.filter(slot => mascot?.prefer?.includes(slot) && !plates.some(plate => plate.slot === slot));
   if (mascot && prefer.length) mascotIn(prefer);
-  for (const { slot, aspect } of plates) {
-    const band = layout.meals[slot];
-    if (!band) continue;
+  const fit = (slot: ArtSlot, aspect: number, max?: number, min?: number) => {
+    const band = layout.meals[slot]!;
     const size = band.width > layout.width * .75 ? 'band' : 'cell';
-    const box = size === 'band'
-      ? fitRight(layout, usableArea(layout, band), aspect, PLATE_MAX.band, PLATE_MIN.band, taken, 'center')
-      : fitBelowText(layout, usableArea(layout, band), aspect, taken);
-    if (box) { placement.plates[slot] = box; taken.push(box); }
+    return size === 'band'
+      ? fitRight(layout, usableArea(layout, band), aspect, max ?? PLATE_MAX.band, min ?? PLATE_MIN.band, taken, 'center')
+      : fitBelowText(layout, usableArea(layout, band), aspect, taken, max ?? PLATE_MAX.cell, min ?? PLATE_MIN.cell, band);
+  };
+  const mascotOnly = [...taken];
+  const largest: Partial<Record<ArtSlot, ArtRect>> = {};
+  for (const { slot, aspect } of plates) {
+    if (!layout.meals[slot]) continue;
+    const box = fit(slot, aspect);
+    if (box) { largest[slot] = box; taken.push(box); }
+  }
+  // Plates as large as their room allows read as a jumble of sizes. All but the tightest plate share one width,
+  // the second-smallest room's (both, with two plates), so at least two match; only a plate with even less room
+  // stays smaller.
+  const widths = Object.values(largest).map(box => box.width).sort((a, b) => b - a);
+  const shared = widths[Math.max(2, widths.length - 1) - 1] ?? widths[0];
+  taken.splice(0, taken.length, ...mascotOnly);
+  for (const { slot, aspect } of plates) {
+    const own = largest[slot];
+    if (!own) continue;
+    const width = Math.min(own.width, shared!);
+    const box = fit(slot, aspect, width, width) ?? own;
+    placement.plates[slot] = box; taken.push(box);
   }
   if (mascot && !placement.character) mascotIn(ART_SECTIONS);
   return Object.keys(placement.plates).length || placement.character ? placement : undefined;

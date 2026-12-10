@@ -1,10 +1,11 @@
 import type { RunResult } from './run.js';
+import type { PainterSummary } from './food-painter.js';
 
 const MEALS: Record<string, string> = { breakfast: '아침', lunch: '점심', dinner: '저녁', western: '양식', 'set-meal': '정식', ramen: '라면', snack: '분식' };
 const cell = (value: string) => value.replaceAll('&', '&amp;').replaceAll('<', '&lt;')
   .replaceAll('>', '&gt;').replaceAll('|', '&#124;').replace(/\r?\n/g, ' ');
 
-export function storySummary(results: RunResult[]): string {
+export function storySummary(results: RunResult[], painter?: PainterSummary): string {
   const lines = ['## Story 실행 결과', '', '| 날짜 | 모드 | 결과 | 상세 | 음식 그림 |', '| --- | --- | --- | --- | --- |'];
   for (const result of results) {
     const detail = result.warning ?? (result.error ? `${result.stage ?? 'unknown'}: ${result.error}`
@@ -26,7 +27,21 @@ export function storySummary(results: RunResult[]): string {
   const missing = results.flatMap(result => (result.art?.missing ?? [])
     .map(dish => `- ${cell(result.targetDate)} ${cell(result.mode)} ${MEALS[dish.meal] ?? dish.meal}: ${cell(dish.items.join(', '))} (${dish.reason})`));
   if (missing.length) lines.push('', '**보관함에 그림이 없는 끼니**', ...missing);
+  if (painter) lines.push('', paintingLine(painter));
   lines.push('', '재실행이 필요하면 실패한 식당만 선택하세요. 게시 성공/경고 항목은 재실행 시 중복 게시됩니다.',
     'publish 단계에서 응답이 유실된 경우에는 재실행 전에 계정과 게시 영수증을 먼저 확인하세요.', '');
   return `${lines.join('\n')}\n`;
+}
+
+const STOPPED: Record<NonNullable<PainterSummary['stopped']>, string> = {
+  'per-run': '한 번 실행 상한에 도달해 나머지는 해양이로 대신했습니다',
+  'monthly-budget': '월 예산을 넘지 않도록 멈췄습니다',
+  'spend-cap': 'AI Studio 월 지출 상한에 도달했습니다',
+};
+/** What the run paid Gemini, and what is left of the month, computed from the reported tokens. */
+export function paintingLine(painter: PainterSummary): string {
+  const usd = (value: number) => `$${value.toFixed(4)}`;
+  const month = painter.month;
+  const left = month ? `, 이번 달 ${usd(month.usd)} / 예산 ${usd(painter.budget)} (잔액 ${usd(Math.max(0, painter.budget - month.usd))})` : '';
+  return `**Gemini 그림**: 이번 실행 ${painter.images}장 ${usd(painter.usd)}${left}${painter.stopped ? ` — ${STOPPED[painter.stopped]}` : ''}. 토큰으로 계산한 금액이며 실제 청구는 AI Studio에서 확인합니다.`;
 }

@@ -3,7 +3,8 @@ import type { StoryArtLayout } from './art-placement.js';
 /** Runs inside Chromium; keep helpers self-contained for page.evaluate. */
 export function measureStoryArt(): StoryArtLayout {
   const rect = (r: DOMRect) => ({ x: r.left, y: r.top, width: r.width, height: r.height });
-  const obstacles = [...document.querySelectorAll('header, .meal-heading')]
+  // The header's title and date, not its page-wide box: the corner right of them is free for 해양이.
+  const obstacles = [...document.querySelectorAll('header h1, header .date, .meal-heading')]
     .map(element => rect(element.getBoundingClientRect()));
   for (const menu of document.querySelectorAll('.menu')) {
     const walker = document.createTreeWalker(menu, NodeFilter.SHOW_TEXT);
