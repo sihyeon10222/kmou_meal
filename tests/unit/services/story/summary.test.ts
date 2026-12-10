@@ -13,3 +13,21 @@ test('the Actions summary distinguishes empty menus, failed stages and post-publ
   assert.match(summary, /published \(경고\)/);
   assert.match(summary, /실패한 식당만/);
 });
+
+test('the Actions summary names the dishes the food library lacked', () => {
+  const art = { status: 'applied' as const, selectionCalls: 1, imageCalls: 1, cacheHits: 0, selected: [
+    { meal: 'lunch' as const, item: '제육볶음', description: '빨간 돼지고기 볶음', source: 'library:jeyuk-bokkeum' },
+    { meal: 'dinner' as const, item: '낙지연포탕', description: 'Clear octopus soup', source: 'generated' },
+  ] };
+  const summary = storySummary([{ mode: 'today_dormitory_full', targetDate: '2026-12-10', status: 'published', mediaId: 'm1', art }]);
+  assert.match(summary, /applied \(보관함 1, 새로 그림: 낙지연포탕\)/);
+});
+
+test('the Actions summary lists the meals shown without a picture', () => {
+  const art = { status: 'applied' as const, selectionCalls: 0, imageCalls: 0, cacheHits: 0,
+    selected: [{ meal: 'lunch' as const, item: '제육볶음', description: '빨간 돼지고기 볶음', source: 'library:jeyuk-bokkeum' }],
+    missing: [{ meal: 'breakfast' as const, items: ['밥버거', '소시지'], reason: 'not-in-library' as const }] };
+  const summary = storySummary([{ mode: 'today_badaro_full', targetDate: '2026-12-10', status: 'published', mediaId: 'm1', art }]);
+  assert.match(summary, /applied \(보관함 1, 그림 없음 1\)/);
+  assert.match(summary, /보관함에 그림이 없는 끼니\*\*\n- 2026-12-10 today_badaro_full 아침: 밥버거, 소시지 \(not-in-library\)/);
+});

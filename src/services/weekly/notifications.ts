@@ -1,12 +1,11 @@
 import type { WeeklyKind } from '../../domain/weekly.js';
 import type { WeeklyRecord, WeeklyReplacementNotice } from '../../domain/publishing.js';
 import type { StoryStorage } from '../../clients/supabase/storage.js';
-import { GitHubIssues } from '../../clients/github/issues.js';
+import { GitHubIssues, OPERATOR } from '../../clients/github/issues.js';
 import { publishedWeekly } from './post.js';
 
 const ISSUE_TITLE = 'KMOU 주간 게시물 교체 알림';
 const ISSUE_BODY = '주간 식단 게시물이 교체될 때마다 기존 게시물 자동 삭제 결과(실패 시 수동 삭제 안내)를 댓글로 남깁니다. 알림을 받으려면 이 이슈를 구독하세요.';
-const OPERATOR = 'sihyeon10222';
 type Storage = Pick<StoryStorage, 'readWeeklyJson' | 'writeWeeklyJson'>;
 
 function noticeComment(notice: WeeklyReplacementNotice, marker: string): string {

@@ -142,10 +142,21 @@ test('verifies text margins, safe area and content balance of the shared meal ba
       }
       rows.slice(1).forEach((row, index) => close(row.box.top - rows[index]!.box.bottom, 0, 'bands touch'));
       if (columns === 2) close(layout.meals[1]!.box.left - layout.meals[0]!.box.right, 0, 'two corners share one band');
-      if (columns === 2 || data.sections.every(section => !section.items.length)) rows.forEach(row => close(row.box.height, rows[0]!.box.height, 'cafeteria and empty rows have equal heights'));
+      if (data.sections.every(section => !section.items.length)) rows.forEach(row => close(row.box.height, rows[0]!.box.height, 'empty rows have equal heights'));
+      else if (columns === 2) {
+        // Cafeteria rows grow with their longest menu and keep the same room under it for the plates.
+        const rooms = rows.flatMap((row, r) => {
+          const menus = layout.meals.slice(r * 2, r * 2 + 2).filter((_, i) => data.sections[r * 2 + i]!.items.length);
+          return menus.length ? [row.box.bottom - Math.max(...menus.map(meal => meal.content.bottom))] : [];
+        });
+        rooms.forEach(room => close(room, rooms[0]!, 'cafeteria rows keep equal room under their menus'));
+      }
       else {
         const contentHeights = rows.map((_, index) => Math.max(...layout.meals.slice(index * columns, (index + 1) * columns).map(meal => meal.content.bottom - meal.content.top)));
-        const ratios = rows.map((row, index) => (row.box.height - 136) / contentHeights[index]!);
+        // A short menu's band is lifted to exactly 380px so its picture fits; the rest share the height by content.
+        const lifted = rows.map((row, index) => contentHeights[index]! + 136 < 380 - 1 && Math.abs(row.box.height - 380) < 1);
+        rows.forEach((row, index) => assert.ok(row.box.height >= Math.min(380, contentHeights[index]! + 136) - 1, 'no band is shorter than the floor or its menu'));
+        const ratios = rows.flatMap((row, index) => lifted[index] ? [] : [(row.box.height - 136) / contentHeights[index]!]);
         ratios.forEach(ratio => assert.ok(Math.abs(ratio - ratios[0]!) < .01));
       }
       await page.close();

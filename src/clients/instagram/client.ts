@@ -1,6 +1,7 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import type { PublishConfig } from '../../config/publishing.js';
 import { isRetryableStatus, retryAfterMs } from '../../utils/http.js';
+import { allDone } from '../../utils/settle.js';
 
 const GRAPH_API_URL = 'https://graph.facebook.com/v27.0/';
 const REQUEST_TIMEOUT_MS = 30_000;
@@ -9,6 +10,8 @@ const POLL_INTERVAL_MS = 5_000;
 const CONTAINER_POLL_DELAYS_MS = [1_000, 1_000, 2_000, 3_000];
 const CONTAINER_WAIT_LIMIT_MS = 180_000;
 const STORY_POLL_ATTEMPTS = 6;
+// A container that just reported FINISHED is published only after it has rested this long.
+const SETTLE_MS = 5_000;
 const RECOVERY_DELAY_MS = 10_000;
 
 type GraphData = Record<string, unknown>;
@@ -34,8 +37,15 @@ export class InstagramApiError extends Error {
   }
 }
 
+/** A Story container that finished processing at `readyAt` and has not been published yet. */
+export interface StagedStory { containerId: string; readyAt: number }
+
 export class InstagramPublisher {
-  constructor(private readonly config: PublishConfig, private readonly sleep: (ms: number) => Promise<unknown> = delay) {}
+  constructor(
+    private readonly config: PublishConfig,
+    private readonly sleep: (ms: number) => Promise<unknown> = delay,
+    private readonly now: () => number = Date.now,
+  ) {}
 
   private async request(path: string, method: 'GET' | 'POST' | 'DELETE', parameters: Record<string, string>): Promise<GraphData> {
     // Only reads are retried. Retrying a lost create/publish POST response risks a duplicate post.
@@ -118,12 +128,22 @@ export class InstagramPublisher {
     return requiredString(data, 'id', 'Instagram 게시 media ID가 없습니다.');
   }
 
-  async publishStory(imageUrl: string, onContainer: (id: string) => Promise<void>): Promise<string> {
+  /**
+   * Creates a Story container and waits until Instagram has processed it, without publishing.
+   * The ID is recorded while Instagram works; both are done before the container is returned.
+   */
+  async stageStory(imageUrl: string, onContainer: (id: string) => Promise<void>): Promise<StagedStory> {
+    const containerId = await this.createContainer(imageUrl);
+    await allDone([onContainer(containerId), this.waitUntilReady(containerId)]);
+    return { containerId, readyAt: this.now() };
+  }
+
+  /** Publishes the staged container, or stages one first. A container staged earlier has usually rested already. */
+  async publishStory(imageUrl: string, onContainer: (id: string) => Promise<void>, staged?: StagedStory): Promise<string> {
     for (let attempt = 0; attempt < 2; attempt++) {
-      const containerId = await this.createContainer(imageUrl);
-      await onContainer(containerId);
-      await this.waitUntilReady(containerId);
-      await this.sleep(POLL_INTERVAL_MS);
+      const { containerId, readyAt } = attempt === 0 && staged ? staged : await this.stageStory(imageUrl, onContainer);
+      const rest = SETTLE_MS - (this.now() - readyAt);
+      if (rest > 0) await this.sleep(rest);
       try {
         return await this.publish(containerId);
       } catch (error) {
@@ -151,10 +171,8 @@ export class InstagramPublisher {
         await onContainer(id);
         children.push(id);
       }
-      // allSettled keeps no polling loop running in the background after a failure.
-      const ready = await Promise.allSettled(children.map(id => this.waitUntilReady(id)));
-      const failed = ready.find(result => result.status === 'rejected');
-      if (failed) throw failed.reason;
+      // No polling loop keeps running in the background after a failure.
+      await allDone(children.map(id => this.waitUntilReady(id)));
       let parent = children[0]!;
       if (children.length > 1) {
         const container = await this.request(`${this.config.igUserId}/media`, 'POST', {
@@ -164,8 +182,8 @@ export class InstagramPublisher {
         await onContainer(parent);
         await this.waitUntilReady(parent);
       }
-      await this.sleep(POLL_INTERVAL_MS);
-      await beforePublish();
+      // The publishing state is recorded while the container rests; both are done before the POST.
+      await allDone([this.sleep(SETTLE_MS), beforePublish()]);
       try { return await this.publish(parent); }
       catch (error) {
         if (attempt !== 0 || !(error instanceof InstagramApiError) || error.code !== 24 || error.subcode !== 2207006) throw error;

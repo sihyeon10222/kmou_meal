@@ -185,7 +185,31 @@ test('failed feed does not stop later feeds; rerun skips published kinds', async
   badaroReady = true;
   const second = await runWeeklyAt(range, 'all', false, false, deps);
   assert.deepEqual(second.map(result => result.status), ['published', 'skipped', 'skipped']);
-  assert.deepEqual(events, ['fetch:badaro', 'render:badaro', 'post:badaro', 'fetch:combined', 'fetch:dormitory']);
+  // Every kind is fetched up front; only the failed kind is rendered and posted again.
+  assert.deepEqual(events.slice(0, 3).sort(), ['fetch:badaro', 'fetch:combined', 'fetch:dormitory']);
+  assert.deepEqual(events.slice(3), ['render:badaro', 'post:badaro']);
+});
+test('every kind is fetched and rendered while the first posts; posts stay in order, one at a time', async () => {
+  const events: string[] = []; const deps = runDeps(events);
+  const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+  // The first kind's school response is the slowest, yet the others do not wait for it.
+  deps.fetch = async kind => { events.push(`fetch:${kind}`); await pause(kind === 'badaro' ? 20 : 1); return data(kind); };
+  let posting = 0;
+  deps.post = async value => {
+    assert.equal(++posting, 1, 'only one feed is posted at a time');
+    events.push(`post:${value.kind}`);
+    await pause(20);
+    events.push(`posted:${value.kind}`);
+    posting--;
+    return { mediaId: 'id', skipped: false };
+  };
+  const results = await runWeeklyAt(range, 'all', false, false, deps);
+  assert.deepEqual(results.map(result => [result.kind, result.status]), [['badaro', 'published'], ['combined', 'published'], ['dormitory', 'published']]);
+  assert.deepEqual(events.filter(event => event.startsWith('post:')), ['post:badaro', 'post:combined', 'post:dormitory']);
+  for (const kind of ['combined', 'dormitory']) {
+    assert.ok(events.indexOf(`render:${kind}`) < events.indexOf('render:badaro'), `${kind} does not wait for the slow badaro response`);
+    assert.ok(events.indexOf(`render:${kind}`) < events.indexOf('posted:badaro'), `${kind} is rendered before the first post finishes`);
+  }
 });
 
 test('waits only on the post that has no menu at all', async () => {

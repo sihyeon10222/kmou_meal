@@ -93,6 +93,7 @@ for (const matches of [true, false]) {
       return Response.json({ message: 'exists', statusCode: '409' }, { status: 400 });
     });
     const result = postStory('2026-10-13', 'today_snack', path, storage, {
+      async stageStory() { return { containerId: 'c1', readyAt: 0 }; },
       async publishStory() { publishes++; return 'm1'; },
       async verifyStory(id) { return { id, mediaType: 'IMAGE', timestamp: 'now' }; },
     }, async () => {});

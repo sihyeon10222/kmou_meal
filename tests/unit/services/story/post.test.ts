@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { postStory, PublishedStoryError } from '../../../../src/services/story/post.js';
+import { postStory, stageStoryPost, PublishedStoryError } from '../../../../src/services/story/post.js';
 import { StoryStorage } from '../../../../src/clients/supabase/storage.js';
 import type { PostRecord } from '../../../../src/domain/publishing.js';
 
@@ -16,8 +16,12 @@ test('republishes the same date and mode, ignores legacy records and uses per-ru
   const storage = new StoryStorage({ igAccessToken: 'test', igUserId: '123', supabaseUrl: 'https://example.supabase.co', supabaseKey: 'test', supabaseBucket: 'stories' });
   let publishes = 0;
   const instagram = {
-    async publishStory(_url: string, callback: (id: string) => Promise<void>) {
+    async stageStory(_url: string, callback: (id: string) => Promise<void>) {
       await callback(`c${++publishes}`);
+      return { containerId: `c${publishes}`, readyAt: 0 };
+    },
+    async publishStory(_url: string, _callback: unknown, staged?: { containerId: string }) {
+      assert.equal(staged?.containerId, `c${publishes}`, 'the staged container is the one published');
       return `m${publishes}`;
     },
     async verifyStory(id: string) { return { id, mediaType: 'IMAGE', timestamp: 'now' }; },
@@ -42,6 +46,7 @@ test('a failure record never blocks the next run, and a post-publish verificatio
   let failPublish = true;
   const storage = { uploadImage: async () => 'https://example.com/a.jpg', writeRecord: async (r: PostRecord) => { records.push(structuredClone(r)); } };
   const instagram = {
+    async stageStory() { return { containerId: 'c1', readyAt: 0 }; },
     async publishStory() { if (failPublish) throw new Error('publish error'); return 'm1'; },
     async verifyStory(): Promise<never> { throw new Error('verify error'); },
   };
@@ -55,4 +60,50 @@ test('a failure record never blocks the next run, and a post-publish verificatio
   assert.notEqual(failed.runId, published.runId);
   assert.equal(published.status, 'published');
   assert.equal(published.mediaId, 'm1');
+});
+
+test('staging uploads and prepares the container without publishing; the returned function publishes', async () => {
+  const events: string[] = [];
+  const records: PostRecord[] = [];
+  const storage = {
+    uploadImage: async () => { events.push('upload'); return 'https://example.com/a.jpg'; },
+    writeRecord: async (record: PostRecord) => { records.push(structuredClone(record)); },
+  };
+  const instagram = {
+    async stageStory(url: string, onContainer: (id: string) => Promise<void>) {
+      assert.equal(url, 'https://example.com/a.jpg');
+      await onContainer('c1');
+      events.push('stage');
+      return { containerId: 'c1', readyAt: 0 };
+    },
+    async publishStory(_url: string, _onContainer: unknown, staged?: { containerId: string }) {
+      assert.equal(staged?.containerId, 'c1');
+      events.push('publish');
+      return 'm1';
+    },
+    async verifyStory(id: string) { events.push('verify'); return { id, mediaType: 'IMAGE', timestamp: 'now' }; },
+  };
+  const publish = await stageStoryPost('2026-09-17', 'today_dormitory_lunch', 'image.jpg', storage, instagram, async () => {});
+  assert.deepEqual(events, ['upload', 'stage']);
+  assert.deepEqual(records.map(record => [record.status, record.containerIds?.length ?? 0]), [['posting', 0], ['posting', 1]]);
+  const record = await publish();
+  assert.deepEqual(events, ['upload', 'stage', 'publish', 'verify']);
+  assert.equal(record.mediaId, 'm1');
+  assert.equal(records.at(-1)!.status, 'published');
+});
+
+test('a staging failure is recorded as failed and never reaches publishing', async () => {
+  const records: PostRecord[] = [];
+  const storage = {
+    uploadImage: async (): Promise<string> => { throw new Error('upload error'); },
+    writeRecord: async (record: PostRecord) => { records.push(structuredClone(record)); },
+  };
+  const instagram = {
+    async stageStory(): Promise<never> { assert.fail('업로드 실패 후 컨테이너 생성 금지'); },
+    async publishStory(): Promise<never> { assert.fail('업로드 실패 후 게시 금지'); },
+    async verifyStory(): Promise<never> { assert.fail('업로드 실패 후 확인 금지'); },
+  };
+  await assert.rejects(stageStoryPost('2026-09-17', 'today_dormitory_lunch', 'image.jpg', storage, instagram, async () => {}), /upload error/);
+  assert.equal(records.at(-1)!.status, 'failed');
+  assert.match(records.at(-1)!.error ?? '', /upload error/);
 });

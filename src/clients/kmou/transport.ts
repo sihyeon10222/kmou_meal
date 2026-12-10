@@ -2,8 +2,10 @@ import { Agent } from 'undici';
 import { isRetryableStatus, retryAfterMs } from '../../utils/http.js';
 
 const CONNECT_TIMEOUT_MS = 30_000;
-const REQUEST_TIMEOUT_MS = 45_000;
-const MAX_ATTEMPTS = 5;
+// The school server often leaves a first request unanswered and then answers a retry within seconds,
+// so early attempts are cut short. Later attempts keep the full limit for a slow but working server.
+const REQUEST_TIMEOUTS_MS = [10_000, 20_000, 45_000, 45_000, 45_000];
+const MAX_ATTEMPTS = REQUEST_TIMEOUTS_MS.length;
 const RETRY_DELAY_MS = 2_000;
 const MAX_RETRY_DELAY_MS = 60_000;
 
@@ -48,7 +50,7 @@ async function requestMenuText(
     let response: Response;
     let reason: string;
     try {
-      const options = { ...init, dispatcher, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) };
+      const options = { ...init, dispatcher, signal: AbortSignal.timeout(REQUEST_TIMEOUTS_MS[attempt - 1]!) };
       response = await fetch(url, options);
       // The timeout covers the body too, and a connection dropped mid-body is retried.
       if (response.ok) {

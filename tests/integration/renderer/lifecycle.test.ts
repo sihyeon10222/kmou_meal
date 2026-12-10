@@ -76,6 +76,54 @@ test('undecorated Stories capture only the final JPEG and close their page conte
   assert.equal(browser!.isConnected(), false);
 });
 
+test('warm-up starts Chromium before the first Story; the batch still uses one browser and closes it', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'kmou-story-warm-up-'));
+  const launch = chromium.launch.bind(chromium);
+  const browsers: Promise<Browser>[] = [];
+  t.mock.method(chromium, 'launch', () => {
+    const browser = launch({ headless: true });
+    browsers.push(browser);
+    return browser;
+  });
+  const renderer = createStoryRenderer();
+  try {
+    renderer.warmUp();
+    renderer.warmUp();
+    assert.equal(browsers.length, 1, 'Chromium starts at warm-up, once');
+    await renderer.render(storyDesignData('dormitory'), directory);
+    assert.equal(browsers.length, 1);
+  } finally {
+    await renderer.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+  assert.equal((await browsers[0]!).isConnected(), false);
+  renderer.warmUp();
+  assert.equal(browsers.length, 1, 'a closed renderer never starts Chromium again');
+});
+
+test('a failed warm-up is not kept, and closing right after it neither throws nor leaves a browser', async t => {
+  const launch = chromium.launch.bind(chromium);
+  let attempts = 0;
+  t.mock.method(chromium, 'launch', async () => {
+    if (++attempts === 1) throw new Error('startup failed');
+    return launch({ headless: true });
+  });
+  const failed = createRenderBrowser('Test');
+  failed.warmUp();
+  await failed.close();
+  assert.equal(attempts, 1);
+
+  attempts = 0;
+  const renderer = createRenderBrowser('Test');
+  try {
+    renderer.warmUp();
+    await new Promise(resolve => setImmediate(resolve));
+    const page = await renderer.newPage({});
+    await page.close();
+    assert.equal(attempts, 2, 'newPage launches again after the failed warm-up');
+  } finally { await renderer.close(); }
+});
+
 test('browser startup failure can recover; closing an unused renderer never launches Chromium', async t => {
   const launch = chromium.launch.bind(chromium);
   let attempts = 0;

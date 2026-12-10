@@ -5,6 +5,7 @@ import sharp from 'sharp';
 import { load } from 'cheerio';
 import { createStoryRenderer } from '../../src/renderer/story-renderer.js';
 import { createStoryArt } from '../../src/renderer/art/decorate.js';
+import { bundledFoodLibrary } from '../../src/renderer/art/food-library.js';
 import { storyDesignData, storyDesignScenarios } from '../../tests/fixtures/design/story-design.js';
 import { createWeeklyRenderer } from '../../src/renderer/weekly-renderer.js';
 import { designKinds, designScenarios, weeklyDesignData } from '../../tests/fixtures/design/weekly-design.js';
@@ -79,7 +80,7 @@ try {
 } finally { await weeklyRenderer.close(); }
 const storySections: string[] = [];
 // Design iterations only reuse illustrations; they never silently spend generation credits.
-const renderer = createStoryRenderer({ art: createStoryArt({ mode: 'cache' }) });
+const renderer = createStoryRenderer({ art: createStoryArt({ mode: 'library', library: bundledFoodLibrary }) });
 const storyLabels = { normal: '일반 식단', empty: '빈 식단', partial: '일부 빈 식단', dense: '분량 편차', long: '긴 메뉴·추가 구성' };
 try {
   for (const scenario of storyDesignScenarios) {

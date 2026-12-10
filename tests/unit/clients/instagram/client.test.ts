@@ -25,7 +25,9 @@ for (const scenario of ['recover', 'exhaust', 'other', 'network'] as const) {
       }
       return Response.json({ status_code: 'FINISHED' });
     });
-    const publisher = new InstagramPublisher(config, async (ms) => { sleeps.push(ms); });
+    // Sleeping is the only thing that moves this clock, so every rest is the full five seconds.
+    let clock = 0;
+    const publisher = new InstagramPublisher(config, async (ms) => { sleeps.push(ms); clock += ms; }, () => clock);
     const result = publisher.publishStory('https://example.com/story.jpg', async (id) => { ids.push(id); });
     if (scenario === 'recover') assert.equal(await result, 'm1');
     else await assert.rejects(result, scenario === 'network' ? /Connection reset/ : InstagramApiError);
@@ -36,6 +38,73 @@ for (const scenario of ['recover', 'exhaust', 'other', 'network'] as const) {
     assert.deepEqual(sleeps, retry ? [5000, 10000, 5000] : [5000]);
   });
 }
+
+test('a staged Story records its container while Instagram processes it and publishes without resting twice', async t => {
+  const events: string[] = [];
+  t.mock.method(globalThis, 'fetch', async (url: URL, init: RequestInit) => {
+    if (url.pathname === '/v27.0/123/media') { events.push('create'); return Response.json({ id: 'c1' }); }
+    if (url.pathname === '/v27.0/123/media_publish') {
+      events.push(`publish:${(init.body as URLSearchParams).get('creation_id')}`);
+      return Response.json({ id: 'm1' });
+    }
+    events.push('status');
+    return Response.json({ status_code: 'FINISHED' });
+  });
+  let clock = 0;
+  const sleeps: number[] = [];
+  const publisher = new InstagramPublisher(config, async ms => { sleeps.push(ms); clock += ms; }, () => clock);
+  let recorded!: () => void;
+  const staging = publisher.stageStory('https://example.com/story.jpg', id => {
+    events.push(`record:${id}`);
+    return new Promise<void>(resolve => { recorded = resolve; });
+  });
+  // Polling does not wait for the record, but staging is not finished until the record is saved.
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(events, ['create', 'record:c1', 'status']);
+  let staged = false;
+  void staging.then(() => { staged = true; });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(staged, false);
+  recorded();
+  const container = await staging;
+  assert.deepEqual(container, { containerId: 'c1', readyAt: 0 });
+
+  // Two seconds pass while an earlier Story publishes: only the remaining three are waited.
+  clock += 2_000;
+  assert.equal(await publisher.publishStory('https://example.com/story.jpg', async () => assert.fail('새 container 생성 금지'), container), 'm1');
+  assert.deepEqual(sleeps, [3_000]);
+  assert.deepEqual(events.slice(3), ['publish:c1']);
+
+  // A container that has already rested is published at once.
+  clock += 60_000;
+  sleeps.length = 0;
+  await publisher.publishStory('https://example.com/story.jpg', async () => {}, container);
+  assert.deepEqual(sleeps, []);
+});
+
+test('a staged Story that fails with 24/2207006 recovers once with a new container', async t => {
+  const published: (string | null)[] = [];
+  let containers = 1;
+  t.mock.method(globalThis, 'fetch', async (url: URL, init: RequestInit) => {
+    if (url.pathname === '/v27.0/123/media') return Response.json({ id: `c${++containers}` });
+    if (url.pathname === '/v27.0/123/media_publish') {
+      published.push((init.body as URLSearchParams).get('creation_id'));
+      return published.length === 1
+        ? Response.json({ error: { code: 24, error_subcode: 2207006 } }, { status: 400 })
+        : Response.json({ id: 'm1' });
+    }
+    return Response.json({ status_code: 'FINISHED' });
+  });
+  let clock = 10_000;
+  const sleeps: number[] = [];
+  const recorded: string[] = [];
+  const publisher = new InstagramPublisher(config, async ms => { sleeps.push(ms); clock += ms; }, () => clock);
+  const media = await publisher.publishStory('https://example.com/story.jpg', async id => { recorded.push(id); }, { containerId: 'c1', readyAt: 0 });
+  assert.equal(media, 'm1');
+  assert.deepEqual(published, ['c1', 'c2']);
+  assert.deepEqual(recorded, ['c2']);
+  assert.deepEqual(sleeps, [10_000, 5_000]);
+});
 
 test('creates, polls, publishes and verifies an active Story with Unified Login', async (t) => {
   const requests: string[] = [];
