@@ -22,6 +22,10 @@ on:
         description: '성공한 주차도 재게시'
         type: boolean
         default: false
+      ignore_semester:
+        description: '방학 중에도 실제 게시 (예약 실행은 보내지 않으므로 학기 중에만 게시)'
+        type: boolean
+        default: false
 
 permissions:
   actions: read
@@ -49,6 +53,7 @@ jobs:
         env:
           DATE: ${{ inputs.date }}
           PREVIEW: ${{ inputs.preview }}
+          IGNORE_SEMESTER: ${{ inputs.ignore_semester }}
           RESTAURANT: ${{ inputs.restaurant }}
           WEEK: ${{ inputs.week }}
           FORCE: ${{ inputs.force }}
@@ -63,6 +68,7 @@ jobs:
           args=()
           if [ -n "$DATE" ]; then args+=(--date "$DATE"); fi
           if [ "$PREVIEW" = "true" ]; then args+=(--preview); fi
+          if [ "$IGNORE_SEMESTER" = "true" ]; then args+=(--ignore-semester); fi
           args+=(--restaurant "$RESTAURANT")
           if [ -n "$WEEK" ]; then args+=(--week "$WEEK"); fi
           if [ "$FORCE" = "true" ]; then args+=(--force); fi

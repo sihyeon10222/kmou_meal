@@ -9,14 +9,16 @@ import { runWeekly } from './run.js';
 import { postWeekly, publishedWeekly } from './post.js';
 import { notifyWeeklyReplacements } from './notifications.js';
 import { safeError } from '../../utils/safe-error.js';
+import { weeklySemester } from '../semester.js';
 
-export async function executeWeekly(range: WeeklyRange, kind: WeeklyKind | 'all', preview: boolean, force = false) {
+export async function executeWeekly(range: WeeklyRange, kind: WeeklyKind | 'all', preview: boolean, force = false, ignoreSemester = false) {
   const today = seoulDate();
   await mkdir('output', { recursive: true });
   const getServices = createPublishingServices();
   const renderer = createWeeklyRenderer();
   const results = await runWeekly(range, kind, preview, force, {
     fetch: createWeeklyFetcher(),
+    ...(ignoreSemester ? {} : { semester: weeklySemester }),
     render: renderer.render,
     published: async (week, current) => publishedWeekly((await getServices()).storage, week, current),
     post: async (data, images, forcePublish) => {
@@ -32,6 +34,8 @@ export async function executeWeekly(range: WeeklyRange, kind: WeeklyKind | 'all'
   if (summary) {
     const lines = [`## 주간 식단 ${range.week}`, '', '| 종류 | 결과 | 게시물 ID |', '| --- | --- | --- |',
       ...results.map(result => `| ${result.kind} | ${result.status} | ${result.mediaId ?? '-'} |`), ''];
+    const vacation = results.find(result => result.vacation)?.vacation;
+    if (vacation) lines.push(`- 방학: ${vacation}. 주간 게시물을 올리지 않았습니다.`);
     for (const result of results.filter(item => item.replacedMediaId)) {
       lines.push(result.replacedDeleted
         ? `- ${result.kind}: 기존 게시물 ${result.replacedMediaId}을 자동 삭제했습니다. 새 게시물: ${result.mediaId}`
@@ -42,7 +46,8 @@ export async function executeWeekly(range: WeeklyRange, kind: WeeklyKind | 'all'
     }
     await appendFile(summary, `${lines.join('\n')}\n`);
   }
-  if (!preview) {
+  // A vacation week touched no record, so there is nothing to notify.
+  if (!preview && !results.every(result => result.vacation)) {
     try {
       const { storage } = await getServices();
       await notifyWeeklyReplacements(storage, range.week, kind === 'all' ? WEEKLY_KINDS : [kind]);

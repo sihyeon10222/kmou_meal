@@ -1,0 +1,27 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { storySemester, weeklySemester } from '../../../src/services/semester.js';
+import { weeklyRange } from '../../../src/domain/dates.js';
+import type { AcademicCalendar } from '../../../src/domain/semester.js';
+
+const calendar: AcademicCalendar = { year: 2026, events: [
+  { month: 3, day: 3, title: '제1학기 개강' }, { month: 6, day: 23, title: '여름방학 시작' },
+  { month: 9, day: 1, title: '제2학기 개강' }, { month: 12, day: 22, title: '겨울방학 시작' },
+] };
+
+test('judges Story dates and weekly feeds by the official calendar', async () => {
+  const official = async () => calendar;
+  assert.deepEqual(await storySemester('2026-12-21', official), { inTerm: true, note: '학기 2026-03-03~2026-06-22, 2026-09-01~2026-12-21 (학사일정)' });
+  assert.equal((await storySemester('2026-12-22', official)).inTerm, false);
+  assert.equal((await weeklySemester(weeklyRange('2026-12-14'), official)).inTerm, true);
+  assert.equal((await weeklySemester(weeklyRange('2026-12-21'), official)).inTerm, false);
+});
+
+test('an unreachable calendar page falls back to the estimate instead of failing the run', async t => {
+  const warnings = t.mock.method(console, 'warn', () => {});
+  const verdict = await storySemester('2027-03-02', async () => { throw new Error('KMOU 학사일정 조회 실패: HTTP 503'); });
+  assert.equal(verdict.inTerm, true);
+  assert.match(verdict.note, /추정/);
+  assert.equal(warnings.mock.callCount(), 1);
+  assert.equal((await storySemester('2027-02-26', async () => undefined)).inTerm, false);
+});

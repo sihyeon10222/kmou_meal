@@ -11,8 +11,9 @@ export function parseCliOptions(args: string[]) {
     restaurant: { type: 'string', default: 'all' },
     date: { type: 'string' }, preview: { type: 'boolean', default: false },
     meal: { type: 'string' }, week: { type: 'string' }, force: { type: 'boolean' },
-    art: { type: 'string' },
+    art: { type: 'string' }, 'ignore-semester': { type: 'boolean', default: false },
   } });
+  const ignoreSemester = values['ignore-semester'];
   const restaurant = values.restaurant;
   const date = validateDate(values.date || seoulDate());
   if (command === 'feed') {
@@ -20,7 +21,7 @@ export function parseCliOptions(args: string[]) {
     if (values.meal !== undefined) throw new Error('--meal은 story 전용입니다.');
     if (values.art !== undefined) throw new Error('--art는 story 전용입니다.');
     if (values.date && values.week) throw new Error('--date와 --week는 하나만 지정하세요.');
-    return { command, restaurant: restaurant as WeeklyKind | 'all', range: weeklyRange(date, values.week), preview: values.preview, force: values.force ?? false } as const;
+    return { command, restaurant: restaurant as WeeklyKind | 'all', range: weeklyRange(date, values.week), preview: values.preview, force: values.force ?? false, ignoreSemester } as const;
   }
   if (!['all', 'dormitory', 'badaro', 'snack', 'teacher'].includes(restaurant)) throw new Error('story restaurant: all / dormitory / badaro / snack / teacher');
   if (values.week !== undefined || values.force !== undefined) throw new Error('--week와 --force는 feed 전용입니다.');
@@ -28,7 +29,7 @@ export function parseCliOptions(args: string[]) {
   if (!['breakfast', 'lunch', 'dinner', 'full'].includes(meal)) throw new Error('meal: breakfast / lunch / dinner / full');
   if (restaurant === 'all' && meal !== 'full') throw new Error('--meal은 --restaurant로 식당을 지정한 뒤 사용하세요.');
   const mode = restaurant === 'all' ? 'today_full_batch' : resolveManualStoryMode('today', restaurant, meal);
-  return { command, mode, baseDate: date, preview: values.preview,
+  return { command, mode, baseDate: date, preview: values.preview, ignoreSemester,
     ...(values.art === undefined ? {} : { art: artMode(values.art, 'cache') }),
   } as const;
 }

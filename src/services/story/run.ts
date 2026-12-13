@@ -6,6 +6,7 @@ import type { RunMode, StoryMode, StoryRenderData, StoryRequest } from '../../do
 import { dormitoryStory, coopStory } from './data.js';
 import { PublishedStoryError } from './post.js';
 import type { StoryArtReport } from '../../renderer/art/decorate.js';
+import type { SemesterVerdict } from '../semester.js';
 
 export interface RunResult {
   mode: StoryMode;
@@ -17,7 +18,9 @@ export interface RunResult {
   mediaId?: string;
   emptyMenu?: boolean;
   art?: StoryArtReport;
-  stage?: 'fetch' | 'render' | 'publish';
+  stage?: 'fetch' | 'render' | 'publish' | 'health';
+  /** Set when a real run rested because the target date is outside the semesters. */
+  vacation?: string;
 }
 export interface RunDependencies {
   fetchDormitory: typeof fetchDailyMenu;
@@ -32,6 +35,13 @@ export interface RunDependencies {
   stage: (data: StoryRenderData, imagePath: string) => Promise<() => Promise<unknown>>;
   /** Called once before the first fetch when a run renders anything, to start slow setup early. */
   warmUp?: (publishing: boolean) => void;
+  /** Real runs only. Omitted, the run publishes on any date. */
+  semester?: (date: string) => Promise<SemesterVerdict>;
+  /**
+   * Replaces publishing on a vacation day: confirms the accounts still work and keeps the free
+   * Supabase project active, so the first run of the next semester does not find it paused.
+   */
+  healthCheck?: () => Promise<void>;
 }
 
 type Menu = Awaited<ReturnType<typeof fetchDailyMenu>> | Awaited<ReturnType<typeof fetchCoopDailyMenu>>;
@@ -99,6 +109,11 @@ interface PreparedStory {
 export async function runStories(mode: RunMode, baseDate: string, preview: boolean, deps: RunDependencies): Promise<RunResult[]> {
   const requests = resolveRun(mode, baseDate);
   const results = requests.map((request): RunResult => ({ mode: request.mode, targetDate: request.targetDate, status: 'skipped' }));
+  if (!preview && deps.semester) {
+    // Every Story of a run targets the same date.
+    const verdict = await deps.semester(requests[0]!.targetDate);
+    if (!verdict.inTerm) return restForVacation(results, verdict, deps.healthCheck);
+  }
   if (requests.some(request => !request.skip)) deps.warmUp?.(!preview);
   const menu = prefetchMenus(requests, deps);
 
@@ -152,6 +167,22 @@ export async function runStories(mode: RunMode, baseDate: string, preview: boole
     } catch (error) {
       fail(result, error);
     }
+  }
+  return results;
+}
+
+async function restForVacation(results: RunResult[], verdict: SemesterVerdict, healthCheck?: () => Promise<void>): Promise<RunResult[]> {
+  console.log(`${results[0]!.targetDate}: 방학이라 게시하지 않습니다. ${verdict.note}`);
+  for (const result of results) result.vacation = verdict.note;
+  try {
+    await healthCheck?.();
+  } catch (error) {
+    for (const result of results) {
+      result.status = 'failed';
+      result.stage = 'health';
+      result.error = safeError(error);
+    }
+    console.error(`방학 중 계정 점검 실패: ${results[0]!.error}`);
   }
   return results;
 }

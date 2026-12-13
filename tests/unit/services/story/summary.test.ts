@@ -14,6 +14,15 @@ test('the Actions summary distinguishes empty menus, failed stages and post-publ
   assert.match(summary, /실패한 식당만/);
 });
 
+test('the Actions summary explains a vacation rest and a failed account check', () => {
+  const note = '학기 2026-03-03~2026-06-22, 2026-09-01~2026-12-21 (학사일정)';
+  const rested = storySummary([{ mode: 'today_dormitory_full', targetDate: '2026-12-22', status: 'skipped', vacation: note }]);
+  assert.match(rested, /방학: 게시하지 않음/);
+  assert.match(rested, /\*\*방학\*\*: 학기 2026-03-03~2026-06-22, 2026-09-01~2026-12-21 \(학사일정\)/);
+  const broken = storySummary([{ mode: 'today_dormitory_full', targetDate: '2026-12-22', status: 'failed', stage: 'health', error: 'Supabase 버킷 조회 실패', vacation: note }]);
+  assert.match(broken, /health: Supabase 버킷 조회 실패/);
+});
+
 test('the Actions summary names the dishes the food library lacked', () => {
   const art = { status: 'applied' as const, selectionCalls: 1, imageCalls: 1, cacheHits: 0, selected: [
     { meal: 'lunch' as const, item: '제육볶음', description: '빨간 돼지고기 볶음', source: 'library:jeyuk-bokkeum' },

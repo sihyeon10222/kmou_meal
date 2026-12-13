@@ -5,7 +5,7 @@ import { createPublishingServices } from '../../../src/clients/publishing.js';
 
 test('simple CLI resolves exact date and restaurant without exposing Story mode names', () => {
   assert.deepEqual(parseCliOptions(['story', '--preview', '--restaurant', 'dormitory', '--date', '2026-09-18']), {
-    command: 'story', mode: 'today_dormitory_full', baseDate: '2026-09-18', preview: true,
+    command: 'story', mode: 'today_dormitory_full', baseDate: '2026-09-18', preview: true, ignoreSemester: false,
   });
   const batch = parseCliOptions(['story', '--date', '2026-09-21']);
   assert.equal(batch.command === 'story' && batch.mode, 'today_full_batch');
@@ -25,6 +25,12 @@ test('simple CLI resolves exact date and restaurant without exposing Story mode 
     ['feed', '--restaurant', 'teacher'], ['feed', '--restaurant', 'snack'],
     ['story', '--restaurant', 'combined'],
   ]) assert.throws(() => parseCliOptions(args));
+});
+
+test('--ignore-semester lets both commands publish during a vacation', () => {
+  assert.equal(parseCliOptions(['story', '--date', '2026-12-25']).ignoreSemester, false);
+  assert.equal(parseCliOptions(['story', '--ignore-semester', '--date', '2026-12-25']).ignoreSemester, true);
+  assert.equal(parseCliOptions(['feed', '--ignore-semester', '--week', '2026-W52']).ignoreSemester, true);
 });
 
 test('Badaro Stories accept all meals or a single meal', () => {

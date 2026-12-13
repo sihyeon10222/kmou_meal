@@ -17,8 +17,9 @@ import { storageConfig } from '../../config/publishing.js';
 import { safeError } from '../../utils/safe-error.js';
 import { createFoodPainter, type RunPainter } from './food-painter.js';
 import { notifyPainting } from './notifications.js';
+import { storySemester } from '../semester.js';
 
-export async function executeStories({ mode, baseDate, preview, art }: StoryOptions) {
+export async function executeStories({ mode, baseDate, preview, art, ignoreSemester }: StoryOptions) {
   await mkdir('output', { recursive: true });
   // Previews and weekend skips never initialize the publishing services.
   const getServices = createPublishingServices();
@@ -32,6 +33,8 @@ export async function executeStories({ mode, baseDate, preview, art }: StoryOpti
     fetchDormitory: fetchDailyMenu,
     fetchBadaro: fetchBadaroMenu,
     fetchCoop: fetchCoopDailyMenu,
+    ...(ignoreSemester ? {} : { semester: date => storySemester(date) }),
+    healthCheck: async () => { await (await getServices()).storage.touch(); },
     // Start Chromium, and for a real run verify the Instagram account and Storage bucket, while menus
     // are fetched. Failures surface when the browser or the services are first used.
     warmUp: publishing => {

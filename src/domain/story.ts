@@ -30,4 +30,8 @@ export interface StoryRequest {
 }
 
 export interface StoryRenderData { request: StoryRequest; sections: MenuSection[] }
-export interface StoryOptions { mode: RunMode; baseDate: string; preview: boolean; art?: StoryArtMode }
+export interface StoryOptions {
+  mode: RunMode; baseDate: string; preview: boolean; art?: StoryArtMode;
+  /** Publish outside the semesters too. Scheduled runs never set it. */
+  ignoreSemester?: boolean;
+}

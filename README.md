@@ -78,6 +78,7 @@ npm run feed -- --preview --restaurant combined --week 2026-W43
 | `--art` | Story 전용. `library`, `generate`, `cache`, `off` |
 | `--week YYYY-Www` | Feed 전용. `--date`와 함께 사용하지 않음 |
 | `--force` | Feed 전용. 기존 성공 게시물의 수동 재게시 허용 |
+| `--ignore-semester` | 방학 중에도 실제 게시. 없으면 방학에는 게시하지 않음(미리보기는 항상 가능) |
 
 음식 그림은 미리 만든 보관함 그림만 쓰는 `library`가 기본이며 외부 호출이 없습니다. `--art generate`는 보관함에 없는 끼니를 Cloudflare Workers AI로 그리며 인증이 필요합니다. 자세한 고르기·배치 방식은 [음식 그림 문서](docs/architecture/story-art.md)를 참고하세요.
 
@@ -110,6 +111,7 @@ npm run secrets:sync -- sihyeon10222/kmou_meal
 
 운영 예약은 **Asia/Seoul 기준 매일 22:00 다음 날 Story, 매일 18:00 주간 피드 확인**입니다. 예약은 cron-job.org가 GitHub Actions의 `workflow_dispatch`를 호출하는 방식이며, 저장소 workflow에 자체 `schedule`은 없습니다. 별도 예약 설정이 필요합니다.
 
+- **학기 중에만 게시합니다.** Story는 대상 날짜가 개강일~방학 전날일 때, 주간 피드는 월~금 중 학기일이 3일 이상인 주에만 올립니다. 학기 날짜는 실행마다 [학교 학사일정](https://www.kmou.ac.kr/onestop/cm/cntnts/cntntsView.do?mi=74&cntntsId=1755)에서 읽고, 읽지 못하면 3/2·9/1 이후 첫 평일 개강·16주로 추정합니다. 방학 날 Daily 실행은 게시 대신 Instagram 계정과 Supabase 저장소를 점검하므로(무료 Supabase가 일시중지되지 않음) 해마다 설정을 바꿀 필요가 없습니다.
 - 정상 조회의 빈 Story 식단은 `등록된 식단 없음` 이미지로 게시합니다. 조회·파싱 오류는 실패로 처리합니다.
 - 주간 피드 전체 실행은 승선생활관 → 학식/교직원식당 → 기숙사 순서로 순차 게시합니다.
 - 주간 피드는 미래의 빈 끼니에 메뉴가 추가된 경우 자동 재게시합니다. 메뉴 수정·삭제만으로는 자동 재게시하지 않습니다.

@@ -162,6 +162,23 @@ test('sequential feed order, normal dedup and force override', async () => {
   await runWeeklyAt(range, 'combined', false, true, deps);
   assert.deepEqual(events, ['fetch:combined', 'render:combined', 'post:combined']);
 });
+test('a vacation week posts nothing, even with force; preview and semester weeks are unaffected', async () => {
+  const events: string[] = []; const deps = runDeps(events);
+  deps.published = deps.post = async () => { throw new Error('must not call'); };
+  deps.semester = async target => { events.push(`semester:${target.week}`); return { inTerm: false, note: '학기 2026-09-01~2026-12-21' }; };
+  const results = await runWeeklyAt(range, 'all', false, true, deps);
+  assert.deepEqual(events, [`semester:${range.week}`]);
+  assert.ok(results.every(result => result.status === 'skipped' && result.vacation === '학기 2026-09-01~2026-12-21'));
+  events.length = 0;
+  assert.equal((await runWeeklyAt(range, 'all', true, false, deps)).length, 3);
+  assert.ok(!events.some(event => event.startsWith('semester:')), 'preview never asks');
+
+  const open = runDeps(events);
+  open.published = async () => undefined;
+  open.semester = async () => ({ inTerm: true, note: '' });
+  const posted = await runWeeklyAt(range, 'combined', false, false, open);
+  assert.equal(posted[0]!.status, 'published');
+});
 test('preview never initializes posting or dedup storage, even with force', async () => {
   const events: string[] = []; const deps = runDeps(events);
   deps.published = deps.post = async () => { throw new Error('must not call'); };

@@ -62,6 +62,12 @@ export class StoryStorage {
     if (!data.public) throw new Error('Instagram이 이미지를 읽을 수 있도록 설정된 버킷이 Public이어야 합니다.');
   }
 
+  /** A real database read, so the free project counts as active while nothing is published. */
+  async touch(): Promise<void> {
+    const { error } = await this.bucket.list('', { limit: 1 });
+    if (error) throw new Error(`Supabase 저장소 목록 조회 실패: ${error.message}`);
+  }
+
   async uploadImage(path: string, objectPath: string): Promise<string> {
     const bytes = await readFile(path);
     if (bytes.length > MAX_IMAGE_BYTES) throw new Error('Story JPEG가 8MB를 초과합니다.');
