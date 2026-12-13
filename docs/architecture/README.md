@@ -41,13 +41,13 @@ kmou_meal/
 ├── src/
 │   ├── commands/            # main(story·feed) · options · check-setup · fetch-menu
 │   ├── config/              # env · publishing · paths
-│   ├── services/            # semester(학사일정 조회 → 학기 판단, 실패 시 추정)
+│   ├── services/            # semester(학사일정 조회 → 학기 판단, 실패 시 추정) · retention(30일 지난 게시 이미지 정리)
 │   │   ├── story/           # execute · run · modes · data · post · summary · food-painter(보관함에 없는 음식을 Gemini로 그려 저장·비용 상한) · notifications(Gemini 그림 비용 이슈 알림)
 │   │   └── weekly/          # execute · run · fetch · snapshot · caption · post · notifications
 │   ├── clients/
 │   │   ├── kmou/            # transport(재시도) · residence(기숙사·승선) · coop(학식·교직원) · academic-calendar(학사일정)
 │   │   ├── instagram/       # Graph API 게시·검증·삭제
-│   │   ├── supabase/        # storage(이미지 업로드·게시 기록·잠금) · food-store(Gemini로 그린 음식 그림·월 지출)
+│   │   ├── supabase/        # storage(이미지 업로드·게시 기록·잠금·폴더 정리) · food-store(Gemini로 그린 음식 그림·월 지출)
 │   │   ├── cloudflare/      # Workers AI 메인 메뉴 선택·음식 설명·이미지 생성
 │   │   ├── google/          # Gemini API 음식 사진 생성(Nano Banana 3)·토큰 비용 계산
 │   │   ├── github/          # 운영 알림용 Issues API
@@ -75,7 +75,7 @@ kmou_meal/
 ├── scripts/                 # build · benchmark · sync-secrets · preview/ · illustrations/
 ├── config/                  # tsconfig.browser(templates·domain DOM 검사) · tsconfig.build(dist 컴파일)
 ├── docs/                    # architecture · adr · operations · requirements · design-references · assets(README 이미지·계정 로고) · CHANGELOG
-└── .github/                 # workflows(ci·daily·weekly) · actions(setup·verify-commit) · SECURITY · 이슈·PR 템플릿
+└── .github/                 # workflows(ci·daily·weekly·dependabot-auto-merge) · actions(setup·verify-commit) · SECURITY · 이슈·PR 템플릿
 ```
 
 루트에는 도구가 루트에서만 찾는 파일만 둡니다: `README.md`, `LICENSE`, `AGENTS.md`, `package.json`·`package-lock.json`, 에디터가 읽는 `tsconfig.json`·`eslint.config.js`와 점 파일. 루트 `config/`는 도구 설정이고, 실행 설정 코드는 `src/config`입니다.

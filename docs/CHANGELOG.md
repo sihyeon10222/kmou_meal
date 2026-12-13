@@ -19,6 +19,8 @@
 
 ### Added
 
+- 실제 Daily 실행이 30일이 지난 게시 이미지를 Supabase에서 지웁니다. 지금 속도(월 약 45MB)면 2029년 초에 무료 1GB를 넘었을 것입니다. 게시 기록·그린 음식 그림은 남깁니다. ([게시 정책](operations/publishing.md))
+- Dependabot의 minor·patch·Actions 업데이트를 CI 통과 시 자동 병합합니다. main 브랜치 보호가 `validate` 검사를 필수로 요구하고, npm major 업데이트는 열지 않습니다. ([자동화](operations/automation.md))
 - 학기 중에만 자동으로 게시합니다. Story는 대상 날짜가 개강일~방학 전날일 때, 주간 피드는 월~금 중 학기일이 3일 이상인 주에만 올립니다. 학기 날짜는 실행마다 학교 학사일정 페이지에서 읽고, 읽지 못하면 3/2·9/1 이후 첫 평일 개강·16주 규칙으로 추정하므로 해마다 고칠 필요가 없습니다. 방학 날 Daily 실행은 게시 대신 Instagram 계정과 Supabase 저장소를 점검해 무료 프로젝트가 일시중지되지 않게 합니다. 방학에 직접 게시하려면 `--ignore-semester`(workflow `ignore_semester`)를 켭니다. ([ADR 0009](adr/0009-semester-only-publishing.md))
 
 - Daily 실행이 Gemini API로 음식 그림을 그리면 GitHub의 `KMOU Gemini 그림 비용 알림` 이슈에 운영자를 멘션해 그린 메뉴·장당 금액·이번 실행 합계·이번 달 잔액을 알립니다. 월 예산이나 AI Studio 지출 상한 때문에 그리지 못한 날도 알립니다. ([음식 그림](architecture/story-art.md))

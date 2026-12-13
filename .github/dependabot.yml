@@ -6,6 +6,11 @@ updates:
       interval: monthly
     open-pull-requests-limit: 5
     ignore:
+      # Minor and patch updates merge themselves once CI passes (dependabot-auto-merge.yml). A major
+      # update can need code changes, so it is upgraded by hand instead of waiting as a PR that
+      # nobody merges and that would count against the open PR limit.
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
       # The runtime is pinned to Node.js 24 (.nvmrc, engines).
       - dependency-name: "@types/node"
         update-types: ["version-update:semver-major"]
@@ -21,8 +26,10 @@ updates:
     groups:
       production:
         dependency-type: production
+        update-types: [minor, patch]
       development:
         dependency-type: development
+        update-types: [minor, patch]
   - package-ecosystem: github-actions
     directories:
       - /

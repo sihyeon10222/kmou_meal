@@ -62,12 +62,13 @@ https://api.github.com/repos/sihyeon10222/kmou_meal/actions/workflows/weekly.yml
 
 ### GitHub 수동 실행
 
-자동 운영에는 `daily.yml`, `weekly.yml`, `ci.yml` 세 workflow가 있습니다. 앞의 두 개가 실제 실행이고 `ci.yml`은 코드 검증 전용입니다. **Actions → Daily KMOU Stories → Run workflow**에서 전체 또는 개별 Story를 실행할 수 있습니다.
+자동 운영에는 `daily.yml`, `weekly.yml`, `ci.yml`, `dependabot-auto-merge.yml` 네 workflow가 있습니다. 앞의 두 개가 실제 실행이고 `ci.yml`은 코드 검증, 마지막은 Dependabot PR 자동 병합 전용입니다. **Actions → Daily KMOU Stories → Run workflow**에서 전체 또는 개별 Story를 실행할 수 있습니다.
 
 - **Daily KMOU Stories**: `restaurant`, `meal`, `date`, `preview`, `art`, `ignore_semester`. `date`를 비우면 한국시간 내일 식단을 대상으로 합니다(로컬 CLI의 기본값은 오늘). `restaurant=all`, `meal=all`이면 네 식당 전체를 실행합니다. `art` 기본값은 `generate`이며, Actions의 미리보기에서도 실제 음식 그림을 생성합니다. 반복 디자인 확인에는 `cache`, 장식 제외에는 `off`를 선택합니다.
 - **KMOU Weekly Feed**: `restaurant` (`all`, `combined`, `badaro`, `dormitory`), `date` 또는 `week`, `preview`, `force`, `ignore_semester`.
 - `ignore_semester`를 켜면 방학 중에도 실제로 게시합니다. 예약 본문에는 넣지 않으므로 예약 실행은 항상 학기 중에만 게시합니다.
 - **Validate KMOU**: 입력값 없이 **Run workflow**로 `typecheck → lint → test → build` 전체 검증을 실행합니다. `main` push와 pull request의 자동 검증도 유지합니다.
+- **Dependabot auto-merge**: Dependabot PR에 자동 병합을 켭니다. main 브랜치 보호가 `validate` 검사(Validate KMOU)를 필수로 요구하므로 CI가 통과해야 병합됩니다. npm은 minor·patch만 열리고(major는 `dependabot.yml`에서 제외), Actions는 major도 병합합니다. 저장소 관리자의 main 직접 푸시는 보호 규칙을 우회합니다. 자동 병합 커밋은 `GITHUB_TOKEN`으로 만들어져 push CI가 돌지 않으므로, 다음 게시 실행의 사전 검증이 `typecheck → lint → test`를 직접 실행합니다.
 - 게시 workflow(Daily·Weekly)는 공용 액션 `.github/actions/verify-commit`으로 사전 검증을 처리합니다. 실행 커밋에 성공한 Validate KMOU 기록이 있으면 검증을 생략하고, 기록이 없거나(다른 브랜치, CI 진행 중·실패) 조회에 실패하면 `typecheck → lint → test`를 실행한 뒤 게시합니다. 게시는 `tsx`로 `src`를 직접 실행하므로 게시 workflow에서는 build를 하지 않습니다.
 - 공통 setup(`.github/actions/setup`)은 npm 캐시와 Playwright headless shell(`--only-shell`) 캐시를 사용합니다. 브라우저 캐시 키는 설치된 Playwright 버전이므로 다른 의존성을 바꿔도 브라우저를 다시 받지 않고, Playwright를 올리면 새로 설치합니다. 캐시된 브라우저가 바로 실행되면 apt 설치(`install-deps`)를 건너뜁니다. 러너 이미지에 필요한 공유 라이브러리가 이미 있기 때문이며, 실행에 실패할 때만 apt로 설치합니다. 내장 폰트에 없는 글자를 그리는 대체 폰트는 브라우저를 처음 설치할 때 `~/.local/share/fonts/playwright`에 복사해 같은 캐시에 보관합니다.
 
