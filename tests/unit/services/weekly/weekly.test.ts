@@ -8,7 +8,7 @@ import { runWeekly, type WeeklyDependencies } from '../../../../src/services/wee
 import { postWeekly as postWeeklyRaw, publishedWeekly } from '../../../../src/services/weekly/post.js';
 import type { WeeklyRecord } from '../../../../src/domain/publishing.js';
 import { coopMenu, emptyCoop } from '../../../helpers/menus.js';
-import { publishableWeekly, weeklyMenuHash, prepareWeekly, hasFutureAddition } from '../../../../src/services/weekly/snapshot.js';
+import { publishableWeekly, weeklyMenuHash, prepareWeekly, hasFutureAddition, menuSnapshot } from '../../../../src/services/weekly/snapshot.js';
 import { notifyWeeklyReplacements } from '../../../../src/services/weekly/notifications.js';
 import { fastMenuRetries } from '../../../helpers/menu-retries.js';
 
@@ -29,7 +29,7 @@ async function postWeekly(...args: Parameters<typeof postWeeklyRaw>) {
   const [input, images, force, storage, instagram, receipt] = args;
   const date = args[6] ?? today;
   const old = await publishedWeekly(storage, input.week, input.kind);
-  const prepared = prepareWeekly(input, old?.menuSnapshot, date, !!old)!;
+  const prepared = prepareWeekly(input, old?.menuSnapshot, date, !!old);
   return postWeeklyRaw(prepared, images, force, storage, instagram, receipt, date);
 }
 function oldRecord(kind: WeeklyKind, mediaId = 'old'): WeeklyRecord {
@@ -52,7 +52,7 @@ test('current week Monday–Saturday, following week Sunday, and ISO boundaries'
   assert.throws(() => weeklyRange('2026-02-30'));
 });
 test('captions omit the weekly date introduction and retain kind hashtags', () => {
-  const notice = "학교 측의 식단 업데이트가 늦을 경우, 식단표에 '등록된 식단 없음'으로 표시될 수 있습니다.";
+  const notice = "학교 측에서 아직 식단을 올리지 않은 날은 '학교 업데이트 전'으로 표시됩니다. 식단이 올라오면 식단표를 다시 올립니다.";
   assert.equal(weeklyCaption('dormitory', range.dates), `${notice}\n\n#해양대학교 #해양대기숙사`);
   assert.equal(weeklyCaption('combined', range.dates.slice(0, 5)), `${notice}\n\n#해양대학교 #해양대학식 #해양대교직원식당`);
   assert.equal(weeklyCaption('badaro', weeklyRange('2026-12-27').dates), `${notice}\n\n#해양대학교 #해양대승선생활관`);
@@ -85,7 +85,7 @@ test('old two-corner snapshots use the latest four-corner menus for every date',
   const data = await fetcher('combined', range);
   const previous = structuredClone(data.pages);
   previous[0]!.days.forEach(day => { day.sections = day.sections.slice(2); });
-  const prepared = prepareWeekly(data, previous, range.monday, true)!;
+  const prepared = prepareWeekly(data, previous, range.monday, true);
   assert.deepEqual(prepared.pages, data.pages);
   assert.deepEqual(prepared.pages[0]!.days[0]!.sections.map(section => section.key), ['western', 'ramen', 'snack', 'set-meal']);
   assert.deepEqual(prepared.menuChanges?.filter(change => change.date === range.monday).map(change => change.section), ['western', 'ramen']);
@@ -162,6 +162,23 @@ test('sequential feed order, normal dedup and force override', async () => {
   await runWeeklyAt(range, 'combined', false, true, deps);
   assert.deepEqual(events, ['fetch:combined', 'render:combined', 'post:combined']);
 });
+test('a vacation week posts nothing, even with force; preview and semester weeks are unaffected', async () => {
+  const events: string[] = []; const deps = runDeps(events);
+  deps.published = deps.post = async () => { throw new Error('must not call'); };
+  deps.semester = async target => { events.push(`semester:${target.week}`); return { inTerm: false, note: '학기 2026-09-01~2026-12-21' }; };
+  const results = await runWeeklyAt(range, 'all', false, true, deps);
+  assert.deepEqual(events, [`semester:${range.week}`]);
+  assert.ok(results.every(result => result.status === 'skipped' && result.vacation === '학기 2026-09-01~2026-12-21'));
+  events.length = 0;
+  assert.equal((await runWeeklyAt(range, 'all', true, false, deps)).length, 3);
+  assert.ok(!events.some(event => event.startsWith('semester:')), 'preview never asks');
+
+  const open = runDeps(events);
+  open.published = async () => undefined;
+  open.semester = async () => ({ inTerm: true, note: '' });
+  const posted = await runWeeklyAt(range, 'combined', false, false, open);
+  assert.equal(posted[0]!.status, 'published');
+});
 test('preview never initializes posting or dedup storage, even with force', async () => {
   const events: string[] = []; const deps = runDeps(events);
   deps.published = deps.post = async () => { throw new Error('must not call'); };
@@ -212,16 +229,50 @@ test('every kind is fetched and rendered while the first posts; posts stay in or
   }
 });
 
-test('waits only on the post that has no menu at all', async () => {
-  const deps = runDeps([]);
+test('holiday days render as closures, but the stored menus and the repost rule ignore them', async () => {
+  const events: string[] = []; const deps = runDeps(events);
+  let rendered: WeeklyData | undefined;
+  deps.fetch = async kind => ({ ...data(kind), pages: [{ kind: 'badaro', days: [
+    { date: range.monday, sections: [{ key: 'breakfast', label: 'Breakfast', items: [] }] },
+    { date: range.dates[1]!, sections: [{ key: 'breakfast', label: 'Breakfast', items: [] }] },
+  ] }] });
+  deps.holidays = async () => ({ holidays: new Map([[range.monday, '추석']]) });
+  deps.render = async value => { rendered = value; return { images: ['image.jpg'] }; };
+  const result = await runWeeklyAt(range, 'badaro', false, false, deps);
+  assert.equal(result[0]?.status, 'published');
+  assert.deepEqual(rendered!.pages[0]!.days.map(day => day.closure), ['추석 연휴 휴무', undefined]);
+  assert.equal(weeklyMenuHash(rendered!), weeklyMenuHash({ ...rendered!, pages: menuSnapshot(rendered!.pages) }), 'the closure is not part of the menu');
+  assert.deepEqual(menuSnapshot(rendered!.pages)[0]!.days.map(day => Object.keys(day)), [['date', 'sections'], ['date', 'sections']]);
+  // A menu entered later for the holiday is still a future addition, so the post is replaced.
+  const later = structuredClone(rendered!);
+  later.pages[0]!.days[0]!.sections[0]!.items = ['떡국'];
+  assert.equal(hasFutureAddition(later, menuSnapshot(rendered!.pages), '2026-09-01'), true);
+});
+
+test('blank days outside the semesters render as the vacation closure, blank semester days as not updated yet', async () => {
+  const events: string[] = []; const deps = runDeps(events);
+  let rendered: WeeklyData | undefined;
+  deps.fetch = async kind => ({ ...data(kind), pages: [{ kind: 'badaro', days: range.dates.slice(0, 3).map(date => ({
+    date, sections: [{ key: 'breakfast', label: 'Breakfast', items: date === range.dates[2] ? [] : date === range.monday ? ['밥'] : [] }],
+  })) }] });
+  // The semester starts on the week's third day.
+  deps.holidays = async () => ({ holidays: new Map(), terms: [{ start: range.dates[2]!, end: '2099-12-31' }] });
+  deps.render = async value => { rendered = value; return { images: ['image.jpg'] }; };
+  await runWeeklyAt(range, 'badaro', true, false, deps);
+  assert.deepEqual(rendered!.pages[0]!.days.map(day => day.closure), [undefined, '방학 휴무', undefined],
+    'a vacation day with a menu shows it, a blank one is closed, a blank semester day waits for the school');
+});
+
+test('a week the school has not entered yet is still posted', async () => {
+  const events: string[] = []; const deps = runDeps(events);
   deps.fetch = async kind => ({ ...data(kind), pages: [{ kind: 'badaro', days: [
     { date: range.monday, sections: [{ key: 'breakfast', label: 'Breakfast', items: [] }] },
   ] }] });
-  deps.render = async () => assert.fail('빈 주간 식단 렌더 금지');
   const result = await runWeeklyAt(range, 'badaro', false, false, deps);
-  assert.equal(result[0]?.status, 'deferred');
+  assert.equal(result[0]?.status, 'published');
+  assert.deepEqual(events.filter(event => event.startsWith('post:')), ['post:badaro']);
 });
-test('the combined post includes only cafeterias with menus and the other posts still run', async () => {
+test('the combined post keeps a cafeteria the school has not entered and the other posts still run', async () => {
   const events: string[] = []; const deps = runDeps(events);
   deps.fetch = async kind => kind === 'combined'
     ? { ...data(kind), pages: [
@@ -232,9 +283,8 @@ test('the combined post includes only cafeterias with menus and the other posts 
   assert.deepEqual(result.map(item => item.status), ['published', 'published', 'published']);
   assert.deepEqual(events.filter(event => event.startsWith('post:')), ['post:badaro', 'post:combined', 'post:dormitory']);
   const prepared = publishableWeekly(await deps.fetch('combined', range));
-  assert.deepEqual(prepared?.pages.map(page => page.kind), ['teacher']);
-  assert.match(prepared?.caption ?? '', /#해양대교직원식당/);
-  assert.doesNotMatch(prepared?.caption ?? '', /#해양대학식/);
+  assert.deepEqual(prepared.pages.map(page => page.kind), ['snack', 'teacher']);
+  assert.match(prepared.caption, /#해양대학식 #해양대교직원식당/);
 });
 function services() {
   const records = new Map<string, unknown>(); const events: string[] = [];
@@ -322,13 +372,10 @@ test('single restaurant feed is replaced by two-page carousel when other restaur
     assert.equal(urls.length, ++next);
     await onContainer('container'); await beforePublish(); return `media-${next}`;
   };
-  const one = publishableWeekly({ ...data('combined'), pages: [
-    data('combined').pages[0]!,
-    { kind: 'teacher', days: [{ date: range.monday, sections: [{ key: 'lunch', label: 'Lunch', items: [] }] }] },
-  ] })!;
+  const one = publishableWeekly({ ...data('combined'), pages: [data('combined').pages[0]!] });
   assert.equal(one.pages.length, 1);
   await postWeekly(one, ['a'], false, s.storage, s.instagram, async () => {});
-  const two = publishableWeekly(data('combined'))!;
+  const two = publishableWeekly(data('combined'));
   const result = await postWeekly(two, ['a', 'b'], false, s.storage, s.instagram, async () => {});
   assert.equal(result.replacedMediaId, 'media-1');
   assert.equal(result.mediaId, 'media-2');
@@ -406,7 +453,7 @@ test('replacement preserves registered past dishes and highlights only effective
   next.pages[0]!.days[2]!.sections[0]!.items = ['오늘 수정'];
   next.pages[0]!.days[4]!.sections[0]!.items = ['배추김치', '백미밥', ' 미역국 ', '돼지불고기', '사과'];
   next.pages[0]!.days[6]!.sections[1]!.items = ['새로 등록된 식단'];
-  const prepared = prepareWeekly(next, old.pages, '2026-09-23', true)!;
+  const prepared = prepareWeekly(next, old.pages, '2026-09-23', true);
   assert.deepEqual(prepared.menuChanges, [
     { kind: 'dormitory', date: range.dates[1], section: 'breakfast', indexes: [0] },
     { kind: 'dormitory', date: range.dates[2], section: 'breakfast', indexes: [0] },
@@ -415,9 +462,9 @@ test('replacement preserves registered past dishes and highlights only effective
   ]);
   const hash = weeklyMenuHash(prepared);
   assert.equal(weeklyMenuHash({ ...prepared, menuChanges: [] }), hash);
-  assert.equal(prepareWeekly(prepared, prepared.pages, '2026-09-23', true)!.menuChanges, undefined);
-  assert.equal(prepareWeekly(next, undefined, '2026-09-23', false)!.menuChanges, undefined);
-  assert.equal(prepareWeekly(next, undefined, '2026-09-23', true)!.menuChanges, undefined);
+  assert.equal(prepareWeekly(prepared, prepared.pages, '2026-09-23', true).menuChanges, undefined);
+  assert.equal(prepareWeekly(next, undefined, '2026-09-23', false).menuChanges, undefined);
+  assert.equal(prepareWeekly(next, undefined, '2026-09-23', true).menuChanges, undefined);
 });
 test('Wednesday replacement preserves Tuesday menus but fills its previously empty meals', async () => {
   const old = fullWeek();
@@ -426,7 +473,7 @@ test('Wednesday replacement preserves Tuesday menus but fills its previously emp
   next.pages[0]!.days.forEach(day => day.sections.forEach(section => { section.items = ['새 메뉴']; }));
   next.pages[0]!.days[1]!.sections[2]!.items = [];
   assert.equal(hasFutureAddition(next, old.pages, '2026-09-23'), true);
-  const prepared = prepareWeekly(next, old.pages, '2026-09-23', true)!;
+  const prepared = prepareWeekly(next, old.pages, '2026-09-23', true);
   assert.equal(prepared.updatedOn, '2026-09-23');
   const days = prepared.pages[0]!.days;
   assert.deepEqual(days[0], old.pages[0]!.days[0]);
@@ -451,7 +498,7 @@ test('all restaurants preserve past registered meals and closures while filling 
       next.pages[0]!.days[0]!.sections[0]!.items = [];
       const input = structuredClone(next);
       const baseline = structuredClone(old);
-      const prepared = prepareWeekly(next, old.pages, '2026-09-23', true)!;
+      const prepared = prepareWeekly(next, old.pages, '2026-09-23', true);
       const sections = prepared.pages[0]!.days[0]!.sections;
       assert.deepEqual(sections[0]!.items, ['기존 메뉴', '반찬']);
       assert.deepEqual(sections[1]!.items, ['최신 메뉴']);
@@ -459,7 +506,7 @@ test('all restaurants preserve past registered meals and closures while filling 
       assert.deepEqual(prepared.menuChanges, [{ kind, date: range.monday, section: keys[1], indexes: [0] }]);
       assert.deepEqual(next, input);
       assert.deepEqual(old, baseline);
-      assert.equal(prepareWeekly(prepared, prepared.pages, '2026-09-23', true)!.menuChanges, undefined);
+      assert.equal(prepareWeekly(prepared, prepared.pages, '2026-09-23', true).menuChanges, undefined);
     }
   }
 });
@@ -509,13 +556,13 @@ test('individual future meal and corner additions qualify even when the date alr
   const next = structuredClone(previous); next.pages[0]!.days[0]!.sections[1]!.items = ['정식'];
   assert.equal(hasFutureAddition(next, previous.pages, today), true);
 });
-test('initial publication with only elapsed menus is deferred', async () => {
-  const deps = runDeps([]); deps.render = async () => assert.fail('must not render');
-  assert.equal((await runWeeklyAt(range, 'combined', false, false, deps, range.monday))[0]!.status, 'deferred');
+test('initial publication goes out even when only elapsed menus are registered', async () => {
+  const deps = runDeps([]);
+  assert.equal((await runWeeklyAt(range, 'combined', false, false, deps, range.monday))[0]!.status, 'published');
 });
 test('lock recheck skips a future addition that another execution already published', async () => {
   const s = services(); const next = fullWeek(); next.pages[0]!.days[6]!.sections[0]!.items = ['신규'];
-  const prepared = prepareWeekly(next, fullWeek().pages, today, true)!;
+  const prepared = prepareWeekly(next, fullWeek().pages, today, true);
   s.records.set(`${range.week}/dormitory/success.json`, { ...oldRecord('dormitory'), menuSnapshot: prepared.pages });
   const result = await postWeeklyRaw(prepared, ['a', 'b'], false, s.storage, s.instagram, async () => {}, today);
   assert.equal(result.skipped, true); assert.ok(!s.events.includes('publish'));
@@ -525,7 +572,7 @@ test('lock recheck rejects images whose changed-menu highlights no longer match 
   const previous = fullWeek();
   const latest = structuredClone(previous);
   latest.pages[0]!.days[6]!.sections[0]!.items = ['새 메뉴'];
-  const prepared = prepareWeekly(latest, previous.pages, today, true)!;
+  const prepared = prepareWeekly(latest, previous.pages, today, true);
   s.records.set(`${range.week}/dormitory/success.json`, { ...oldRecord('dormitory'), menuSnapshot: previous.pages });
   prepared.menuChanges = [];
   await assert.rejects(postWeeklyRaw(prepared, ['a', 'b'], false, s.storage, s.instagram, async () => {}, today), /게시 기준이 변경/);
@@ -572,7 +619,7 @@ test('previously omitted restaurant includes latest past and future menus', () =
   const next = data();
   next.pages[1]!.days.push({ date: '2026-09-25', sections: [{ key: 'lunch', label: 'Lunch', items: ['새 식단'] }] });
   const old = [next.pages[0]!];
-  const prepared = prepareWeekly(next, old, '2026-09-23', true)!;
+  const prepared = prepareWeekly(next, old, '2026-09-23', true);
   assert.deepEqual(prepared.pages[1]!.days[0]!.sections[0]!.items, ['비빔밥']);
   assert.deepEqual(prepared.pages[1]!.days[1]!.sections[0]!.items, ['새 식단']);
 });
@@ -581,7 +628,7 @@ test('replacement preserves past menus even when a restaurant is absent in the l
   old.pages[1]!.days.push({ date: '2026-09-25', sections: [{ key: 'lunch', label: 'Lunch', items: ['이전 미래 메뉴'] }] });
   const next = structuredClone(old);
   next.pages = [next.pages[0]!];
-  const prepared = prepareWeekly(next, old.pages, '2026-09-23', true)!;
+  const prepared = prepareWeekly(next, old.pages, '2026-09-23', true);
   assert.deepEqual(prepared.pages[1]!.days[0], old.pages[1]!.days[0]);
   assert.deepEqual(prepared.pages[1]!.days[1]!.sections[0]!.items, []);
 });
@@ -593,12 +640,12 @@ test('malformed stored snapshots fail before any automatic publication', async (
 
 test('republish captions contain only the change notice, delay notice and cafeteria hashtags', () => {
   assert.equal(weeklyCaption('badaro', weeklyRange('2026-10-08').dates, undefined, '2026-10-08'),
-    "10/8 (목)에 학교 측의 식단 업데이트로 인해 재업로드된 식단표입니다.\n\n학교 측의 식단 업데이트가 늦을 경우, 식단표에 '등록된 식단 없음'으로 표시될 수 있습니다.\n\n#해양대학교 #해양대승선생활관");
+    "10/8 (목)에 학교 측의 식단 업데이트로 인해 재업로드된 식단표입니다.\n\n학교 측에서 아직 식단을 올리지 않은 날은 '학교 업데이트 전'으로 표시됩니다. 식단이 올라오면 식단표를 다시 올립니다.\n\n#해양대학교 #해양대승선생활관");
 });
 
 test('first and republish caption formats for every cafeteria and the combined post', () => {
   const dates = weeklyRange('2026-10-08').dates;
-  const delay = "학교 측의 식단 업데이트가 늦을 경우, 식단표에 '등록된 식단 없음'으로 표시될 수 있습니다.";
+  const delay = "학교 측에서 아직 식단을 올리지 않은 날은 '학교 업데이트 전'으로 표시됩니다. 식단이 올라오면 식단표를 다시 올립니다.";
   const cases = [
     { kind: 'dormitory', page: undefined, tags: '#해양대학교 #해양대기숙사' },
     { kind: 'badaro', page: undefined, tags: '#해양대학교 #해양대승선생활관' },

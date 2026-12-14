@@ -4,6 +4,7 @@ import { englishWeekday, shortDate, weekdayName } from '../../domain/dates.js';
 import { RESTAURANT_NAMES } from '../../domain/restaurants.js';
 import type { WeeklyCompletion, WeeklyData, WeeklyPage } from '../../domain/weekly.js';
 import { isWeeklyPageComplete } from '../../domain/weekly-completion.js';
+import { emptyMenuNotice } from '../../domain/menu.js';
 
 export interface WeeklyTemplateAssets { css: string; font: string; design: string }
 
@@ -28,9 +29,9 @@ const dish = (text: string) => {
   }
   return parts.map(part => `<span class="menu-part">${part}</span>`).join('<wbr>');
 };
-const itemsHtml = (items: string[], changed: number[] = []) => {
+const itemsHtml = (items: string[], notice: string, changed: number[] = []) => {
   const visible = items.map((item, index) => ({ item, index })).filter(({ item }) => item.trim());
-  return visible.length ? visible.map(({ item, index }) => `<p${changed.includes(index) ? ' class="changed-menu"' : ''}>${dish(item)}</p>`).join('') : '<p class="empty">등록된 식단 없음</p>';
+  return visible.length ? visible.map(({ item, index }) => `<p${changed.includes(index) ? ' class="changed-menu"' : ''}>${dish(item)}</p>`).join('') : `<p class="empty">${escapeHtml(notice)}</p>`;
 };
 export function buildWeeklyHtml(data: WeeklyPage, assets: WeeklyTemplateAssets, updatedOn?: string, menuChanges?: WeeklyData['menuChanges'], updatedKinds?: WeeklyData['updatedKinds'], completion?: WeeklyCompletion): string {
   const { css, font, design } = assets;
@@ -52,7 +53,7 @@ export function buildWeeklyHtml(data: WeeklyPage, assets: WeeklyTemplateAssets, 
     const weekday = englishWeekday(day.date);
     return `<article class="day${weekdayIndex === 0 || weekdayIndex === 6 ? ' weekend' : ''}"><div class="day-title"><span class="weekday">${weekday}</span></div>${day.sections.map(section => {
       const changed = updatedOn ? menuChanges?.find(change => change.kind === data.kind && change.date === day.date && change.section === section.key)?.indexes : undefined;
-      return `<section class="cell ${escapeHtml(section.key)}" aria-label="${escapeHtml(section.label)}">${index === 0 ? `<h2><span class="meal-label">${escapeHtml(section.label)}</span></h2>` : ''}<div class="menu">${itemsHtml(section.items, changed)}</div></section>`;
+      return `<section class="cell ${escapeHtml(section.key)}" aria-label="${escapeHtml(section.label)}">${index === 0 ? `<h2><span class="meal-label">${escapeHtml(section.label)}</span></h2>` : ''}<div class="menu">${day.closure !== undefined ? itemsHtml([], day.closure) : itemsHtml(section.items, emptyMenuNotice(day.sections), changed)}</div></section>`;
     }).join('')}</article>`;
   }).join('');
   return `<!doctype html><html lang="ko"><meta charset="utf-8"><style>${font} ${design}\n${css}</style><body><main class="sheet ${data.kind} ${panorama ? 'panorama' : ''}" data-complete="${complete}" style="width:${panorama ? 2160 : 1080}px;--days:${data.days.length};--rows:${data.days[0]!.sections.length}"><div class="meal-surfaces" aria-hidden="true">${data.days[0]!.sections.map(section => `<div class="meal-surface ${escapeHtml(section.key)}">${waveSvg()}</div>`).join('')}</div><header><div class="heading-row"><h1>${title}</h1><div class="date-group"><div class="range">${shortDate(data.days[0]!.date)} ~ ${shortDate(data.days.at(-1)!.date)}</div>${check}</div></div>${updatedOn ? `<div class="update-notice" data-complete="${noticeComplete}">${shortDate(updatedOn)}(${weekdayName(updatedOn)})에 ${notice}</div>` : ''}</header><div class="calendar">${days}</div></main></body></html>`;

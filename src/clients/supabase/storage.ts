@@ -10,6 +10,8 @@ import { isRetryableStatus } from '../../utils/http.js';
 const REQUEST_TIMEOUT_MS = 30_000;
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 const IMAGE_ATTEMPTS = 3;
+const LIST_PAGE = 1000;
+const REMOVE_BATCH = 100;
 
 function isTransient(error: unknown): boolean {
   if (!(error instanceof Error)) return false;
@@ -60,6 +62,44 @@ export class StoryStorage {
     const { data, error } = await this.client.storage.getBucket(this.config.supabaseBucket);
     if (error || !data) throw new Error('Supabase 버킷 조회 실패. 프로젝트 URL, 서버 키, 버킷 이름을 확인하세요.');
     if (!data.public) throw new Error('Instagram이 이미지를 읽을 수 있도록 설정된 버킷이 Public이어야 합니다.');
+  }
+
+  /** A real database read, so the free project counts as active while nothing is published. */
+  async touch(): Promise<void> {
+    const { error } = await this.bucket.list('', { limit: 1 });
+    if (error) throw new Error(`Supabase 저장소 목록 조회 실패: ${error.message}`);
+  }
+
+  /** Folders and files directly under a prefix. Storage reports a folder as an entry without an id. */
+  private async entries(prefix: string): Promise<{ folders: string[]; files: string[] }> {
+    const folders: string[] = [];
+    const files: string[] = [];
+    for (let offset = 0; ; offset += LIST_PAGE) {
+      const { data, error } = await this.bucket.list(prefix, { limit: LIST_PAGE, offset, sortBy: { column: 'name', order: 'asc' } });
+      if (error) throw new Error(`Supabase 저장소 목록 조회 실패: ${error.message}`);
+      for (const item of data) (item.id === null ? folders : files).push(item.name);
+      if (data.length < LIST_PAGE) return { folders, files };
+    }
+  }
+
+  async listFolders(prefix: string): Promise<string[]> {
+    return (await this.entries(prefix)).folders;
+  }
+
+  /** Deletes every file under the prefix and returns how many were removed. */
+  async removeTree(prefix: string): Promise<number> {
+    const paths: string[] = [];
+    const walk = async (folder: string): Promise<void> => {
+      const { folders, files } = await this.entries(folder);
+      paths.push(...files.map(file => `${folder}/${file}`));
+      for (const child of folders) await walk(`${folder}/${child}`);
+    };
+    await walk(prefix);
+    for (let index = 0; index < paths.length; index += REMOVE_BATCH) {
+      const { error } = await this.bucket.remove(paths.slice(index, index + REMOVE_BATCH));
+      if (error) throw new Error(`Supabase 이미지 삭제 실패: ${error.message}`);
+    }
+    return paths.length;
   }
 
   async uploadImage(path: string, objectPath: string): Promise<string> {

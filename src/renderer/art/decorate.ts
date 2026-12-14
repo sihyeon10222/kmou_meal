@@ -15,6 +15,7 @@ import { MASCOT_FRAME, mascotFor, type Mascot } from './mascot.js';
 import { renderWaveMascot, wavePicture, wavePoseFor, type WavePoseName } from './wave-mascot.js';
 import { findWaveSpot, type WaveSpot } from '../../templates/story/wave-placement.js';
 import type { FoodLibrary, FoodLibraryEntry } from './food-library.js';
+import { isNoticeLine } from '../../domain/closure.js';
 
 import sharp, { type OverlayOptions } from 'sharp';
 
@@ -77,12 +78,12 @@ const ILLUSTRATED: Record<Restaurant, readonly ArtSlot[]> = {
   snack: ['western', 'set-meal', 'ramen', 'snack'],
 };
 
-/** No meaningful food means no picture for that meal. Preserve all original menu text. */
+/** No meaningful food means no picture for that meal: notices are never drawn. Preserve all original menu text. */
 export function artMenus(data: StoryRenderData): Partial<Record<ArtSlot, string[]>> {
+  if (data.closure !== undefined) return {};
   const slots = ILLUSTRATED[data.request.restaurant];
   return Object.fromEntries(data.sections.filter(s => slots.includes(s.key as ArtSlot)).flatMap(s => {
-    const items = s.items.map(item => item.trim()).filter(item => item
-      && !/(등록된\s*식단\s*없음|메뉴\s*없음|미운영|미제공|운영\s*안\s*함|휴무|휴관|휴업|식단\s*없음)/u.test(item));
+    const items = s.items.map(item => item.trim()).filter(item => item && !isNoticeLine(item));
     return items.length ? [[s.key, items]] : [];
   }));
 }
@@ -125,6 +126,8 @@ export function createStoryArt(options: StoryArtOptions): StoryArtDecorator {
       if (options.mode === 'off') return skip('disabled');
       // Only meals whose band is on this Story; a scoped Story shows one band.
       const menus = Object.fromEntries(Object.entries(artMenus(data)).filter(([slot]) => layout.meals[slot as ArtSlot]));
+      // Without a single menu line there is nothing to decorate: 해양이 beside a blank or closed day looks out of place.
+      if (!Object.keys(menus).length) return skip('no-menu');
       const missing: MissingDish[] = [];
       try {
         // A failed read is not cached, so the next Story in the batch retries it.
@@ -170,12 +173,12 @@ export function createStoryArt(options: StoryArtOptions): StoryArtDecorator {
         const aspects = await Promise.all(foods.map(plateAspect));
         const placement = findArtPlacement(layout, plates.map((plate, index) => ({ slot: plate.dish.meal, aspect: aspects[index]! })),
           // The mascot fills a meal the library has no picture for before a band that is never illustrated.
-          { aspect: MASCOT_FRAME.height / MASCOT_FRAME.width, prefer: Object.keys(open) as ArtSlot[] });
+          { aspect: MASCOT_FRAME.height / MASCOT_FRAME.width, prefer: Object.keys(open) as ArtSlot[], bands: Object.keys(menus) as ArtSlot[] });
         const placed = plates.filter(plate => placement?.plates[plate.dish.meal]);
         for (const plate of plates) if (!placed.includes(plate)) lack(plate.dish.meal, 'no-room');
         report.selected = placed.map(plate => plate.dish);
         if (missing.length) report.missing = missing;
-        if (!placement) return skip(Object.keys(menus).length ? 'insufficient-space' : 'no-menu');
+        if (!placement) return skip('insufficient-space');
         const composites: OverlayOptions[] = await Promise.all(placed.map(async plate => {
           const box = placement.plates[plate.dish.meal]!;
           return { input: await renderPlate(foods[plates.indexOf(plate)]!, box), left: box.x, top: box.y };

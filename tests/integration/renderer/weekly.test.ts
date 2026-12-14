@@ -117,24 +117,44 @@ test('empty weekday/holiday areas and HTML escaping survive rendering', async ()
     const data = await fetcher('combined', range);
     const page = data.pages[1]!;
     page.days.forEach(day => day.sections.forEach(section => { section.items = []; }));
-    assert.equal(((await weeklyHtml(page)).match(/등록된 식단 없음/g) ?? []).length, 15);
+    assert.equal(((await weeklyHtml(page)).match(/학교 업데이트 전/g) ?? []).length, 15);
+    page.days[1]!.sections[0]!.items = ['백반'];
+    const partial = await weeklyHtml(page);
+    assert.equal((partial.match(/등록된 식단 없음/g) ?? []).length, 2);
+    assert.equal((partial.match(/학교 업데이트 전/g) ?? []).length, 12);
+    page.days[1]!.sections[0]!.items = [];
     await renderer.render(data, dir);
     page.days[0]!.sections[0]!.items = ['<script>alert("test")</script>'];
     assert.ok(!(await weeklyHtml(page)).includes('<script>'));
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
-test('one available restaurant renders a single combined feed image', async () => {
+test('closure notices fill their day on one line, even the longest holiday names', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'kmou-weekly-closure-'));
+  try {
+    for (const kind of designKinds) {
+      const data = weeklyDesignData(kind, 'empty');
+      const labels = ['대체공휴일 휴무', '추석 연휴 휴무', '석가탄신일 휴무', '개교기념일 휴무', '미운영'];
+      data.pages[0]!.days.forEach((day, index) => { day.closure = labels[index % labels.length]!; });
+      const html = await weeklyHtml(data.pages[0]!);
+      assert.equal((html.match(/학교 업데이트 전/g) ?? []).length, 0, kind);
+      assert.equal((html.match(/대체공휴일 휴무/g) ?? []).length, data.pages[0]!.days[0]!.sections.length * Math.ceil(data.pages[0]!.days.length / labels.length));
+      assert.equal(weeklyCompletion(data.pages, data.monday)[data.pages[0]!.kind], true, 'closed days count as registered');
+      await renderer.render(data, dir);
+    }
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
+test('a restaurant the school has not entered still renders its combined feed image', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'kmou-weekly-single-'));
   try {
     const data = await fetcher('combined', range);
     data.pages[1]!.days.forEach(day => day.sections.forEach(section => { section.items = []; }));
-    const prepared = publishableWeekly(data)!;
-    assert.deepEqual(prepared.pages.map(page => page.kind), ['snack']);
-    assert.match(prepared.caption, /#해양대학식/);
-    assert.doesNotMatch(prepared.caption, /교직원/);
+    const prepared = publishableWeekly(data);
+    assert.deepEqual(prepared.pages.map(page => page.kind), ['snack', 'teacher']);
+    assert.match(prepared.caption, /#해양대학식 #해양대교직원식당/);
     const rendered = await renderer.render(prepared, dir);
-    assert.equal(rendered.images.length, 1);
-    assert.match(rendered.images[0]!, /snack-weekly.jpg$/);
+    assert.equal(rendered.images.length, 2);
+    assert.match(rendered.images[1]!, /teacher-weekly.jpg$/);
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
 test('keeps parenthesized date ranges and closing parentheses on one line', async () => {

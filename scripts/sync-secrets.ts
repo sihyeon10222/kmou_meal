@@ -4,7 +4,7 @@ import { createPublishingServices } from '../src/clients/publishing.js';
 import { safeError } from '../src/utils/safe-error.js';
 
 const SECRET_NAMES = [
-  'IG_ACCESS_TOKEN', 'IG_USER_ID', 'SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY', 'SUPABASE_SECRET_KEY',
+  'IG_ACCESS_TOKEN', 'IG_USER_ID', 'SUPABASE_URL', 'SUPABASE_SECRET_KEY',
   'SUPABASE_BUCKET', 'CLOUDFLARE_ACCOUNT_ID', 'CLOUDFLARE_API_TOKEN',
 ] as const;
 

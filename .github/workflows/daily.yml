@@ -25,11 +25,17 @@ on:
         type: choice
         options: [generate, library, cache, off]
         default: generate
+      ignore_semester:
+        description: '방학 중에도 실제 게시 (예약 실행은 보내지 않으므로 학기 중에만 게시)'
+        type: boolean
+        default: false
 
 permissions:
   actions: read
   contents: read
   issues: write
+  # Reads Dependabot pull requests to report updates that stopped merging.
+  pull-requests: read
 
 concurrency:
   group: kmou-instagram-story
@@ -58,6 +64,7 @@ jobs:
         env:
           DATE: ${{ inputs.date }}
           PREVIEW: ${{ inputs.preview }}
+          IGNORE_SEMESTER: ${{ inputs.ignore_semester }}
           RESTAURANT: ${{ inputs.restaurant }}
           MEAL: ${{ inputs.meal }}
           STORY_ART_MODE: ${{ inputs.art || 'generate' }}
@@ -70,7 +77,6 @@ jobs:
           IG_ACCESS_TOKEN: ${{ secrets.IG_ACCESS_TOKEN }}
           IG_USER_ID: ${{ secrets.IG_USER_ID }}
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
           SUPABASE_BUCKET: ${{ secrets.SUPABASE_BUCKET }}
         run: |
@@ -79,6 +85,7 @@ jobs:
           if [ -z "$DATE" ]; then DATE=$(TZ=Asia/Seoul date -d tomorrow +%F); fi
           args+=(--date "$DATE")
           if [ "$PREVIEW" = "true" ]; then args+=(--preview); fi
+          if [ "$IGNORE_SEMESTER" = "true" ]; then args+=(--ignore-semester); fi
           if [ "$RESTAURANT" != "all" ]; then args+=(--restaurant "$RESTAURANT" --meal "$MEAL"); fi
           npm run story -- "${args[@]}"
       - name: Save food illustration cache

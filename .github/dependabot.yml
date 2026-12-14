@@ -1,11 +1,27 @@
 version: 2
+
+# One pull request a quarter (first day of January, April, July and October) carries every npm and
+# GitHub Actions update, and dependabot-auto-merge.yml merges it once CI passes. That keeps up with
+# runner changes while adding about four commits a year to the history.
+multi-ecosystem-groups:
+  dependencies:
+    schedule:
+      interval: quarterly
+
 updates:
   - package-ecosystem: npm
     directory: /
-    schedule:
-      interval: monthly
-    open-pull-requests-limit: 5
+    patterns: ["*"]
+    multi-ecosystem-group: dependencies
+    # Updates merge without review, so a release must have been public for two weeks: long enough for
+    # a compromised or broken version to be noticed and withdrawn.
+    cooldown:
+      default-days: 14
     ignore:
+      # A major update can need code changes, so it is upgraded by hand instead of waiting as a PR that
+      # nobody merges.
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
       # The runtime is pinned to Node.js 24 (.nvmrc, engines).
       - dependency-name: "@types/node"
         update-types: ["version-update:semver-major"]
@@ -18,17 +34,11 @@ updates:
       # version; otherwise npm ci fails with ERESOLVE.
       - dependency-name: typescript
         update-types: ["version-update:semver-major", "version-update:semver-minor"]
-    groups:
-      production:
-        dependency-type: production
-      development:
-        dependency-type: development
   - package-ecosystem: github-actions
     directories:
       - /
       - /.github/actions/*
-    schedule:
-      interval: monthly
-    groups:
-      actions:
-        patterns: ["*"]
+    patterns: ["*"]
+    multi-ecosystem-group: dependencies
+    cooldown:
+      default-days: 14

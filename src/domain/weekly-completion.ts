@@ -1,7 +1,7 @@
 import { addDays, validateDate } from './dates.js';
 import type { WeeklyCompletion, WeeklyPage } from './weekly.js';
 
-/** A full calendar week includes elapsed meals and explicitly registered closures. */
+/** A full calendar week includes elapsed meals, explicitly registered closures and holiday closures. */
 export function isWeeklyPageComplete(page: WeeklyPage, monday?: string): boolean {
   const first = page.days[0]?.date;
   if (!first) return false;
@@ -11,10 +11,10 @@ export function isWeeklyPageComplete(page: WeeklyPage, monday?: string): boolean
   if (page.days.length !== count) return false;
   return Array.from({ length: count }, (_, index) => addDays(start, index)).every(date => {
     const days = page.days.filter(day => day.date === date);
-    return days.length === 1 && keys.every(key => {
+    return days.length === 1 && (days[0]!.closure !== undefined || keys.every(key => {
       const sections = days[0]!.sections.filter(section => section.key === key);
       return sections.length === 1 && sections[0]!.items.some(item => item.trim());
-    });
+    }));
   });
 }
 

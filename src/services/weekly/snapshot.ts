@@ -1,23 +1,29 @@
 import { createHash } from 'node:crypto';
 import { weeklyCaption } from './caption.js';
 import type { WeeklyData, WeeklyPage } from '../../domain/weekly.js';
+import { dayClosure } from '../../domain/closure.js';
+import type { Holidays } from '../../domain/holidays.js';
+import type { Term } from '../../domain/semester.js';
 
 /** Readers cannot see whitespace differences, so menu comparisons ignore them. */
 const normalizeItem = (item: string) => item.replace(/\s+/gu, ' ').trim();
 
-const hasMenu = (page: WeeklyPage) => page.days.some(day =>
-  day.sections.some(section => section.items.length > 0));
+/** Every restaurant page is posted, even a wholly empty one: its days tell readers the school has not updated yet. */
+export function publishableWeekly(data: WeeklyData): WeeklyData {
+  return { ...data, caption: weeklyCaption(data.kind, data.pages[0]!.days.map(day => day.date), undefined, data.updatedOn) };
+}
 
-/** Keep empty days visible, but omit a wholly empty restaurant page. */
-export function publishableWeekly(data: WeeklyData): WeeklyData | undefined {
-  const pages = data.pages.filter(hasMenu);
-  if (!pages.length) return undefined;
-  const onlyCombinedPage = data.kind === 'combined' && pages.length === 1 ? pages[0]!.kind : undefined;
-  return {
-    ...data,
-    pages,
-    caption: weeklyCaption(data.kind, data.pages[0]!.days.map(day => day.date), onlyCombinedPage, data.updatedOn),
-  };
+/** Marks the closed days of each page for rendering; the menus themselves stay as fetched. */
+export function withClosures(data: WeeklyData, holidays: Holidays, terms?: readonly Term[]): WeeklyData {
+  return { ...data, pages: data.pages.map(page => ({ ...page, days: page.days.map(({ closure: _old, ...day }) => {
+    const closure = dayClosure(day.date, day.sections, holidays, terms);
+    return closure ? { ...day, closure } : day;
+  }) })) };
+}
+
+/** What a success record keeps of the posted pages: the menus only, without rendering state. */
+export function menuSnapshot(pages: WeeklyPage[]): WeeklyPage[] {
+  return pages.map(page => ({ kind: page.kind, days: page.days.map(day => ({ date: day.date, sections: structuredClone(day.sections) })) }));
 }
 
 /** Compare what readers see, ignoring whitespace-only changes in source text. */
@@ -74,7 +80,7 @@ function preservePastMenus(pages: WeeklyPage[], previous: WeeklyPage[], today: s
 }
 
 /** Prepare the actual reposted week before comparing it with the last successful post. */
-export function prepareWeekly(data: WeeklyData, previous: WeeklyPage[] | undefined, today: string, replacement: boolean): WeeklyData | undefined {
+export function prepareWeekly(data: WeeklyData, previous: WeeklyPage[] | undefined, today: string, replacement: boolean): WeeklyData {
   const prepared = structuredClone(data);
   delete prepared.updatedOn;
   delete prepared.menuChanges;

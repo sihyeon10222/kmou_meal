@@ -1,4 +1,6 @@
 import { GitHubIssues, OPERATOR } from '../../clients/github/issues.js';
+import { isoWeek, shortDate } from '../../domain/dates.js';
+import type { EmptyStreak } from './empty-watch.js';
 import type { PainterSummary } from './food-painter.js';
 
 const ISSUE_TITLE = 'KMOU Gemini 그림 비용 알림';
@@ -41,4 +43,34 @@ export async function notifyPainting(painter: PainterSummary, preview: boolean, 
   const marker = `<!-- kmou-gemini-painting:${runId ?? 'local'}-${env.GITHUB_RUN_ATTEMPT ?? '1'} -->`;
   if (runId && await issues.hasComment(number, marker)) return;
   await issues.comment(number, `${marker}\n${paintingNotice(painter, { preview, ...(url ? { url } : {}) })}`);
+}
+
+const EMPTY_ISSUE_TITLE = 'KMOU 빈 식단 알림';
+const EMPTY_ISSUE_BODY = '학기 중 평일인데 한 식당의 식단이 며칠 연속 비어 있으면 댓글로 알립니다. 학교가 식단을 올리지 않았거나, 학교 사이트의 응답 형식이 바뀌어 식단을 읽지 못하는 상태일 수 있습니다. 알림을 받으려면 이 이슈를 구독하세요.';
+
+export function emptyMenuNotice(streaks: readonly EmptyStreak[], url?: string): string {
+  const days = streaks[0]!.dates.length;
+  return [
+    `@${OPERATOR} 학기 중 평일인데 식단이 ${days}일 연속 비어 있습니다. Story는 '학교 업데이트 전' 안내로 나가고 있습니다.`, '',
+    '| 식당 | 비어 있는 날 |', '| --- | --- |',
+    ...streaks.map(streak => `| ${cell(streak.title)} | ${streak.dates.map(shortDate).join(', ')} |`), '',
+    '- 학교 식단 페이지에도 메뉴가 없으면 학교가 올리지 않은 것이라 할 일이 없습니다.',
+    '- 학교 식단 페이지에는 메뉴가 보이면 응답 형식이 바뀐 것이라 조회 코드(`src/clients/kmou`)를 고쳐야 합니다.',
+    '- 같은 식당은 한 주에 한 번만 알립니다.',
+    ...(url ? [`- 실행 기록: ${url}`] : []),
+  ].join('\n');
+}
+
+/** Mentions the operator once a week per restaurant whose menu stays blank, since no failure reports it. */
+export async function notifyEmptyMenus(streaks: readonly EmptyStreak[], env: NodeJS.ProcessEnv = process.env): Promise<void> {
+  const { GITHUB_TOKEN: token, GITHUB_REPOSITORY: repo, GITHUB_RUN_ID: runId } = env;
+  if (!token || !repo || !streaks.length) return;
+  const issues = new GitHubIssues(repo, token);
+  const number = await issues.findOrCreate(EMPTY_ISSUE_TITLE, EMPTY_ISSUE_BODY, [OPERATOR]);
+  const marker = (streak: EmptyStreak) => `<!-- kmou-empty-menu:${streak.restaurant}:${isoWeek(streak.dates.at(-1)!)} -->`;
+  const fresh: EmptyStreak[] = [];
+  for (const streak of streaks) if (!await issues.hasComment(number, marker(streak))) fresh.push(streak);
+  if (!fresh.length) return;
+  const url = runId ? `${env.GITHUB_SERVER_URL ?? 'https://github.com'}/${repo}/actions/runs/${runId}` : undefined;
+  await issues.comment(number, `${fresh.map(marker).join('')}\n${emptyMenuNotice(fresh, url)}`);
 }

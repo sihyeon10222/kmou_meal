@@ -65,6 +65,7 @@ test('keeps snack bar and staff sections when all or part of the menu is missing
     const request = resolveStoryRequest(mode, '2026-09-18');
     const $ = load(await storyHtml(coopStory(request, emptyCoop)));
     assert.equal($('.empty').length, mode === 'today_snack' ? 4 : 3);
+    assert.ok($('.empty').toArray().every(node => $(node).text() === '학교 업데이트 전'));
     const partial = structuredClone(coopMenu);
     partial.snackCorner.snack = [];
     partial.staffRestaurant.breakfast = [];
@@ -72,6 +73,20 @@ test('keeps snack bar and staff sections when all or part of the menu is missing
     assert.equal(p('.empty').length, 1);
     assert.equal(p(mode === 'today_snack' ? '.meal.snack .menu' : '.breakfast .menu').text(), '등록된 식단 없음');
   }
+});
+
+test('a closed day shows its closure notice in every section and still renders', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'kmou-story-closure-'));
+  try {
+    for (const mode of ['today_snack', 'today_teacher_full', 'today_dormitory_lunch'] as const) {
+      const request = resolveStoryRequest(mode, '2026-10-05');
+      const data = { ...(mode === 'today_dormitory_lunch' ? dormitoryStory(request, null) : coopStory(request, emptyCoop)), closure: '대체공휴일 휴무' };
+      const $ = load(await storyHtml(data));
+      assert.ok($('.empty').length >= 1 && $('.empty').toArray().every(node => $(node).text() === '대체공휴일 휴무'), mode);
+      assert.equal($('.dish:not(.empty)').length, 0);
+      await access(await renderer.render(data, dir));
+    }
+  } finally { await rm(dir, { recursive: true, force: true }); }
 });
 
 test('long 10/2 snack bar dish names keep both columns and every item inside the safe area', async () => {

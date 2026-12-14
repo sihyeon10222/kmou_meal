@@ -9,7 +9,8 @@ export function storySummary(results: RunResult[], painter?: PainterSummary): st
   const lines = ['## Story 실행 결과', '', '| 날짜 | 모드 | 결과 | 상세 | 음식 그림 |', '| --- | --- | --- | --- | --- |'];
   for (const result of results) {
     const detail = result.warning ?? (result.error ? `${result.stage ?? 'unknown'}: ${result.error}`
-      : result.emptyMenu ? '정상 조회: 등록된 식단 없음 안내' : result.mediaId ?? '-');
+      : result.vacation ? '방학: 게시하지 않음' : result.closure ? `정상 조회: 휴무 안내(${result.closure})`
+      : result.emptyMenu ? '정상 조회: 학교 측 업데이트 전 안내' : result.mediaId ?? '-');
     const art = result.art;
     // Dishes the library lacked are the next pictures to make.
     const drawn = art?.selected?.filter(dish => dish.source === 'generated').map(dish => dish.item) ?? [];
@@ -20,6 +21,12 @@ export function storySummary(results: RunResult[], painter?: PainterSummary): st
     const artDetail = art ? `${art.status}${art.reason ? `: ${art.reason}` : ''}${sources}` : '-';
     lines.push(`| ${cell(result.targetDate)} | ${cell(result.mode)} | ${result.status}${result.warning || art?.status === 'failed' ? ' (경고)' : ''} | ${cell(detail)} | ${cell(artDetail)} |`);
   }
+  const vacation = results.find(result => result.vacation)?.vacation;
+  if (vacation) {
+    lines.push('', `**방학**: ${cell(vacation)}. 게시 대신 Instagram 계정과 Supabase 저장소만 점검했습니다.`);
+  }
+  const holidayNote = results.find(result => result.holidayNote)?.holidayNote;
+  if (holidayNote) lines.push('', `**공휴일**: ${cell(holidayNote)}`);
   if (results.some(result => result.art?.status === 'failed')) {
     lines.push('', '**음식 그림 실패**: 기본 식단 Story를 사용했습니다. 게시 성공 항목의 그림 경고만으로 재실행하면 중복 게시됩니다.');
   }

@@ -199,6 +199,12 @@ test('every meal of the three-meal cafeterias gets a picture; empty and closed m
   const closed = storyDesignData('teacher');
   closed.sections.forEach(s => { s.items = ['*한글날 미운영']; });
   assert.deepEqual(artMenus(closed), {});
+  // Notices written among the dishes are never sent to be drawn.
+  const notices = storyDesignData('dormitory');
+  notices.sections[0]!.items = ['급식없음'];
+  notices.sections[1]!.items = ['라면코너에서 이용해주세요.', '제육덮밥'];
+  notices.sections[2]!.items = ['추석연휴(9/24~27)'];
+  assert.deepEqual(artMenus(notices), { lunch: ['제육덮밥'] });
 });
 
 const libraryPicture = () => sharp(Buffer.from('<svg width="256" height="200"><ellipse cx="128" cy="100" rx="120" ry="90" fill="#fff"/><ellipse cx="128" cy="100" rx="70" ry="50" fill="#c8502f"/></svg>')).png().toBuffer();
@@ -239,6 +245,29 @@ test('a scoped Story pictures only its own band', async () => {
   assert.equal(result.report.missing, undefined);
 });
 
+test('해양이 never stands in a band without menu text, and a Story without any menu gets no art at all', async () => {
+  const base = await plainBase();
+  for (const blank of [storyDesignData('dormitory', 'empty'), (() => {
+    const closed = storyDesignData('teacher');
+    closed.sections.forEach(s => { s.items = ['*한글날 미운영']; });
+    return closed;
+  })()]) {
+    const result = await createStoryArt({ mode: 'library' }).decorate(blank, layout, base);
+    assert.equal(result.report.reason, 'no-menu');
+    assert.equal(result.image, undefined, 'no band mascot and no wave pose');
+  }
+  const data = storyDesignData('badaro');
+  data.sections.find(s => s.key === 'breakfast')!.items = [];
+  const menus = artMenus(data);
+  const library = libraryOf(libraryEntry('l', menus.lunch![0]!), libraryEntry('d', menus.dinner![1]!));
+  const result = await createStoryArt({ mode: 'library', library }).decorate(data, layout, base);
+  assert.deepEqual(Object.keys(result.report.placement!.plates), ['lunch', 'dinner']);
+  assert.equal(result.report.placement!.character, undefined, 'the empty breakfast band stays empty');
+  assert.ok(result.report.wave, 'the Story still has its one 해양이, on a wave');
+  const placement = findArtPlacement(layout, [{ slot: 'lunch', aspect: .8 }, { slot: 'dinner', aspect: .8 }], { ...MASCOT, bands: ['lunch', 'dinner'] })!;
+  assert.equal(placement.character, undefined);
+});
+
 test('every supplied meal must select a real original menu item', () => {
   const menus = { lunch: ['닭갈비', '배추김치'] };
   assert.deepEqual(validateSelection({ lunch: { item: '닭갈비', dish: ' Dakgalbi (spicy stir-fried chicken) ', description: 'Korean stir fried chicken' } }, menus),
@@ -264,14 +293,14 @@ test('with Workers AI enabled, selections and images are reused offline and a mi
   };
   const base = await plainBase();
   try {
-    // Two restaurants are dealt different mascots, so the comparison below pins one.
-    const art = createStoryArt({ mode: 'generate', cacheDir, ai, mascot: 'classic' });
+    // Two restaurants are dealt different mascots and wave poses, so the comparison below pins one and drops the other.
+    const art = createStoryArt({ mode: 'generate', cacheDir, ai, mascot: 'classic', waveMascot: false });
     const first = await art.decorate(lunchAndDinner('dormitory'), layout, base);
     assert.equal(first.report.status, 'applied');
     assert.deepEqual(first.report.selected!.map(dish => dish.source), ['generated', 'generated']);
     assert.equal(images, 2); assert.equal(selections, 1);
     const staff = lunchAndDinner('teacher');
-    const cached = await createStoryArt({ mode: 'cache', cacheDir, mascot: 'classic' }).decorate(staff, layout, base);
+    const cached = await createStoryArt({ mode: 'cache', cacheDir, mascot: 'classic', waveMascot: false }).decorate(staff, layout, base);
     assert.equal(cached.report.status, 'applied');
     assert.equal(cached.report.cacheHits, 3); assert.equal(cached.report.imageCalls, 0);
     assert.deepEqual(cached.image, first.image);

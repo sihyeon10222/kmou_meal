@@ -38,6 +38,14 @@ test('registered closures count as available while a blank closure day remains i
   assert.equal(isWeeklyPageComplete(page), false);
 });
 
+test('a holiday closure day counts as available even with blank cells', () => {
+  const page = fullPage('teacher');
+  page.days[2]!.sections.forEach(section => { section.items = []; });
+  assert.equal(isWeeklyPageComplete(page, monday), false);
+  page.days[2]!.closure = '한글날 휴무';
+  assert.equal(isWeeklyPageComplete(page, monday), true);
+});
+
 test('combined completion is independent per restaurant and anchored to the requested week', () => {
   const snack = fullPage('snack');
   const teacher = fullPage('teacher');

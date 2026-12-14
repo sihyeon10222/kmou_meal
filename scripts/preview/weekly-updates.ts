@@ -39,7 +39,7 @@ try {
     previous.forEach(page => {
       if (scenario.changed.includes(page.kind)) page.days.at(-1)!.sections[0]!.items = [];
     });
-    const prepared = prepareWeekly(data, scenario.source ? previous : undefined, '2026-10-14', scenario.replacement)!;
+    const prepared = prepareWeekly(data, scenario.source ? previous : undefined, '2026-10-14', scenario.replacement);
     const result = await renderer.render(prepared, resolve(root, 'update-notices', scenario.id));
     const files = result.master ? [result.master, ...result.images] : result.images;
     const label = scenario.label;

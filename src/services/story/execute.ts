@@ -16,9 +16,16 @@ import { createFoodPictureStore } from '../../clients/supabase/food-store.js';
 import { storageConfig } from '../../config/publishing.js';
 import { safeError } from '../../utils/safe-error.js';
 import { createFoodPainter, type RunPainter } from './food-painter.js';
-import { notifyPainting } from './notifications.js';
+import { notifyEmptyMenus, notifyPainting } from './notifications.js';
+import { emptyMenuStreaks } from './empty-watch.js';
+import type { RunResult } from './run.js';
+import { storySemester } from '../semester.js';
+import { holidaysFor, type HolidayLookup } from '../holidays.js';
+import { notifyDependencyUpdates } from '../dependency-updates.js';
+import { pruneOldImages } from '../retention.js';
+import { seoulDate } from '../../domain/dates.js';
 
-export async function executeStories({ mode, baseDate, preview, art }: StoryOptions) {
+export async function executeStories({ mode, baseDate, preview, art, ignoreSemester }: StoryOptions) {
   await mkdir('output', { recursive: true });
   // Previews and weekend skips never initialize the publishing services.
   const getServices = createPublishingServices();
@@ -28,10 +35,13 @@ export async function executeStories({ mode, baseDate, preview, art }: StoryOpti
   const renderer = createStoryRenderer({ art: createStoryArt({
     mode: artSetting, library: pictures.library, ...(pictures.painter ? { painter: pictures.painter } : {}),
   }), onArtReport: (data, report) => { artReports.set(data.request.mode, report); } });
+  const fetchers = { fetchDormitory: fetchDailyMenu, fetchBadaro: fetchBadaroMenu, fetchCoop: fetchCoopDailyMenu };
+  let holidayLookup: Promise<HolidayLookup> | undefined;
   const results = await runStories(mode, baseDate, preview, {
-    fetchDormitory: fetchDailyMenu,
-    fetchBadaro: fetchBadaroMenu,
-    fetchCoop: fetchCoopDailyMenu,
+    ...fetchers,
+    ...(ignoreSemester ? {} : { semester: date => storySemester(date) }),
+    holidays: dates => holidayLookup = holidaysFor(dates),
+    healthCheck: async () => { await (await getServices()).storage.touch(); },
     // Start Chromium, and for a real run verify the Instagram account and Storage bucket, while menus
     // are fetched. Failures surface when the browser or the services are first used.
     warmUp: publishing => {
@@ -58,8 +68,14 @@ export async function executeStories({ mode, baseDate, preview, art }: StoryOpti
   await writeFile(`output/${baseDate}-${mode}-${randomUUID()}.run.json`, JSON.stringify({ mode, baseDate, preview, results }, null, 2));
   console.log(JSON.stringify(results, null, 2));
   if (pictures.painter) console.log(JSON.stringify({ gemini: pictures.painter.summary() }));
+  // Upkeep that rides on every real run, vacation days included. None of it changes the run's result.
+  const upkeep = preview ? [] : [
+    await watchEmptyMenus(results, holidayLookup, fetchers),
+    await prunePublishedImages(getServices),
+    await watchDependencyUpdates(),
+  ].filter(line => line !== undefined);
   if (process.env.GITHUB_STEP_SUMMARY) {
-    await appendFile(process.env.GITHUB_STEP_SUMMARY, storySummary(results, pictures.painter?.summary()));
+    await appendFile(process.env.GITHUB_STEP_SUMMARY, storySummary(results, pictures.painter?.summary()) + upkeep.map(line => `\n${line}\n`).join(''));
   }
   if (pictures.painter) {
     // The Stories are already out, so a failed notice is only a warning.
@@ -68,6 +84,51 @@ export async function executeStories({ mode, baseDate, preview, art }: StoryOpti
     });
   }
   return results;
+}
+
+/** Reports a restaurant whose menu stays blank for days: those Stories publish fine, so nothing else would. */
+async function watchEmptyMenus(results: readonly RunResult[], lookup: Promise<HolidayLookup> | undefined,
+  fetchers: Parameters<typeof emptyMenuStreaks>[2]): Promise<string | undefined> {
+  try {
+    const streaks = await emptyMenuStreaks(results, await lookup, fetchers);
+    if (!streaks.length) return undefined;
+    const line = `⚠️ 빈 식단 ${streaks[0]!.dates.length}일 연속: ${streaks.map(streak => streak.title).join(', ')}. 학교 사이트의 응답 형식이 바뀌었는지 확인이 필요합니다.`;
+    console.warn(line);
+    await notifyEmptyMenus(streaks);
+    return line;
+  } catch (error) {
+    console.warn(`빈 식단 알림을 보내지 못했습니다: ${safeError(error)}`);
+    return undefined;
+  }
+}
+
+/** Reports Dependabot updates that stopped merging, which no failed run would ever show. */
+async function watchDependencyUpdates(): Promise<string | undefined> {
+  try {
+    const problems = await notifyDependencyUpdates();
+    if (!problems || (!problems.stuck.length && !problems.overdue)) return undefined;
+    const line = `⚠️ 의존성 자동 업데이트가 멈춰 있습니다: ${[...problems.stuck.map(pull => `#${pull.number}`), ...(problems.overdue ? ['오랫동안 병합 없음'] : [])].join(', ')}`;
+    console.warn(line);
+    return line;
+  } catch (error) {
+    console.warn(`의존성 업데이트 상태를 확인하지 못했습니다: ${safeError(error)}`);
+    return undefined;
+  }
+}
+
+/** Runs on every real Daily run, vacation days included, so storage never grows past the free plan. */
+async function prunePublishedImages(getServices: ReturnType<typeof createPublishingServices>): Promise<string> {
+  let result: Awaited<ReturnType<typeof pruneOldImages>>;
+  try {
+    result = await pruneOldImages((await getServices()).storage, seoulDate());
+  } catch (error) {
+    result = { folders: 0, files: 0, error: safeError(error) };
+  }
+  const line = result.error
+    ? `⚠️ 오래된 게시 이미지 정리 실패(다음 실행에서 다시 시도): ${result.error}`
+    : `오래된 게시 이미지 정리: 폴더 ${result.folders}개, 파일 ${result.files}개 삭제`;
+  (result.error ? console.warn : console.log)(line);
+  return line;
 }
 
 const positive = (value: string | undefined, fallback: number) => {

@@ -151,3 +151,31 @@ test('weekly lock acquisition is not retried on an ambiguous write', async t => 
   assert.equal(requests, 1);
   assert.deepEqual(sleeps, []);
 });
+
+test('removeTree walks nested folders and deletes their files in batches; listFolders skips files', async t => {
+  const tree: Record<string, string[]> = {
+    '': ['2026-10-01/', 'weekly/', 'banner.jpg'],
+    '2026-10-01': ['today_snack/', 'today_badaro_full/'],
+    '2026-10-01/today_snack': Array.from({ length: 150 }, (_, index) => `${index}.jpg`),
+    '2026-10-01/today_badaro_full': ['a.jpg'],
+  };
+  const removed: string[][] = [];
+  t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    const body = JSON.parse(String(init?.body ?? '{}')) as { prefix?: string; prefixes?: string[] };
+    if (url.endsWith('/object/list/stories')) {
+      const entries = (tree[body.prefix ?? ''] ?? []).map(name => name.endsWith('/')
+        ? { name: name.slice(0, -1), id: null, metadata: null }
+        : { name, id: `id-${name}`, metadata: { size: 1 } });
+      return Response.json(entries);
+    }
+    if (init?.method === 'DELETE') { removed.push(body.prefixes!); return Response.json(body.prefixes!.map(name => ({ name }))); }
+    throw new Error(`unexpected ${init?.method} ${url}`);
+  });
+  const storage = new StoryStorage(config);
+  assert.deepEqual(await storage.listFolders(''), ['2026-10-01', 'weekly']);
+  assert.equal(await storage.removeTree('2026-10-01'), 151);
+  assert.deepEqual(removed.map(batch => batch.length), [100, 51]);
+  assert.ok(removed.flat().includes('2026-10-01/today_snack/149.jpg'));
+  assert.ok(removed.flat().includes('2026-10-01/today_badaro_full/a.jpg'));
+});

@@ -12,3 +12,5 @@
 | [0006](0006-food-illustration-library.md) | Story 음식 그림은 미리 만든 보관함에서만 고르고, 끼니 띠에 접시로 놓음 | 채택 |
 | [0007](0007-gemini-api-for-missing-dishes.md) | 보관함에 없는 음식은 Gemini API로 한 번만 그려 쌓음 | 채택 |
 | [0008](0008-wave-mascot-poses.md) | 물결 위 해양이 자세는 Gemini 앱에서 한 번 그려 저장소에 둠 | 채택 |
+| [0009](0009-semester-only-publishing.md) | 학기 중에만 자동 게시하고, 학기 날짜는 학사일정에서 읽음 | 채택 |
+| [0010](0010-holiday-closures.md) | 쉬는 날은 공휴일 달력과 계산으로 판단해 휴무로 표시 | 채택 |

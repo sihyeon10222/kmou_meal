@@ -1,0 +1,30 @@
+name: Dependabot auto-merge
+
+# Keeps dependencies and actions current without anyone watching: the quarterly Dependabot PR is
+# merged as soon as the required Validate KMOU check passes on it. npm majors are not opened as version
+# updates (dependabot.yml); action majors are merged too, since they mostly follow GitHub's runner
+# changes. Only an npm major security fix waits for a person.
+on: pull_request
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  enable:
+    if: github.event.pull_request.user.login == 'dependabot[bot]' && github.actor == 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # A combined npm + Actions PR may not parse; empty outputs then fall through to merging, since
+      # the required check still guards it.
+      - id: metadata
+        uses: dependabot/fetch-metadata@v3
+        continue-on-error: true
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - if: steps.metadata.outputs.update-type != 'version-update:semver-major' || steps.metadata.outputs.package-ecosystem != 'npm_and_yarn'
+        run: gh pr merge --auto --squash "$PR_URL"
+        env:
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

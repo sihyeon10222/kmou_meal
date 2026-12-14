@@ -10,7 +10,7 @@ export type StorageConfig = Pick<PublishConfig, 'supabaseUrl' | 'supabaseKey' | 
 
 /** Storage alone, for the generated food pictures; undefined when Supabase is not configured (local runs, tests). */
 export function storageConfig(env: NodeJS.ProcessEnv = process.env): StorageConfig | undefined {
-  if (!env.SUPABASE_URL?.trim() || !env.SUPABASE_BUCKET?.trim() || !(env.SUPABASE_SECRET_KEY?.trim() || env.SUPABASE_SERVICE_ROLE_KEY?.trim())) return;
+  if (!env.SUPABASE_URL?.trim() || !env.SUPABASE_BUCKET?.trim() || !env.SUPABASE_SECRET_KEY?.trim()) return;
   const { supabaseUrl, supabaseKey, supabaseBucket } = loadConfig({ ...env, IG_ACCESS_TOKEN: '-', IG_USER_ID: '0' });
   return { supabaseUrl, supabaseKey, supabaseBucket };
 }
@@ -30,7 +30,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): PublishConfig 
   if (!/^\d+$/.test(igUserId)) throw new Error('IG_USER_ID는 숫자 ID여야 합니다.');
   return {
     igAccessToken: required('IG_ACCESS_TOKEN'), igUserId, supabaseUrl,
-    supabaseKey: env.SUPABASE_SECRET_KEY?.trim() || required('SUPABASE_SERVICE_ROLE_KEY'),
+    supabaseKey: required('SUPABASE_SECRET_KEY'),
     supabaseBucket: required('SUPABASE_BUCKET'),
   };
 }

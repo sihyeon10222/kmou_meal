@@ -20,7 +20,8 @@ export interface WeeklyData {
 }
 export interface WeeklyPage {
   kind: WeeklyPageKind;
-  days: { date: string; sections: MenuSection[] }[];
+  /** `closure` is rendering-only, like `menuChanges`: derived from the date and never stored in menu snapshots. */
+  days: { date: string; sections: MenuSection[]; closure?: string }[];
 }
 
 export interface WeeklyImages { images: string[]; master?: string }

@@ -8,10 +8,19 @@ test('the Actions summary distinguishes empty menus, failed stages and post-publ
     { mode: 'today_snack', targetDate: '2026-10-05', status: 'failed', stage: 'fetch', error: '<error>|\nHTTP 503' },
     { mode: 'today_badaro_full', targetDate: '2026-10-05', status: 'published', mediaId: 'm1', warning: '게시 성공 (m1), 확인 실패' },
   ]);
-  assert.match(summary, /정상 조회: 등록된 식단 없음 안내/);
+  assert.match(summary, /정상 조회: 학교 측 업데이트 전 안내/);
   assert.match(summary, /fetch: &lt;error&gt;&#124; HTTP 503/);
   assert.match(summary, /published \(경고\)/);
   assert.match(summary, /실패한 식당만/);
+});
+
+test('the Actions summary explains a vacation rest and a failed account check', () => {
+  const note = '학기 2026-03-03~2026-06-22, 2026-09-01~2026-12-21 (학사일정)';
+  const rested = storySummary([{ mode: 'today_dormitory_full', targetDate: '2026-12-22', status: 'skipped', vacation: note }]);
+  assert.match(rested, /방학: 게시하지 않음/);
+  assert.match(rested, /\*\*방학\*\*: 학기 2026-03-03~2026-06-22, 2026-09-01~2026-12-21 \(학사일정\)/);
+  const broken = storySummary([{ mode: 'today_dormitory_full', targetDate: '2026-12-22', status: 'failed', stage: 'health', error: 'Supabase 버킷 조회 실패', vacation: note }]);
+  assert.match(broken, /health: Supabase 버킷 조회 실패/);
 });
 
 test('the Actions summary names the dishes the food library lacked', () => {

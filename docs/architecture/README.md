@@ -25,14 +25,14 @@ commands/main.ts
 | `src/clients` | 외부 시스템 연동(학교, Instagram, Supabase, Cloudflare, Google Gemini, GitHub) | `domain`, `utils`, `config` |
 | `src/renderer` | Playwright 브라우저 수명, 템플릿 주입, 스크린샷·Sharp 후처리 | `templates`, `domain`, `utils`, `config`, `clients/cloudflare` |
 | `src/templates` | HTML 문자열·CSS와 `page.evaluate`로 브라우저 안에서 실행하는 레이아웃 코드 | `templates`, `domain` |
-| `src/domain` | 데이터 계약과 순수 계산(날짜, 주간 완성 판정) | `domain` |
+| `src/domain` | 데이터 계약과 순수 계산(날짜, 주간 완성 판정, 학기 판단, 빈 칸 문구) | `domain` |
 | `src/utils` | 비밀값을 가린 오류 문자열, HTTP 재시도 판정, 동시 작업 대기 등 범용 함수 | `utils` |
 | `src/assets` | 실행 폰트·캐릭터 이미지와 라이선스 | — |
 
 - `templates`와 `domain`은 Node.js 모듈, 서비스 SDK, `process` 같은 서버 전역에 접근하지 않습니다. ESLint(`no-restricted-imports`, `no-restricted-globals`)와 DOM 타입만 쓰는 `config/tsconfig.browser.json`으로 강제합니다.
 - `page.evaluate`로 넘기는 함수는 직렬화되어 브라우저에서 실행되므로 외부 클로저에 의존하지 않습니다.
 - 실행 진입점(`commands/*`)만 `config/env.ts`를 가져옵니다. 다른 모듈을 import하는 것만으로 환경 로딩이나 외부 연결이 일어나지 않습니다.
-- 게시 클라이언트(`clients/publishing.ts`)는 처음 게시할 때 지연 생성되므로 미리보기와 주말 skip은 인증 정보 없이 동작합니다.
+- 게시 클라이언트(`clients/publishing.ts`)는 처음 게시할 때 지연 생성되므로 미리보기와 주말 skip은 인증 정보 없이 동작합니다. 방학 날 Story 실행은 게시하지 않고 이 클라이언트로 계정·저장소만 점검합니다.
 
 ## 폴더 트리
 
@@ -41,16 +41,16 @@ kmou_meal/
 ├── src/
 │   ├── commands/            # main(story·feed) · options · check-setup · fetch-menu
 │   ├── config/              # env · publishing · paths
-│   ├── services/
-│   │   ├── story/           # execute · run · modes · data · post · summary · food-painter(보관함에 없는 음식을 Gemini로 그려 저장·비용 상한) · notifications(Gemini 그림 비용 이슈 알림)
+│   ├── services/            # semester(학사일정 조회 → 학기 판단, 실패 시 추정) · holidays(공휴일 달력 + 계산 공휴일, 실패 시 계산만) · retention(30일 지난 게시 이미지 정리) · dependency-updates(멈춘 Dependabot 업데이트 알림)
+│   │   ├── story/           # execute · run · modes · data · post · summary · food-painter(보관함에 없는 음식을 Gemini로 그려 저장·비용 상한) · notifications(Gemini 그림 비용 이슈 알림) · empty-watch(학기 중 며칠 연속 빈 식단 감지)
 │   │   └── weekly/          # execute · run · fetch · snapshot · caption · post · notifications
 │   ├── clients/
-│   │   ├── kmou/            # transport(재시도) · residence(기숙사·승선) · coop(학식·교직원)
+│   │   ├── kmou/            # transport(재시도) · residence(기숙사·승선) · coop(학식·교직원) · academic-calendar(학사일정)
 │   │   ├── instagram/       # Graph API 게시·검증·삭제
-│   │   ├── supabase/        # storage(이미지 업로드·게시 기록·잠금) · food-store(Gemini로 그린 음식 그림·월 지출)
+│   │   ├── supabase/        # storage(이미지 업로드·게시 기록·잠금·폴더 정리) · food-store(Gemini로 그린 음식 그림·월 지출)
 │   │   ├── cloudflare/      # Workers AI 메인 메뉴 선택·음식 설명·이미지 생성
-│   │   ├── google/          # Gemini API 음식 사진 생성(Nano Banana 3)·토큰 비용 계산
-│   │   ├── github/          # 운영 알림용 Issues API
+│   │   ├── google/          # Gemini API 음식 사진 생성(Nano Banana 3)·토큰 비용 계산 · holidays(공휴일 ICS 조회·파싱)
+│   │   ├── github/          # 운영 알림용 Issues API · Dependabot PR 조회
 │   │   └── publishing.ts    # 게시 클라이언트 지연 조립
 │   ├── renderer/
 │   │   ├── browser.ts       # 배치당 Chromium 하나, 이미지마다 새 context, page.evaluate 헬퍼
@@ -62,7 +62,7 @@ kmou_meal/
 │   │   ├── story/           # html · template.html · layout · measure-art · art-placement · styles/
 │   │   ├── weekly/          # html · layout · styles.css
 │   │   └── common/          # design.css(디자인 토큰·공통 컴포넌트) · wave(물결 경계 SVG) · escape-html
-│   ├── domain/              # menu · story · weekly · publishing · art · dates · restaurants · weekly-completion
+│   ├── domain/              # menu · story · weekly · publishing · art · dates · restaurants · weekly-completion · semester · holidays(공휴일 계산) · closure(휴무 판정·문구)
 │   ├── utils/               # safe-error · http(재시도 판정·Retry-After) · settle(동시 작업을 모두 기다린 뒤 첫 실패 전달)
 │   └── assets/              # fonts/ · illustrations/ (해양이 원본 · haeyangi/ 변형 · haeyangi-wave/ 물결 자세 · food/ 음식 보관함)
 ├── tests/
@@ -75,7 +75,7 @@ kmou_meal/
 ├── scripts/                 # build · benchmark · sync-secrets · preview/ · illustrations/
 ├── config/                  # tsconfig.browser(templates·domain DOM 검사) · tsconfig.build(dist 컴파일)
 ├── docs/                    # architecture · adr · operations · requirements · design-references · assets(README 이미지·계정 로고) · CHANGELOG
-└── .github/                 # workflows(ci·daily·weekly) · actions(setup·verify-commit) · SECURITY · 이슈·PR 템플릿
+└── .github/                 # workflows(ci·daily·weekly·dependabot-auto-merge) · actions(setup·verify-commit) · SECURITY · 이슈·PR 템플릿
 ```
 
 루트에는 도구가 루트에서만 찾는 파일만 둡니다: `README.md`, `LICENSE`, `AGENTS.md`, `package.json`·`package-lock.json`, 에디터가 읽는 `tsconfig.json`·`eslint.config.js`와 점 파일. 루트 `config/`는 도구 설정이고, 실행 설정 코드는 `src/config`입니다.
@@ -88,6 +88,8 @@ Instagram 계정 프로필 로고는 `docs/assets/logo.svg`가 원본이고 `log
 
 - Story 모양은 `templates/story`, 주간 피드 모양은 `templates/weekly`, Story와 주간 피드가 함께 쓰는 색상·끼니 띠·라벨은 `templates/common/design.css`, 띠의 물결 경계는 `templates/common/wave.ts`를 수정합니다.
 - 조회·skip·재게시 판단은 `services`에, 학교 응답 파싱과 HTTP 재시도는 `clients/kmou`에 둡니다.
+- 학기·방학 판단은 학기 계산(`domain/semester.ts`), 학사일정 페이지 파싱(`clients/kmou/academic-calendar.ts`), 둘을 묶어 실패 시 추정으로 넘어가는 조립(`services/semester.ts`)으로 나눕니다. Story·주간 실행은 `run.ts`의 `semester` 의존성으로 받아 실제 게시에서만 묻습니다. ([ADR 0009](../adr/0009-semester-only-publishing.md))
+- 휴무 판단은 공휴일 계산(`domain/holidays.ts`)·휴무 판정과 문구(`domain/closure.ts`), 공휴일 달력 조회(`clients/google/holidays.ts`), 둘을 합치고 실패 시 계산으로 넘어가며 방학 판단용 학기도 함께 읽는 조립(`services/holidays.ts`)으로 나눕니다. Story·주간 실행은 `run.ts`의 `holidays` 의존성으로 받아 렌더링 전용 `closure` 값을 붙입니다. ([ADR 0010](../adr/0010-holiday-closures.md))
 - 새 외부 서비스는 `clients/<서비스>`에 구현하고 `services/*/execute.ts` 또는 `clients/publishing.ts`에서 조립합니다.
 - 공통 데이터 형태는 `domain`에 둡니다. 템플릿에 넘기는 데이터에는 인증값이나 클라이언트 객체를 포함하지 않습니다.
 - 음식 그림은 미리 만든 그림 찾기·메뉴 고르기를 `renderer/art/food-library.ts`, 배치를 `templates/story/art-placement.ts`, 접시·그림자 합성을 `plate-compositor.ts`, Story별 해양이 선택을 `mascot.ts`로 나눕니다. 물결 위 해양이는 자리 고르기를 `templates/story/wave-placement.ts`(물결 모양은 `templates/common/wave.ts`), 자세 선택과 물결선 아래 가리기를 `renderer/art/wave-mascot.ts`가 맡습니다. 기본으로 꺼져 있는 Workers AI 생성은 요청을 `clients/cloudflare`, 캐시를 `renderer/art/cache.ts`, 배경 제거를 `image-processing.ts`가 맡습니다. 보관함 그림은 `scripts/illustrations/food-library.ts`로 오려 넣습니다. 해양이 변형 그림은 `scripts/illustrations/haeyangi-variants.ts`, 물결 자세는 `scripts/illustrations/haeyangi-wave.ts`로 다시 만듭니다. 자세한 내용은 [음식 그림](story-art.md)을 참고하세요.

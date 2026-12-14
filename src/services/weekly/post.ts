@@ -4,7 +4,7 @@ import { safeError } from '../../utils/safe-error.js';
 import { InstagramApiError, type InstagramPublisher } from '../../clients/instagram/client.js';
 import type { StoryStorage } from '../../clients/supabase/storage.js';
 import type { WeeklyData, WeeklyKind, WeeklyPage } from '../../domain/weekly.js';
-import { weeklyMenuHash, hasFutureAddition, prepareWeekly } from './snapshot.js';
+import { weeklyMenuHash, hasFutureAddition, menuSnapshot, prepareWeekly } from './snapshot.js';
 import type { WeeklyRecord } from '../../domain/publishing.js';
 
 type Storage = Pick<StoryStorage, 'readWeeklyJson' | 'writeWeeklyJson' | 'removeWeeklyLock' | 'uploadImage'>;
@@ -25,7 +25,7 @@ export async function postWeekly(data: WeeklyData, images: string[], force: bool
 ): Promise<{ mediaId: string; skipped: boolean; replacedMediaId?: string; replacedDeleted?: boolean }> {
   const path = `${data.week}/${data.kind}`;
   const menuHash = weeklyMenuHash(data);
-  const record: WeeklyRecord = { week: data.week, kind: data.kind, runId: randomUUID(), status: 'preparing', startedAt: new Date().toISOString(), containerIds: [], images, caption: data.caption, menuHash, menuSnapshot: structuredClone(data.pages) };
+  const record: WeeklyRecord = { week: data.week, kind: data.kind, runId: randomUUID(), status: 'preparing', startedAt: new Date().toISOString(), containerIds: [], images, caption: data.caption, menuHash, menuSnapshot: menuSnapshot(data.pages) };
   // Atomic Storage insert also serializes CLI runs against Actions. Never expire an
   // uncertain publishing lock automatically: Instagram may have accepted the POST.
   await storage.writeWeeklyJson(`${path}/lock.json`, { runId: record.runId, startedAt: record.startedAt }, false);
@@ -44,12 +44,9 @@ export async function postWeekly(data: WeeklyData, images: string[], force: bool
     if (existing && !force && (!existing.menuSnapshot || !hasFutureAddition(data, existing.menuSnapshot, today))) {
       return { mediaId: existing.mediaId!, skipped: true };
     }
-    if (!existing && !force && !hasFutureAddition(data, [], today)) {
-      throw new Error('미래 식단이 없어 게시할 수 없습니다.');
-    }
     if (images.length !== (data.kind === 'combined' ? data.pages.length : 2)) throw new Error('주간 게시 이미지 수가 올바르지 않습니다.');
     const prepared = prepareWeekly(data, existing?.menuSnapshot, today, !!existing);
-    if (!prepared || weeklyMenuHash(prepared) !== menuHash || prepared.updatedOn !== data.updatedOn
+    if (weeklyMenuHash(prepared) !== menuHash || prepared.updatedOn !== data.updatedOn
       || JSON.stringify(prepared.menuChanges ?? []) !== JSON.stringify(data.menuChanges ?? [])) {
       throw new Error('게시 기준이 변경되었습니다. 다음 실행에서 이미지를 다시 생성해야 합니다.');
     }

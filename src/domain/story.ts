@@ -29,5 +29,13 @@ export interface StoryRequest {
   skip: boolean;
 }
 
-export interface StoryRenderData { request: StoryRequest; sections: MenuSection[] }
-export interface StoryOptions { mode: RunMode; baseDate: string; preview: boolean; art?: StoryArtMode }
+export interface StoryRenderData {
+  request: StoryRequest; sections: MenuSection[];
+  /** The restaurant is closed that day (a holiday, or a closure notice): this replaces every cell. */
+  closure?: string;
+}
+export interface StoryOptions {
+  mode: RunMode; baseDate: string; preview: boolean; art?: StoryArtMode;
+  /** Publish outside the semesters too. Scheduled runs never set it. */
+  ignoreSemester?: boolean;
+}

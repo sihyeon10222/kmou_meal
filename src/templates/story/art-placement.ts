@@ -106,10 +106,11 @@ function fitBelowText(layout: StoryArtLayout, area: ArtRect, aspect: number, tak
  * Menu positions and font sizes never change: a plate takes the empty right side of its own band (the middle
  * of a snack-bar cell, under its menu), so the band says which meal it is. A band without a plate (no picture,
  * or a meal not illustrated) may hold the mascot; it goes to the one with the most room, a `prefer`red band
- * (a meal without a picture) first, and nowhere when every band has a plate or none has room.
+ * (a meal without a picture) first, and nowhere when every band has a plate or none has room. With `bands`, only
+ * those bands may hold it: a band with no menu text reads as an empty slot the mascot was dropped into.
  */
 export function findArtPlacement(layout: StoryArtLayout, plates: readonly PlateRequest[],
-  mascot?: { aspect: number; prefer?: readonly ArtSlot[] }): ArtPlacement | undefined {
+  mascot?: { aspect: number; prefer?: readonly ArtSlot[]; bands?: readonly ArtSlot[] }): ArtPlacement | undefined {
   const placement: ArtPlacement = { plates: {} };
   const taken: ArtRect[] = [];
   const mascotIn = (slots: readonly ArtSlot[]) => {
@@ -154,6 +155,6 @@ export function findArtPlacement(layout: StoryArtLayout, plates: readonly PlateR
     const box = fit(slot, aspect, width, width) ?? own;
     placement.plates[slot] = box; taken.push(box);
   }
-  if (mascot && !placement.character) mascotIn(ART_SECTIONS);
+  if (mascot && !placement.character) mascotIn(ART_SECTIONS.filter(slot => !mascot.bands || mascot.bands.includes(slot)));
   return Object.keys(placement.plates).length || placement.character ? placement : undefined;
 }

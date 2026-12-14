@@ -87,7 +87,7 @@ export function weeklyDesignData(pageKind: WeeklyPageKind, scenario: DesignScena
       previous[0]!.days[0]!.sections[0]!.items = [];
       previous[0]!.days[1]!.sections[1]!.items = [];
     }
-    return prepareWeekly(result, previous, '2026-10-08', true)!;
+    return prepareWeekly(result, previous, '2026-10-08', true);
   }
   return result;
 }

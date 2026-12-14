@@ -12,6 +12,7 @@ import { resolveStoryRequest } from '../../../src/services/story/modes.js';
 import { storyDesignData, storyDesignScenarios } from '../../fixtures/design/story-design.js';
 import { designKinds } from '../../fixtures/design/weekly-design.js';
 import { emptyCoop } from '../../helpers/menus.js';
+import { emptyMenuNotice } from '../../../src/domain/menu.js';
 
 // The heaviest Story check lives in its own file so the runner renders it in a parallel process.
 test('verifies text margins, safe area and content balance of the shared meal bands for every cafeteria and mode', { concurrency: 4 }, async t => {
@@ -134,7 +135,7 @@ test('verifies text margins, safe area and content balance of the shared meal ba
         close(parseFloat(meal.line), parseFloat(meal.font) * 1.25, 'menu line height');
         assert.equal(meal.spacing, 'normal');
         assert.equal(meal.font, layout.meals[0]!.font); assert.equal(meal.gap, layout.meals[0]!.gap); assert.equal(meal.line, layout.meals[0]!.line);
-        assert.deepEqual(meal.text, section.items.length ? section.items : ['등록된 식단 없음']);
+        assert.deepEqual(meal.text, section.items.length ? section.items : [emptyMenuNotice(data.sections)]);
         const shallow = 'rgb(217, 236, 255)', mid = 'rgb(169, 210, 251)', deep = 'rgb(29, 79, 159)';
         assert.equal(meal.color, columns === 2 ? (index < 2 ? shallow : mid)
           : section.key === 'breakfast' ? shallow : section.key === 'dinner' ? deep : mid);

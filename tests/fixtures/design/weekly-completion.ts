@@ -36,7 +36,7 @@ export function weeklyCompletionDesignCases(): CompletionDesignCase[] {
       previous[0]!.days.at(-1)!.sections[1]!.items = [];
       previous[0]!.days[3]!.sections.at(-1)!.items[0] = '업데이트 전 메뉴';
     }
-    const prepared = scenario === 'empty' ? data : prepareWeekly(data, scenario.startsWith('legacy-') ? undefined : previous, today, replacement)!;
+    const prepared = scenario === 'empty' ? data : prepareWeekly(data, scenario.startsWith('legacy-') ? undefined : previous, today, replacement);
     cases.push({ id: `${kind}-${scenario}`, label: `${names[kind]} · ${labels[index]}`, data: prepared });
   }
   const changedGroups: ('snack' | 'teacher')[][] = [[], ['snack'], ['teacher'], ['snack', 'teacher']];
@@ -53,11 +53,11 @@ export function weeklyCompletionDesignCases(): CompletionDesignCase[] {
         page.days.at(-1)!.sections[1]!.items = [];
         page.days[3]!.sections.at(-1)!.items[0] = '업데이트 전 메뉴';
       });
-      const prepared = prepareWeekly(data, previous, today, changed.length > 0)!;
+      const prepared = prepareWeekly(data, previous, today, changed.length > 0);
       cases.push({ id: `combined-${state}-${changed.join('-') || 'initial'}`, label: `통합 · ${changed.length ? `${changed.map(kind => names[kind]).join('&')} 변경` : '최초'} · ${stateLabel}`, data: prepared });
     }
     for (const legacy of [false, true]) {
-      cases.push({ id: `combined-${state}-${legacy ? 'legacy' : 'force'}`, label: `통합 · ${legacy ? '비교 원본 없는' : '변경 없는'} 강제 재게시 · ${stateLabel}`, data: prepareWeekly(data, legacy ? undefined : data.pages, today, true)! });
+      cases.push({ id: `combined-${state}-${legacy ? 'legacy' : 'force'}`, label: `통합 · ${legacy ? '비교 원본 없는' : '변경 없는'} 강제 재게시 · ${stateLabel}`, data: prepareWeekly(data, legacy ? undefined : data.pages, today, true) });
     }
   }
   return cases;
