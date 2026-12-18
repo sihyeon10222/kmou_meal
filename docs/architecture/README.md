@@ -74,7 +74,7 @@ kmou_meal/
 │   └── helpers/             # 테스트 전용 도우미(파일당 Chromium 공유 등)
 ├── scripts/                 # build · benchmark · sync-secrets · preview/ · illustrations/
 ├── config/                  # tsconfig.browser(templates·domain DOM 검사) · tsconfig.build(dist 컴파일)
-├── docs/                    # architecture · adr · operations · requirements · design-references · assets(README 이미지·계정 로고) · CHANGELOG
+├── docs/                    # development.md(실행·설정·개발 명령) · architecture · adr · operations · requirements · design-references · assets(README 이미지·계정 로고) · CHANGELOG
 └── .github/                 # workflows(ci·daily·weekly·dependabot-auto-merge) · actions(setup·verify-commit) · SECURITY · 이슈·PR 템플릿
 ```
 
