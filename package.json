@@ -44,5 +44,8 @@
     "typescript": "^6.0.3",
     "typescript-eslint": "^8.75.0"
   },
-  "private": true
+  "private": true,
+  "overrides": {
+    "css-what": "^8.1.0"
+  }
 }
