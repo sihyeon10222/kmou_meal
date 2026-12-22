@@ -7,7 +7,7 @@ import sharp from 'sharp';
 import { CloudflareAiError, createFoodAi, cloudflareConfig, FOOD_DESCRIPTION_MODEL, FOOD_IMAGE_MODEL, FOOD_SELECTION_MODEL } from '../../../src/clients/cloudflare/food-ai.js';
 import { artMenus, createStoryArt, validateSelection, foodPrompt } from '../../../src/renderer/art/decorate.js';
 import { artMode } from '../../../src/domain/art.js';
-import { cutOutBackdrop } from '../../../src/renderer/art/image-processing.js';
+import { cutOutBackdrop, removeSpill } from '../../../src/renderer/art/image-processing.js';
 import {
   MASCOT_MAX, MASCOT_MIN, PLATE_MAX, PLATE_MIN, findArtPlacement, intersects, type ArtRect, type ArtSlot, type StoryArtLayout,
 } from '../../../src/templates/story/art-placement.js';
@@ -180,6 +180,22 @@ test('chroma removal preserves opaque plate whites; invalid backgrounds are reje
   assert.ok(data.some((value, index) => index % 4 === 3 && value === 0));
   assert.ok(data.some((value, index) => index % 4 === 3 && value === 255));
   await assert.rejects(cutOutBackdrop(await sharp({ create: { width: 512, height: 512, channels: 3, background: 'white' } }).png().toBuffer()));
+});
+
+test('a black pot tinted by the backdrop keeps its lower edge, while the shadow under it is cleared', async () => {
+  // Colours measured on a Gemini photo of a black pot: the glaze loses 20-50% from red to green, the shadow about 90%.
+  const photo = await sharp(Buffer.from(`<svg width="400" height="300">
+    <ellipse cx="200" cy="150" rx="150" ry="120" fill="rgb(80,8,74)"/>
+    <ellipse cx="200" cy="140" rx="180" ry="120" fill="rgb(60,36,48)"/>
+    <ellipse cx="200" cy="120" rx="150" ry="80" fill="rgb(200,80,47)"/></svg>`)).png().toBuffer();
+  const { data, info } = await sharp(await removeSpill(photo)).raw().toBuffer({ resolveWithObject: true });
+  const pixel = (x: number, y: number) => [...data.subarray((y * info.width + x) * 4, (y * info.width + x) * 4 + 4)];
+  for (const [x, y] of [[200, 257], [200, 245], [120, 243], [280, 243]] as const) {
+    const [red, green, blue, alpha] = pixel(x, y);
+    assert.equal(alpha, 255, `the pot is whole at ${x},${y}`);
+    assert.ok(red! - green! <= 18 && blue! - green! <= 6, 'and its magenta tint is gone');
+  }
+  assert.equal(pixel(200, 266)[3], 0, 'the shadow is gone');
 });
 
 /** Lunch and dinner only: the two restaurants share these design menus, and the tests below count two plates. */

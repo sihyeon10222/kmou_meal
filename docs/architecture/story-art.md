@@ -87,7 +87,7 @@ npx tsx scripts/illustrations/food-library.ts --inbox=output/food-library/inbox/
 
 1. Workers AI(무료 한도)가 끼니의 메인 메뉴를 고르고 설명을 쓰며, 같은 음식인 보관함 그림이 있으면 그 id를 고릅니다(아래 Workers AI 절). 연결되면 돈을 쓰지 않습니다.
 2. 그래도 없으면 `src/services/story/food-painter.ts`가 Gemini API `gemini-nano-banana-3`로 한 장 그립니다(`src/clients/google/food-image.ts`). 보관함을 만들 때와 같은 한국어 지시문(실사, 접시 하나, 45도, 자홍색 배경)에 메뉴 이름과 설명을 넣고, **1K·정사각형·생각 수준 `minimal`**로 요청합니다. 512px로 줄여도 그림 토큰(1,120개)이 같아 1K가 가장 쌉니다. 한 장에 약 $0.035~0.04입니다.
-3. 받은 사진은 보관함과 똑같이 오려내(`libraryPicture`: 배경·그림자·분홍 번짐 제거, 긴 변 640px WebP) Supabase 버킷 `_food/<id>.webp`에 저장하고 `_food/library.json`에 항목을 더합니다. id는 메뉴 이름의 해시(`g-…`), 이름은 `& * + / (` 앞부분입니다. 다음 실행부터는 `extendFoodLibrary`가 이 그림들을 보관함 뒤에 붙여 이름으로 바로 찾습니다. 기본 보관함이 이미 가진 이름은 넘겨받지 않습니다.
+3. 받은 사진은 보관함과 똑같이 오려내(`libraryPicture`: 배경·그림자·분홍 번짐 제거, 긴 변 640px WebP. 접시 밑 그림자와 자홍색이 비친 검은 그릇은 색의 자홍 비율로 구분해 그림자만 지웁니다) Supabase 버킷 `_food/<id>.webp`에 저장하고 `_food/library.json`에 항목을 더합니다. id는 메뉴 이름의 해시(`g-…`), 이름은 `& * + / (` 앞부분입니다. 다음 실행부터는 `extendFoodLibrary`가 이 그림들을 보관함 뒤에 붙여 이름으로 바로 찾습니다. 기본 보관함이 이미 가진 이름은 넘겨받지 않습니다.
 4. 한 실행 안에서 같은 음식이 여러 Story에 나오면 한 번만 그리고 한 번만 계산합니다. 그림은 한 장씩 차례로 그려 상한을 매번 확인합니다.
 
 비용은 한 달 예산과 AI Studio 지출 상한 두 겹으로 막습니다. 실행당 장수 상한은 기본으로 두지 않아 그날 빈 끼니를 모두 그리고, 필요하면 변수로 켭니다. 상한에 걸리면 그 끼니는 해양이가 대신 들어가고 Story 게시는 그대로 진행합니다.

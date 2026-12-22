@@ -13,6 +13,7 @@
 ### Fixed
 
 - Daily workflow의 `art` 입력에서 `off`를 고르면 실행이 거절되던 문제를 고쳤습니다. YAML이 따옴표 없는 `off`를 `false`로 읽고 있었습니다.
+- 새로 그린 음식 그림에서 검은 냄비의 아래쪽 가장자리가 뜯겨 보이던 문제를 고쳤습니다. 접시 밑 그림자를 지우는 규칙이 자홍색 배경이 비친 냄비 표면까지 반투명하게 만들고 있었습니다. ([Story 음식 그림](architecture/story-art.md))
 
 ### Security
 

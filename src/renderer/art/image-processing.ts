@@ -35,6 +35,9 @@ export async function cutOutBackdrop(input: Buffer): Promise<Buffer> {
   return sharp(data, { raw: { width: info.width, height: info.height, channels: 4 } }).trim().png().toBuffer();
 }
 
+/** How magenta a dark pixel is, `(red - green) / red`: up to the first it is the dish, from the second the backdrop's shadow. */
+const GLAZE_TINT = .5, SHADOW_TINT = .8;
+
 /**
  * What the edge fill leaves behind on a photo: magenta enclosed by the dish (inside a pot handle), the
  * backdrop's darker shadow under a plate, a pink rim on the outline and magenta reflected in a black glaze.
@@ -94,9 +97,11 @@ export async function removeSpill(input: Buffer): Promise<Buffer> {
     if (clear[pixel]) continue;
     const i = pixel * 4, red = data[i]!, green = data[i + 1]!, blue = data[i + 2]!, cast = spill(pixel);
     const tinted = distance[pixel]! <= reach && pixel / width >= lower && blue >= green - 4 && red - green > 15 && (green > red * .45 || red < 110);
-    // A dark one near the outline is mostly the backdrop's shadow under the dish: fade it by its tint.
+    // A dark one near the outline is either the backdrop's shadow under the dish or a black glaze reflecting the
+    // backdrop. The shadow is still magenta (red loses about 90% to green), the glaze only tinted (20-50%), so
+    // fade between the two: fading by tint alone tore the lower edge of black pots.
     const shadow = distance[pixel]! <= 24 && pixel / width >= lower && green < 60 && red < 130 && blue >= green - 4 && red - green > 15;
-    if (shadow) data[i + 3] = Math.round(data[i + 3]! * Math.max(0, 1 - 1.5 * (red - green) / red));
+    if (shadow) data[i + 3] = Math.round(data[i + 3]! * Math.min(1, Math.max(0, (SHADOW_TINT - (red - green) / red) / (SHADOW_TINT - GLAZE_TINT))));
     if (tinted || shadow) { data[i] = Math.min(red, Math.max(green, blue) + 6); data[i + 2] = Math.min(blue, green + 6); continue; }
     const limit = rim[pixel] && cast > 24 ? green + 24 : cast > 20 && green < 70 ? green + 10 : 255;
     data[i] = Math.min(data[i]!, limit); data[i + 2] = Math.min(data[i + 2]!, limit);
