@@ -1,11 +1,12 @@
 import { escapeHtml } from '../common/escape-html.js';
+import { needsFallbackFont } from '../common/fallback-font.js';
 import { waveSvg } from '../common/wave.js';
 import { englishWeekday, shortDate } from '../../domain/dates.js';
 import { RESTAURANT_NAMES } from '../../domain/restaurants.js';
 import { emptyMenuNotice, type MenuSection } from '../../domain/menu.js';
 import type { StoryRenderData } from '../../domain/story.js';
 
-export interface StoryTemplateAssets { template: string; css: string; font: string }
+export interface StoryTemplateAssets { template: string; css: string; font: string; fallbackFont: string }
 
 function sectionHtml(section: MenuSection, notice: string): string {
   // Keep each menu name intact; only additions starting with '+' may move to a new line.
@@ -19,14 +20,17 @@ function sectionHtml(section: MenuSection, notice: string): string {
 
 export function buildStoryHtml(data: StoryRenderData, assets: StoryTemplateAssets, layout: string): string {
   const { request, sections, closure } = data;
-  const replacements: Record<string, string> = {
-    FONT: assets.font,
-    CSS: `${assets.css}\n${layout}`,
+  const text: Record<string, string> = {
     CLASSES: `${request.restaurant === 'badaro' ? 'badaro dormitory' : request.restaurant} ${request.scope}`,
     DATE: escapeHtml(`${shortDate(request.targetDate)}(${englishWeekday(request.targetDate)})`),
     TITLE: RESTAURANT_NAMES[request.restaurant],
     SECTIONS: sections.map(section => closure !== undefined ? sectionHtml({ ...section, items: [] }, closure)
       : sectionHtml(section, emptyMenuNotice(sections))).join(''),
+  };
+  const replacements: Record<string, string> = {
+    ...text,
+    FONT: needsFallbackFont(Object.values(text).join('')) ? assets.font + assets.fallbackFont : assets.font,
+    CSS: `${assets.css}\n${layout}`,
   };
   return assets.template.replace(/\{\{(\w+)\}\}/g, (_, key: string) => replacements[key] ?? '');
 }

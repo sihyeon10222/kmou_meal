@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { storySemester, weeklySemester } from '../../../src/services/semester.js';
+import { sharedAcademicCalendar, storySemester, weeklySemester } from '../../../src/services/semester.js';
 import { weeklyRange } from '../../../src/domain/dates.js';
 import type { AcademicCalendar } from '../../../src/domain/semester.js';
 
@@ -25,4 +25,16 @@ test('an unreachable calendar page falls back to the estimate instead of failing
   assert.match(verdict.note, /추정/);
   assert.equal(warnings.mock.callCount(), 1);
   assert.equal((await storySemester('2027-02-26', async () => undefined)).inTerm, false);
+});
+
+test('one run reads the calendar page once, and only a failed read is tried again', async () => {
+  let reads = 0;
+  const shared = sharedAcademicCalendar(async () => {
+    if (++reads === 1) throw new Error('HTTP 503');
+    return calendar;
+  });
+  await assert.rejects(shared(), /503/);
+  assert.deepEqual(await Promise.all([shared(), shared()]), [calendar, calendar]);
+  assert.equal(await shared(), calendar);
+  assert.equal(reads, 2);
 });

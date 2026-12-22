@@ -10,10 +10,10 @@ import { readTemplate, loadFontCss } from './assets.js';
 import { JPEG_OPTIONS } from './jpeg.js';
 
 async function loadWeeklyAssets(): Promise<WeeklyTemplateAssets> {
-  const [css, font, design] = await Promise.all([
+  const [css, fonts, design] = await Promise.all([
     readTemplate('weekly/styles.css'), loadFontCss(), readTemplate('common/design.css'),
   ]);
-  return { css, font, design };
+  return { css, design, ...fonts };
 }
 
 /** Builds one weekly page's HTML without rendering it. */

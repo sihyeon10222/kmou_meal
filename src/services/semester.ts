@@ -6,6 +6,15 @@ import { safeError } from '../utils/safe-error.js';
 /** Whether a real run may publish, and the semester dates behind that answer for the summary. */
 export interface SemesterVerdict { inTerm: boolean; note: string }
 
+/**
+ * One read of the calendar page for a whole run: the semester check and the closure judgement both need it.
+ * A failed read is not kept, so the second of them still tries again.
+ */
+export function sharedAcademicCalendar(fetchCalendar = fetchAcademicCalendar): typeof fetchAcademicCalendar {
+  let calendar: ReturnType<typeof fetchAcademicCalendar> | undefined;
+  return () => calendar ??= fetchCalendar().catch((error: unknown) => { calendar = undefined; throw error; });
+}
+
 /** Never rejects: an unreadable calendar page falls back to the estimated semesters. */
 async function semesterTerms(date: string, fetchCalendar: () => Promise<AcademicCalendar | undefined>) {
   let calendar: AcademicCalendar | undefined;
