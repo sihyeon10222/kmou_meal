@@ -23,7 +23,7 @@ on:
       art:
         description: '음식 그림 (generate: 보관함에 없으면 Gemini로 한 번 그려 저장 / library: 보관함만 / cache: 저장된 AI 선택·그림만 / off: 제외)'
         type: choice
-        options: [generate, library, cache, off]
+        options: [generate, library, cache, 'off']
         default: generate
       ignore_semester:
         description: '방학 중에도 실제 게시 (예약 실행은 보내지 않으므로 학기 중에만 게시)'
