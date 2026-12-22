@@ -53,8 +53,8 @@ const story = (art: Partial<NonNullable<RunResult['art']>>, mode: RunResult['mod
   mode, targetDate: '2026-12-21', status: 'published', art: { status: 'applied', selectionCalls: 1, imageCalls: 0, cacheHits: 0, ...art },
 });
 const rejected = story({
-  imageError: 'Cloudflare AI 음식 설명 요청 실패 (HTTP 401; model a|b; code 10000)',
-  cloudflareError: { operation: '음식 설명', model: 'a|b', status: 401, codes: [10000], responseBody: '{}' },
+  imageError: 'Cloudflare AI 음식 설명 요청 실패 (HTTP 401; model @cf/openai/gpt-oss-120b; code 10000)',
+  cloudflareError: { operation: '음식 설명', model: '@cf/openai/gpt-oss-120b', status: 401, codes: [10000], responseBody: '{}' },
 });
 
 test('an AI failure is sorted by what the operator has to do; limits, missing pictures and rested days are not failures', () => {
@@ -78,7 +78,10 @@ test('an AI failure is sorted by what the operator has to do; limits, missing pi
 test('the failure notice names the Story, the error and the secret to replace', () => {
   const notice = artFailureNotice(artFailures([rejected]), 'https://github.com/owner/repo/actions/runs/42');
   assert.match(notice, /^@sihyeon10222 /);
-  assert.match(notice, /\| 12\/21 교직원 식당 식단 \| .*HTTP 401; model a&#124;b; code 10000\) \|/);
+  assert.match(notice, /\| 12\/21 교직원 식당 식단 \| .*HTTP 401; model @cf\/openai\/gpt-oss-120b; code 10000\)` \|/);
+  assert.deepEqual(notice.replace(/`[^`]*`/g, '').match(/@\S+/g), ['@sihyeon10222'], 'only the operator is mentioned');
+  const odd = artFailureNotice([{ kind: 'other', story: '12/21 학식', error: 'a|b `@someone`\nnext' }]);
+  assert.ok(odd.includes("| 12/21 학식 | `a\\|b '@someone' next` |"));
   assert.match(notice, /`CLOUDFLARE_API_TOKEN`/);
   assert.doesNotMatch(notice, /GEMINI_API_KEY/);
   assert.match(notice, /actions\/runs\/42/);

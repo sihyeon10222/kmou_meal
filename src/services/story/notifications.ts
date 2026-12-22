@@ -10,6 +10,8 @@ const ISSUE_BODY = 'Daily 실행이 Gemini API로 음식 그림을 새로 그리
 
 const usd = (value: number) => `$${value.toFixed(4)}`;
 const cell = (value: string) => value.replaceAll('|', '&#124;').replace(/\r?\n/g, ' ');
+/** Error text as inline code: a model name such as `@cf/openai/…` would otherwise mention a stranger. */
+const code = (value: string) => `\`${value.replaceAll('`', "'").replaceAll('|', '\\|').replace(/\r?\n/g, ' ')}\``;
 
 /** Paid drawings, and budget stops that leave meals without a picture; a run limit the operator set is not news. */
 export const paintingNoticeNeeded = (painter: PainterSummary) =>
@@ -110,7 +112,7 @@ export function artFailureNotice(failures: readonly ArtFailure[], url?: string):
   return [
     `@${OPERATOR} 음식 그림을 만드는 AI가 실패해 일부 메뉴가 그림 없이 나갔습니다. Story 게시에는 영향이 없습니다.`, '',
     '| Story | 오류 |', '| --- | --- |',
-    ...failures.map(failure => `| ${cell(failure.story)} | ${cell(failure.error.slice(0, 300))} |`), '',
+    ...failures.map(failure => `| ${cell(failure.story)} | ${code(failure.error.slice(0, 300))} |`), '',
     ...[...new Set(failures.map(failure => failure.kind))].map(kind => `- ${ART_REMEDY[kind]}`),
     '- 같은 종류의 오류는 한 주에 한 번만 알립니다.',
     ...(url ? [`- 실행 기록: ${url}`] : []),
