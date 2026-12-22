@@ -16,7 +16,7 @@ import { createFoodPictureStore } from '../../clients/supabase/food-store.js';
 import { storageConfig } from '../../config/publishing.js';
 import { safeError } from '../../utils/safe-error.js';
 import { createFoodPainter, type RunPainter } from './food-painter.js';
-import { notifyEmptyMenus, notifyPainting } from './notifications.js';
+import { artFailures, notifyArtFailures, notifyEmptyMenus, notifyPainting } from './notifications.js';
 import { emptyMenuStreaks } from './empty-watch.js';
 import type { RunResult } from './run.js';
 import { sharedAcademicCalendar, storySemester } from '../semester.js';
@@ -72,6 +72,7 @@ export async function executeStories({ mode, baseDate, preview, art, ignoreSemes
   // Upkeep that rides on every real run, vacation days included. None of it rejects or changes the run's result.
   const upkeep = preview ? [] : (await Promise.all([
     watchEmptyMenus(results, holidayLookup, fetchers),
+    watchArtFailures(results),
     prunePublishedImages(getServices),
     watchDependencyUpdates(),
   ])).filter(line => line !== undefined);
@@ -101,6 +102,18 @@ async function watchEmptyMenus(results: readonly RunResult[], lookup: Promise<Ho
     console.warn(`빈 식단 알림을 보내지 못했습니다: ${safeError(error)}`);
     return undefined;
   }
+}
+
+/** Reports a picture AI that fails, such as a rejected key: those Stories publish without the picture and the run succeeds. */
+async function watchArtFailures(results: readonly RunResult[]): Promise<string | undefined> {
+  const failures = artFailures(results);
+  if (!failures.length) return undefined;
+  const line = `⚠️ 음식 그림 AI 실패: ${failures.map(failure => `${failure.story} (${failure.error})`).join(', ')}`;
+  console.warn(line);
+  await notifyArtFailures(failures, seoulDate()).catch(error => {
+    console.warn(`음식 그림 오류 알림을 보내지 못했습니다: ${safeError(error)}`);
+  });
+  return line;
 }
 
 /** Reports Dependabot updates that stopped merging, which no failed run would ever show. */

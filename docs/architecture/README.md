@@ -42,7 +42,7 @@ kmou_meal/
 │   ├── commands/            # main(story·feed) · options · check-setup · fetch-menu
 │   ├── config/              # env · publishing · paths
 │   ├── services/            # semester(학사일정 조회 → 학기 판단, 실패 시 추정 · 한 실행에서 한 번만 조회) · holidays(공휴일 달력 + 계산 공휴일, 실패 시 계산만) · retention(30일 지난 게시 이미지 정리) · dependency-updates(멈춘 Dependabot 업데이트 알림)
-│   │   ├── story/           # execute · run · modes · data · post · summary · food-painter(보관함에 없는 음식을 Gemini로 그려 저장·비용 상한) · notifications(Gemini 그림 비용 이슈 알림) · empty-watch(학기 중 며칠 연속 빈 식단 감지)
+│   │   ├── story/           # execute · run · modes · data · post · summary · food-painter(보관함에 없는 음식을 Gemini로 그려 저장·비용 상한) · notifications(Gemini 그림 비용·그림 AI 실패·빈 식단 이슈 알림) · empty-watch(학기 중 며칠 연속 빈 식단 감지)
 │   │   └── weekly/          # execute · run · fetch · snapshot · caption · post · notifications
 │   ├── clients/
 │   │   ├── kmou/            # transport(재시도) · residence(기숙사·승선) · coop(학식·교직원) · academic-calendar(학사일정)
