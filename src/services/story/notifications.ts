@@ -2,6 +2,8 @@ import { GitHubIssues, OPERATOR } from '../../clients/github/issues.js';
 import { isoWeek, shortDate } from '../../domain/dates.js';
 import type { EmptyStreak } from './empty-watch.js';
 import type { PainterSummary } from './food-painter.js';
+import { resolveStoryRequest } from './modes.js';
+import type { RunResult } from './run.js';
 
 const ISSUE_TITLE = 'KMOU Gemini 그림 비용 알림';
 const ISSUE_BODY = 'Daily 실행이 Gemini API로 음식 그림을 새로 그리거나, 예산 한도 때문에 그리지 못하면 메뉴와 비용, 이번 달 잔액을 댓글로 남깁니다. 알림을 받으려면 이 이슈를 구독하세요.';
@@ -73,4 +75,58 @@ export async function notifyEmptyMenus(streaks: readonly EmptyStreak[], env: Nod
   if (!fresh.length) return;
   const url = runId ? `${env.GITHUB_SERVER_URL ?? 'https://github.com'}/${repo}/actions/runs/${runId}` : undefined;
   await issues.comment(number, `${fresh.map(marker).join('')}\n${emptyMenuNotice(fresh, url)}`);
+}
+
+const ART_ISSUE_TITLE = 'KMOU 음식 그림 오류 알림';
+const ART_ISSUE_BODY = 'Daily 실행에서 메뉴를 고르거나 음식 그림을 그리는 AI가 실패하면 댓글로 알립니다. Story는 그 그림 없이 게시되고 실행도 성공으로 끝나므로, 이 알림이 없으면 알 수 없습니다. 알림을 받으려면 이 이슈를 구독하세요.';
+
+/** What the operator has to do about a failure: replace a rejected key, fill in the settings, or only watch. */
+type ArtFailureKind = 'cloudflare-auth' | 'gemini-auth' | 'config' | 'other';
+export interface ArtFailure { kind: ArtFailureKind; story: string; error: string }
+
+const ART_REMEDY: Record<ArtFailureKind, string> = {
+  'cloudflare-auth': '**Cloudflare 토큰이 거절됐습니다.** Workers AI 권한이 있는 토큰을 새로 만들어 Secret `CLOUDFLARE_API_TOKEN`에 등록하세요. Cloudflare 계정을 바꿨다면 `CLOUDFLARE_ACCOUNT_ID`도 바꿉니다. 고칠 때까지 보관함에 없는 메뉴는 그림 없이 나갑니다.',
+  'gemini-auth': '**Gemini API 키가 거절됐습니다.** AI Studio에서 키를 새로 만들어 Secret `GEMINI_API_KEY`에 등록하세요. 고칠 때까지 보관함에 없는 메뉴는 그림 없이 나갑니다.',
+  config: '**Cloudflare 설정이 비어 있거나 형식이 잘못됐습니다.** Secret `CLOUDFLARE_ACCOUNT_ID`와 `CLOUDFLARE_API_TOKEN`을 확인하세요. 고칠 때까지 보관함에 없는 메뉴는 그림 없이 나갑니다.',
+  other: '일시적인 오류면 다음 실행에서 다시 시도하므로 할 일이 없습니다. 다음 주에도 이 알림이 오면 실행 기록의 오류를 확인하세요.',
+};
+
+/** Pictures an AI or setting failure cost the run's Stories; a spending limit has its own notice. */
+export function artFailures(results: readonly RunResult[]): ArtFailure[] {
+  return results.flatMap(({ mode, targetDate, art }) => {
+    if (!art) return [];
+    const unset = art.missing?.some(dish => dish.reason === 'missing-cloudflare-config');
+    const error = art.imageError ?? (art.status === 'failed' ? art.reason ?? '알 수 없는 오류' : unset ? 'Cloudflare 설정 없음' : undefined);
+    if (error === undefined) return [];
+    const kind: ArtFailureKind = [401, 403].includes(art.cloudflareError?.status ?? 0) ? 'cloudflare-auth'
+      // Google answers an invalid key with HTTP 400, so its message decides.
+      : /^Gemini .*(HTTP 40[13]\b|API key)/i.test(error) ? 'gemini-auth'
+      : unset || error.startsWith('CLOUDFLARE_') ? 'config' : 'other';
+    return [{ kind, story: `${shortDate(targetDate)} ${resolveStoryRequest(mode, targetDate).title}`, error }];
+  });
+}
+
+export function artFailureNotice(failures: readonly ArtFailure[], url?: string): string {
+  return [
+    `@${OPERATOR} 음식 그림을 만드는 AI가 실패해 일부 메뉴가 그림 없이 나갔습니다. Story 게시에는 영향이 없습니다.`, '',
+    '| Story | 오류 |', '| --- | --- |',
+    ...failures.map(failure => `| ${cell(failure.story)} | ${cell(failure.error.slice(0, 300))} |`), '',
+    ...[...new Set(failures.map(failure => failure.kind))].map(kind => `- ${ART_REMEDY[kind]}`),
+    '- 같은 종류의 오류는 한 주에 한 번만 알립니다.',
+    ...(url ? [`- 실행 기록: ${url}`] : []),
+  ].join('\n');
+}
+
+/** Mentions the operator once a week per kind of failure, since the run itself stays green. */
+export async function notifyArtFailures(failures: readonly ArtFailure[], today: string, env: NodeJS.ProcessEnv = process.env): Promise<void> {
+  const { GITHUB_TOKEN: token, GITHUB_REPOSITORY: repo, GITHUB_RUN_ID: runId } = env;
+  if (!token || !repo || !failures.length) return;
+  const issues = new GitHubIssues(repo, token);
+  const number = await issues.findOrCreate(ART_ISSUE_TITLE, ART_ISSUE_BODY, [OPERATOR]);
+  const marker = (kind: ArtFailureKind) => `<!-- kmou-art-failure:${kind}:${isoWeek(today)} -->`;
+  const fresh: ArtFailureKind[] = [];
+  for (const kind of new Set(failures.map(failure => failure.kind))) if (!await issues.hasComment(number, marker(kind))) fresh.push(kind);
+  if (!fresh.length) return;
+  const url = runId ? `${env.GITHUB_SERVER_URL ?? 'https://github.com'}/${repo}/actions/runs/${runId}` : undefined;
+  await issues.comment(number, `${fresh.map(marker).join('')}\n${artFailureNotice(failures.filter(failure => fresh.includes(failure.kind)), url)}`);
 }

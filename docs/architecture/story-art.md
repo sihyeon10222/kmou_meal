@@ -100,7 +100,7 @@ API로 한 장이라도 그렸거나 월 예산·AI Studio 지출 상한 때문�
 | 한 달 예산(토큰으로 계산한 USD, Asia/Seoul 월) | $3 | 저장소 Actions 변수 `GEMINI_MONTHLY_BUDGET_USD` |
 | AI Studio 프로젝트 월 지출 상한 | AI Studio에서 정함 | https://ai.studio/spend |
 
-월 누적은 Supabase `_food/spend/<YYYY-MM>.json`에 그릴 때마다 더합니다. 금액은 응답의 `usageMetadata`에 [공식 가격](https://ai.google.dev/gemini-api/docs/pricing)(입력 $1.50, 글·생각 $7.50, 그림 $30 / 100만 토큰)을 곱한 계산값이고, 실제 청구는 AI Studio에 몇 시간 늦게 나타납니다. 저장된 그림을 읽지 못하면 기본 보관함만으로 게시하고, Workers AI가 실패하면 보관함 접시는 그대로 넣고 나머지 끼니만 해양이로 대신합니다(`image-failed`). 쌓인 그림은 가끔 확인해 좋은 것은 `src/assets/illustrations/food`로 옮기고, 틀린 것은 `_food/library.json`에서 지웁니다.
+월 누적은 Supabase `_food/spend/<YYYY-MM>.json`에 그릴 때마다 더합니다. 금액은 응답의 `usageMetadata`에 [공식 가격](https://ai.google.dev/gemini-api/docs/pricing)(입력 $1.50, 글·생각 $7.50, 그림 $30 / 100만 토큰)을 곱한 계산값이고, 실제 청구는 AI Studio에 몇 시간 늦게 나타납니다. 저장된 그림을 읽지 못하면 기본 보관함만으로 게시하고, Workers AI가 실패하면 보관함 접시는 그대로 넣고 나머지 끼니만 해양이로 대신합니다(`image-failed`). 이런 실패는 `KMOU 음식 그림 오류 알림` 이슈로 알립니다([자동화](../operations/automation.md)). 쌓인 그림은 가끔 확인해 좋은 것은 `src/assets/illustrations/food`로 옮기고, 틀린 것은 `_food/library.json`에서 지웁니다.
 
 ### Workers AI (`generate`·`cache`)
 
