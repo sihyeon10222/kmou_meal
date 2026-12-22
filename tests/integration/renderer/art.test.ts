@@ -7,7 +7,7 @@ import sharp from 'sharp';
 import { CloudflareAiError, createFoodAi, cloudflareConfig, FOOD_DESCRIPTION_MODEL, FOOD_IMAGE_MODEL, FOOD_SELECTION_MODEL } from '../../../src/clients/cloudflare/food-ai.js';
 import { artMenus, createStoryArt, validateSelection, foodPrompt } from '../../../src/renderer/art/decorate.js';
 import { artMode } from '../../../src/domain/art.js';
-import { cutOutBackdrop, removeSpill } from '../../../src/renderer/art/image-processing.js';
+import { cutOutBackdrop, libraryPicture as cutLibraryPicture, removeSpill } from '../../../src/renderer/art/image-processing.js';
 import {
   MASCOT_MAX, MASCOT_MIN, PLATE_MAX, PLATE_MIN, findArtPlacement, intersects, type ArtRect, type ArtSlot, type StoryArtLayout,
 } from '../../../src/templates/story/art-placement.js';
@@ -183,10 +183,11 @@ test('chroma removal preserves opaque plate whites; invalid backgrounds are reje
 });
 
 test('a black pot tinted by the backdrop keeps its lower edge, while the shadow under it is cleared', async () => {
-  // Colours measured on a Gemini photo of a black pot: the glaze loses 20-50% from red to green, the shadow about 90%.
-  const photo = await sharp(Buffer.from(`<svg width="400" height="300">
-    <ellipse cx="200" cy="150" rx="150" ry="120" fill="rgb(80,8,74)"/>
+  // Colours measured on Gemini photos: a pot loses 20-70% from red to green, its shadow about 90%, 40 px deep here.
+  const photo = await sharp(Buffer.from(`<svg width="400" height="320">
+    <ellipse cx="200" cy="180" rx="150" ry="120" fill="rgb(80,8,74)"/>
     <ellipse cx="200" cy="140" rx="180" ry="120" fill="rgb(60,36,48)"/>
+    <path d="M200 140 L380 140 A180 120 0 0 1 200 260 Z" fill="rgb(88,28,56)"/>
     <ellipse cx="200" cy="120" rx="150" ry="80" fill="rgb(200,80,47)"/></svg>`)).png().toBuffer();
   const { data, info } = await sharp(await removeSpill(photo)).raw().toBuffer({ resolveWithObject: true });
   const pixel = (x: number, y: number) => [...data.subarray((y * info.width + x) * 4, (y * info.width + x) * 4 + 4)];
@@ -195,7 +196,22 @@ test('a black pot tinted by the backdrop keeps its lower edge, while the shadow 
     assert.equal(alpha, 255, `the pot is whole at ${x},${y}`);
     assert.ok(red! - green! <= 18 && blue! - green! <= 6, 'and its magenta tint is gone');
   }
-  assert.equal(pixel(200, 266)[3], 0, 'the shadow is gone');
+  for (const y of [264, 280, 296]) assert.equal(pixel(200, y)[3], 0, `the shadow is gone at ${y}`);
+});
+
+test('a white bowl keeps the underside the backdrop lights pink, and dark red food keeps its colour', async () => {
+  const photo = await sharp(Buffer.from(`<svg width="512" height="512"><rect width="512" height="512" fill="#f0f"/>
+    <ellipse cx="256" cy="280" rx="200" ry="150" fill="rgb(170,120,150)"/>
+    <ellipse cx="256" cy="250" rx="200" ry="150" fill="rgb(232,225,215)"/>
+    <ellipse cx="256" cy="250" rx="180" ry="135" fill="rgb(105,38,50)"/></svg>`)).png().toBuffer();
+  const { data, info } = await sharp(await cutLibraryPicture(photo)).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  const column = (fromBottom: number) => [...data.subarray(((info.height - fromBottom) * info.width + (info.width >> 1)) * 4).subarray(0, 4)];
+  assert.ok(Math.abs(info.height - 330) <= 4, `the bowl keeps its full height: ${info.height}`);
+  const [red, green, blue, alpha] = column(12);
+  assert.equal(alpha, 255);
+  assert.ok(red! - green! <= 14 && blue! - green! <= 12, `the underside is neutral: ${red},${green},${blue}`);
+  const food = column(60);
+  assert.ok(food[0]! - food[1]! > 50, `the food is still red: ${food}`);
 });
 
 /** Lunch and dinner only: the two restaurants share these design menus, and the tests below count two plates. */

@@ -6,10 +6,21 @@ export async function cutOutBackdrop(input: Buffer): Promise<Buffer> {
   // Flood from the edges so pink ingredients enclosed inside a white plate are preserved.
   const count = info.width * info.height, visited = new Uint8Array(count), queue = new Uint32Array(count);
   let head = 0, tail = 0;
+  // The underside of a bowl reflects the backdrop at up to two thirds of its tint, so in the lower half a pixel
+  // counts as backdrop only from three quarters of it. The tint itself is 70-95% on Gemini photos and about 50%
+  // on Workers AI pictures. In the upper half pale pink is steam.
+  const tint = (pixel: number) => {
+    const i = pixel * 4, r = data[i]!, b = data[i + 2]!;
+    return (Math.min(r, b) - data[i + 1]!) / Math.max(1, r, b);
+  };
+  const edge: number[] = [];
+  for (let x = 0; x < info.width; x++) edge.push(tint(x), tint((info.height - 1) * info.width + x));
+  for (let y = 0; y < info.height; y++) edge.push(tint(y * info.width), tint(y * info.width + info.width - 1));
+  const least = edge.sort((a, b) => a - b)[edge.length >> 1]! * .75;
   const visit = (pixel: number) => {
     if (visited[pixel]) return;
     const i = pixel * 4, r = data[i]!, g = data[i + 1]!, b = data[i + 2]!;
-    if (data[i + 3]! >= 16 && !(r > g + 15 && b > g + 15 && r > 90 && b > 90)) return;
+    if (data[i + 3]! >= 16 && !(r > g + 15 && b > g + 15 && r > 90 && b > 90 && (pixel < count / 2 || tint(pixel) > least))) return;
     visited[pixel] = 1; queue[tail++] = pixel;
   };
   for (let x = 0; x < info.width; x++) { visit(x); visit((info.height - 1) * info.width + x); }
@@ -35,8 +46,11 @@ export async function cutOutBackdrop(input: Buffer): Promise<Buffer> {
   return sharp(data, { raw: { width: info.width, height: info.height, channels: 4 } }).trim().png().toBuffer();
 }
 
-/** How magenta a dark pixel is, `(red - green) / red`: up to the first it is the dish, from the second the backdrop's shadow. */
-const GLAZE_TINT = .5, SHADOW_TINT = .8;
+/**
+ * How magenta a dark pixel is, `(red - green) / red`. The backdrop's shadow under a dish stays above the second;
+ * a black or steel pot reflecting the backdrop stays below the first. Measured on seven Gemini originals.
+ */
+const GLAZE_TINT = .78, SHADOW_TINT = .88;
 
 /**
  * What the edge fill leaves behind on a photo: magenta enclosed by the dish (inside a pot handle), the
@@ -64,8 +78,13 @@ export async function removeSpill(input: Buffer): Promise<Buffer> {
     if (data[i + 3]! >= 16 && !(spill(pixel) > 90 && data[i]! > 150 && data[i + 2]! > 150) && !(border(pixel) && spill(pixel) > 70)) continue;
     data[i + 3] = 0; clear[pixel] = 1; queue[tail++] = pixel;
   }
+  // Chili oil is as far from green as the shadow, but has no blue.
+  const shadow = (pixel: number) => {
+    const red = data[pixel * 4]!, green = data[pixel * 4 + 1]!, blue = data[pixel * 4 + 2]!;
+    return red < 150 && red - green > 15 && blue > red * .5 && (red - green) / red > SHADOW_TINT;
+  };
   for (let head = 0; head < tail; head++) neighbours(queue[head]!, next => {
-    if (clear[next] || spill(next) <= 70) return;
+    if (clear[next] || (spill(next) <= 70 && !shadow(next))) return;
     data[next * 4 + 3] = 0; clear[next] = 1; queue[tail++] = next;
   });
   let rim = clear;
@@ -74,9 +93,9 @@ export async function removeSpill(input: Buffer): Promise<Buffer> {
     for (let pixel = 0; pixel < count; pixel++) if (rim[pixel]) neighbours(pixel, next => { grown[next] = 1; });
     rim = grown;
   }
-  // A bowl's shaded underside picks up a magenta glow well inside the outline: red rises far above green
-  // while blue stays just above it. Food with blue above green is either strongly coloured (tuna, berries)
-  // or rare, so within a band along the lower outline a pale tint of that kind is pulled back to neutral.
+  // A bowl's underside and a dark pot pick up a magenta glow well inside the outline: red rises above green while
+  // blue stays at or above it. Pull that back to neutral within a band along the lower outline. The band spreads
+  // only through glowing or dark pixels, so the bowl's plain rim keeps it off the food (raw tuna has the same hue).
   const reach = Math.round(Math.min(width, height) * .2), distance = new Uint16Array(count).fill(65535);
   let top = height, bottom = 0;
   const seeds: number[] = [];
@@ -87,7 +106,8 @@ export async function removeSpill(input: Buffer): Promise<Buffer> {
   for (let head = 0, frontier = Uint32Array.from(seeds); frontier.length && head < reach; head++) {
     const next: number[] = [];
     for (const pixel of frontier) neighbours(pixel, near => {
-      if (distance[near]! <= head + 1) return;
+      const red = data[near * 4]!, green = data[near * 4 + 1]!, blue = data[near * 4 + 2]!;
+      if (distance[near]! <= head + 1 || (!(red - green > 6 && blue >= green - 4) && Math.max(red, green, blue) > 110)) return;
       distance[near] = head + 1; next.push(near);
     });
     frontier = Uint32Array.from(next);
@@ -96,13 +116,14 @@ export async function removeSpill(input: Buffer): Promise<Buffer> {
   for (let pixel = 0; pixel < count; pixel++) {
     if (clear[pixel]) continue;
     const i = pixel * 4, red = data[i]!, green = data[i + 1]!, blue = data[i + 2]!, cast = spill(pixel);
-    const tinted = distance[pixel]! <= reach && pixel / width >= lower && blue >= green - 4 && red - green > 15 && (green > red * .45 || red < 110);
-    // A dark one near the outline is either the backdrop's shadow under the dish or a black glaze reflecting the
-    // backdrop. The shadow is still magenta (red loses about 90% to green), the glaze only tinted (20-50%), so
-    // fade between the two: fading by tint alone tore the lower edge of black pots.
-    const shadow = distance[pixel]! <= 24 && pixel / width >= lower && green < 60 && red < 130 && blue >= green - 4 && red - green > 15;
-    if (shadow) data[i + 3] = Math.round(data[i + 3]! * Math.min(1, Math.max(0, (SHADOW_TINT - (red - green) / red) / (SHADOW_TINT - GLAZE_TINT))));
-    if (tinted || shadow) { data[i] = Math.min(red, Math.max(green, blue) + 6); data[i + 2] = Math.min(blue, green + 6); continue; }
+    const near = distance[pixel]! <= reach && pixel / width >= lower && red - green > 15;
+    const glaze = near && green < 60 && red < 130 && blue > red * .4;
+    // Where a dark pot meets its shadow the outline is a mix of both.
+    if (glaze && rim[pixel]) data[i + 3] = Math.round(data[i + 3]! * Math.min(1, Math.max(0, (SHADOW_TINT - (red - green) / red) / (SHADOW_TINT - GLAZE_TINT))));
+    if (glaze || (near && blue >= green - 4 && (green > red * .45 || red < 110))) {
+      data[i] = Math.min(red, green + 8); data[i + 2] = Math.min(blue, green + 6);
+      continue;
+    }
     const limit = rim[pixel] && cast > 24 ? green + 24 : cast > 20 && green < 70 ? green + 10 : 255;
     data[i] = Math.min(data[i]!, limit); data[i + 2] = Math.min(data[i + 2]!, limit);
   }
