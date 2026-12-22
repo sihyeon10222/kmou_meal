@@ -9,7 +9,7 @@ import { runWeekly } from './run.js';
 import { postWeekly, publishedWeekly } from './post.js';
 import { notifyWeeklyReplacements } from './notifications.js';
 import { safeError } from '../../utils/safe-error.js';
-import { weeklySemester } from '../semester.js';
+import { sharedAcademicCalendar, weeklySemester } from '../semester.js';
 import { holidaysFor } from '../holidays.js';
 
 export async function executeWeekly(range: WeeklyRange, kind: WeeklyKind | 'all', preview: boolean, force = false, ignoreSemester = false) {
@@ -17,10 +17,11 @@ export async function executeWeekly(range: WeeklyRange, kind: WeeklyKind | 'all'
   await mkdir('output', { recursive: true });
   const getServices = createPublishingServices();
   const renderer = createWeeklyRenderer();
+  const academicCalendar = sharedAcademicCalendar();
   const results = await runWeekly(range, kind, preview, force, {
     fetch: createWeeklyFetcher(),
-    ...(ignoreSemester ? {} : { semester: weeklySemester }),
-    holidays: dates => holidaysFor(dates),
+    ...(ignoreSemester ? {} : { semester: week => weeklySemester(week, academicCalendar) }),
+    holidays: dates => holidaysFor(dates, undefined, academicCalendar),
     render: renderer.render,
     published: async (week, current) => publishedWeekly((await getServices()).storage, week, current),
     post: async (data, images, forcePublish) => {

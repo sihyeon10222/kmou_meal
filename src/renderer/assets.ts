@@ -19,15 +19,19 @@ function encodedAsset(path: string): Promise<string> {
   return result;
 }
 
-let fontCss: Promise<string> | undefined;
-export function loadFontCss(): Promise<string> {
+/** `font` goes into every page; `fallbackFont` only into one that `needsFallbackFont`. */
+export interface FontCss { font: string; fallbackFont: string }
+
+let fontCss: Promise<FontCss> | undefined;
+export function loadFontCss(): Promise<FontCss> {
   return fontCss ??= Promise.all([
     encodedAsset('fonts/NPSfontRegular.woff2'), encodedAsset('fonts/NPSfontBold.woff2'),
     encodedAsset('fonts/PretendardVariable.woff2'), encodedAsset('fonts/NPSfontExtraBold.woff2'),
-  ]).then(([regular, bold, fallback, title]) => `
+  ]).then(([regular, bold, fallback, title]) => ({ font: `
       @font-face { font-family: Meal; src: url(data:font/woff2;base64,${regular}) format('woff2'); font-weight: 100 500; font-display: block; }
       @font-face { font-family: Meal; src: url(data:font/woff2;base64,${bold}) format('woff2'); font-weight: 600 900; font-display: block; }
-      @font-face { font-family: MealFallback; src: url(data:font/woff2;base64,${fallback}) format('woff2'); font-weight: 100 900; font-display: block; }
       @font-face { font-family: MealTitle; src: url(data:font/woff2;base64,${title}) format('woff2'); font-weight: 800; font-display: block; }
-    `).catch(error => { fontCss = undefined; throw error; });
+    `, fallbackFont: `
+      @font-face { font-family: MealFallback; src: url(data:font/woff2;base64,${fallback}) format('woff2'); font-weight: 100 900; font-display: block; }
+    ` })).catch(error => { fontCss = undefined; throw error; });
 }

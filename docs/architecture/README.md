@@ -41,7 +41,7 @@ kmou_meal/
 ├── src/
 │   ├── commands/            # main(story·feed) · options · check-setup · fetch-menu
 │   ├── config/              # env · publishing · paths
-│   ├── services/            # semester(학사일정 조회 → 학기 판단, 실패 시 추정) · holidays(공휴일 달력 + 계산 공휴일, 실패 시 계산만) · retention(30일 지난 게시 이미지 정리) · dependency-updates(멈춘 Dependabot 업데이트 알림)
+│   ├── services/            # semester(학사일정 조회 → 학기 판단, 실패 시 추정 · 한 실행에서 한 번만 조회) · holidays(공휴일 달력 + 계산 공휴일, 실패 시 계산만) · retention(30일 지난 게시 이미지 정리) · dependency-updates(멈춘 Dependabot 업데이트 알림)
 │   │   ├── story/           # execute · run · modes · data · post · summary · food-painter(보관함에 없는 음식을 Gemini로 그려 저장·비용 상한) · notifications(Gemini 그림 비용 이슈 알림) · empty-watch(학기 중 며칠 연속 빈 식단 감지)
 │   │   └── weekly/          # execute · run · fetch · snapshot · caption · post · notifications
 │   ├── clients/
@@ -54,14 +54,14 @@ kmou_meal/
 │   │   └── publishing.ts    # 게시 클라이언트 지연 조립
 │   ├── renderer/
 │   │   ├── browser.ts       # 배치당 Chromium 하나, 이미지마다 새 context, page.evaluate 헬퍼
-│   │   ├── assets.ts        # 템플릿 읽기·폰트 base64 캐시
+│   │   ├── assets.ts        # 템플릿 읽기·폰트 base64 캐시(기본 폰트와 대체 폰트를 따로 반환)
 │   │   ├── jpeg.ts          # 게시 이미지 공통 JPEG 설정
 │   │   ├── story-renderer.ts · weekly-renderer.ts
 │   │   └── art/             # decorate · food-library · mascot · wave-mascot · cache · image-processing · plate-compositor
 │   ├── templates/
 │   │   ├── story/           # html · template.html · layout · measure-art · art-placement · styles/
 │   │   ├── weekly/          # html · layout · styles.css
-│   │   └── common/          # design.css(디자인 토큰·공통 컴포넌트) · wave(물결 경계 SVG) · escape-html
+│   │   └── common/          # design.css(디자인 토큰·공통 컴포넌트) · wave(물결 경계 SVG) · fallback-font(대체 폰트가 필요한 글자 판정) · escape-html
 │   ├── domain/              # menu · story · weekly · publishing · art · dates · restaurants · weekly-completion · semester · holidays(공휴일 계산) · closure(휴무 판정·문구)
 │   ├── utils/               # safe-error · http(재시도 판정·Retry-After) · settle(동시 작업을 모두 기다린 뒤 첫 실패 전달)
 │   └── assets/              # fonts/ · illustrations/ (해양이 원본 · haeyangi/ 변형 · haeyangi-wave/ 물결 자세 · food/ 음식 보관함)

@@ -599,7 +599,11 @@ test('embeds the rounded font in the HTML and keeps pill blur and shadow', async
       const data = weeklyDesignData(kind, 'normal');
       const html = await weeklyHtml(data.pages[0]!);
       assert.ok(!html.includes('data:image/'));
-      assert.ok(html.includes('font-family: MealFallback'));
+      assert.ok(html.includes('font-family: Meal;') && html.includes('font-family: MealTitle;'));
+      // Pretendard joins only when a dish needs it.
+      const accented = structuredClone(data.pages[0]!);
+      accented.days[0]!.sections[0]!.items = ['Crème brûlée'];
+      assert.ok(!html.includes('font-family: MealFallback;') && (await weeklyHtml(accented)).includes('font-family: MealFallback;'));
       assert.ok(!html.includes('radial-gradient'));
       assert.equal((html.match(/class="meal-surface /g) ?? []).length, data.pages[0]!.days[0]!.sections.length);
       await page.setContent(html);

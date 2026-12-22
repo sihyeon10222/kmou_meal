@@ -26,10 +26,10 @@ function restaurantStylesheet(restaurant: Restaurant): string {
 }
 
 async function loadStoryTemplateAssets(): Promise<StoryTemplateAssets> {
-  const [template, css, font, design] = await Promise.all([
+  const [template, css, fonts, design] = await Promise.all([
     readTemplate('story/template.html'), readTemplate('story/styles/base.css'), loadFontCss(), readTemplate('common/design.css'),
   ]);
-  return { template, css: `${design}\n${css}`, font };
+  return { template, css: `${design}\n${css}`, ...fonts };
 }
 
 /** Builds the Story HTML without rendering it. */

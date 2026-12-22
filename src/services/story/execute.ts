@@ -19,7 +19,7 @@ import { createFoodPainter, type RunPainter } from './food-painter.js';
 import { notifyEmptyMenus, notifyPainting } from './notifications.js';
 import { emptyMenuStreaks } from './empty-watch.js';
 import type { RunResult } from './run.js';
-import { storySemester } from '../semester.js';
+import { sharedAcademicCalendar, storySemester } from '../semester.js';
 import { holidaysFor, type HolidayLookup } from '../holidays.js';
 import { notifyDependencyUpdates } from '../dependency-updates.js';
 import { pruneOldImages } from '../retention.js';
@@ -37,10 +37,11 @@ export async function executeStories({ mode, baseDate, preview, art, ignoreSemes
   }), onArtReport: (data, report) => { artReports.set(data.request.mode, report); } });
   const fetchers = { fetchDormitory: fetchDailyMenu, fetchBadaro: fetchBadaroMenu, fetchCoop: fetchCoopDailyMenu };
   let holidayLookup: Promise<HolidayLookup> | undefined;
+  const academicCalendar = sharedAcademicCalendar();
   const results = await runStories(mode, baseDate, preview, {
     ...fetchers,
-    ...(ignoreSemester ? {} : { semester: date => storySemester(date) }),
-    holidays: dates => holidayLookup = holidaysFor(dates),
+    ...(ignoreSemester ? {} : { semester: date => storySemester(date, academicCalendar) }),
+    holidays: dates => holidayLookup = holidaysFor(dates, undefined, academicCalendar),
     healthCheck: async () => { await (await getServices()).storage.touch(); },
     // Start Chromium, and for a real run verify the Instagram account and Storage bucket, while menus
     // are fetched. Failures surface when the browser or the services are first used.
@@ -68,12 +69,12 @@ export async function executeStories({ mode, baseDate, preview, art, ignoreSemes
   await writeFile(`output/${baseDate}-${mode}-${randomUUID()}.run.json`, JSON.stringify({ mode, baseDate, preview, results }, null, 2));
   console.log(JSON.stringify(results, null, 2));
   if (pictures.painter) console.log(JSON.stringify({ gemini: pictures.painter.summary() }));
-  // Upkeep that rides on every real run, vacation days included. None of it changes the run's result.
-  const upkeep = preview ? [] : [
-    await watchEmptyMenus(results, holidayLookup, fetchers),
-    await prunePublishedImages(getServices),
-    await watchDependencyUpdates(),
-  ].filter(line => line !== undefined);
+  // Upkeep that rides on every real run, vacation days included. None of it rejects or changes the run's result.
+  const upkeep = preview ? [] : (await Promise.all([
+    watchEmptyMenus(results, holidayLookup, fetchers),
+    prunePublishedImages(getServices),
+    watchDependencyUpdates(),
+  ])).filter(line => line !== undefined);
   if (process.env.GITHUB_STEP_SUMMARY) {
     await appendFile(process.env.GITHUB_STEP_SUMMARY, storySummary(results, pictures.painter?.summary()) + upkeep.map(line => `\n${line}\n`).join(''));
   }

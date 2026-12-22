@@ -21,7 +21,7 @@ on:
         type: boolean
         default: false
       art:
-        description: '음식 그림 (generate: 보관함에 없으면 Gemini로 한 번 그려 저장 / library: 보관함만 / cache: 저장된 Workers AI 그림만 / off: 제외)'
+        description: '음식 그림 (generate: 보관함에 없으면 Gemini로 한 번 그려 저장 / library: 보관함만 / cache: 저장된 AI 선택·그림만 / off: 제외)'
         type: choice
         options: [generate, library, cache, off]
         default: generate
@@ -53,12 +53,14 @@ jobs:
       - uses: ./.github/actions/verify-commit
         with:
           github-token: ${{ github.token }}
+      # Keyed by content: this key never exists, so the newest saved copy is restored through its prefix.
       - name: Restore food illustration cache
+        id: story-art
         uses: actions/cache/restore@v6
         with:
           path: .cache/story-art
-          key: story-art-v1-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: story-art-v1-${{ runner.os }}-
+          key: story-art-v2-${{ runner.os }}-latest
+          restore-keys: story-art-v2-${{ runner.os }}-
       - name: Render or publish Stories
         shell: bash
         env:
@@ -88,12 +90,15 @@ jobs:
           if [ "$IGNORE_SEMESTER" = "true" ]; then args+=(--ignore-semester); fi
           if [ "$RESTAURANT" != "all" ]; then args+=(--restaurant "$RESTAURANT" --meal "$MEAL"); fi
           npm run story -- "${args[@]}"
+      # Most runs add no selection or picture, and then there is nothing to save.
       - name: Save food illustration cache
-        if: always()
+        if: >-
+          always() && hashFiles('.cache/story-art/**') != ''
+          && steps.story-art.outputs.cache-matched-key != format('story-art-v2-{0}-{1}', runner.os, hashFiles('.cache/story-art/**'))
         uses: actions/cache/save@v6
         with:
           path: .cache/story-art
-          key: story-art-v1-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}
+          key: story-art-v2-${{ runner.os }}-${{ hashFiles('.cache/story-art/**') }}
       - name: Save images and receipts
         if: always()
         uses: actions/upload-artifact@v7
