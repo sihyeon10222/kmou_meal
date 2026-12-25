@@ -31,8 +31,9 @@ export async function storySemester(date: string, fetchCalendar = fetchAcademicC
   return { inTerm: inTerm(date, semester.terms), note: describeTerms(semester) };
 }
 
-export async function weeklySemester(range: WeeklyRange, fetchCalendar = fetchAcademicCalendar): Promise<SemesterVerdict> {
+/** `today` is the day of the run: once the semester is over, its last week is not touched again. */
+export async function weeklySemester(range: WeeklyRange, today: string, fetchCalendar = fetchAcademicCalendar): Promise<SemesterVerdict> {
   // A week starting in late December is judged by the year most of its days belong to.
   const semester = await semesterTerms(range.dates[3]!, fetchCalendar);
-  return { inTerm: weekInTerm(range.dates, semester.terms), note: describeTerms(semester) };
+  return { inTerm: weekInTerm(range.dates, semester.terms, today), note: describeTerms(semester) };
 }

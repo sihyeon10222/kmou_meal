@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { estimatedTerms, inTerm, termsFor, termsFromCalendar, weekInTerm, type AcademicCalendar } from '../../../src/domain/semester.js';
-import { weeklyRange } from '../../../src/domain/dates.js';
+import { addDays, weeklyRange } from '../../../src/domain/dates.js';
 
 const calendar2026: AcademicCalendar = { year: 2026, events: [
   { month: 3, day: 3, title: '제1학기 개강' }, { month: 6, day: 23, title: '여름방학 시작' },
@@ -51,15 +51,24 @@ test('semester days run from the opening day through the day before the vacation
   assert.equal(inTerm('2026-07-15', terms), false);
 });
 
-test('a weekly feed needs one semester weekday', () => {
+test('a weekly feed needs one semester weekday, judged on the Sunday before it', () => {
   const { terms } = termsFor('2026-12-01', calendar2026);
-  assert.equal(weekInTerm(weeklyRange('2026-12-14').dates, terms), true);
-  assert.equal(weekInTerm(weeklyRange('2026-12-21').dates, terms), true, 'Monday 12/21 is the last semester day');
-  assert.equal(weekInTerm(weeklyRange('2026-12-28').dates, terms), false, 'the first whole vacation week');
-  assert.equal(weekInTerm(weeklyRange('2026-09-01').dates, terms), true, 'opening week from Tuesday');
-  assert.equal(weekInTerm(weeklyRange('2026-06-22').dates, terms), true, 'Monday 6/22 is the last spring day');
-  assert.equal(weekInTerm(weeklyRange('2026-06-29').dates, terms), false);
-  assert.equal(weekInTerm(weeklyRange('2026-08-24').dates, terms), false, 'the week before the opening');
-  const spring = termsFor('2027-03-02').terms;
-  assert.equal(weekInTerm(weeklyRange('2027-03-02').dates, spring), true);
+  const onSunday = (monday: string) => weekInTerm(weeklyRange(monday).dates, terms, addDays(monday, -1));
+  assert.equal(onSunday('2026-12-14'), true);
+  assert.equal(onSunday('2026-12-21'), true, 'Monday 12/21 is the last semester day');
+  assert.equal(onSunday('2026-12-28'), false, 'the first whole vacation week');
+  assert.equal(onSunday('2026-08-31'), true, 'opening week from Tuesday, posted before the opening');
+  assert.equal(onSunday('2026-06-22'), true, 'Monday 6/22 is the last spring day');
+  assert.equal(onSunday('2026-06-29'), false);
+  assert.equal(onSunday('2026-08-24'), false, 'the week before the opening');
+});
+
+test('the last week is left alone once its semester has no days left', () => {
+  const { terms } = termsFor('2026-12-01', calendar2026);
+  const lastWeek = weeklyRange('2026-12-21').dates;
+  for (const today of ['2026-12-21', '2026-12-22', '2026-12-24', '2026-12-27']) assert.equal(weekInTerm(lastWeek, terms, today), false, today);
+  const lastSpringWeek = weeklyRange('2026-06-22').dates;
+  assert.equal(weekInTerm(lastSpringWeek, terms, '2026-06-24'), false, 'the fall semester ahead does not count');
+  const midterm = weeklyRange('2026-10-12').dates;
+  for (const today of ['2026-10-16', '2026-10-17']) assert.equal(weekInTerm(midterm, terms, today), true, 'late weekend menus still replace');
 });

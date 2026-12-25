@@ -20,7 +20,7 @@ export async function executeWeekly(range: WeeklyRange, kind: WeeklyKind | 'all'
   const academicCalendar = sharedAcademicCalendar();
   const results = await runWeekly(range, kind, preview, force, {
     fetch: createWeeklyFetcher(),
-    ...(ignoreSemester ? {} : { semester: week => weeklySemester(week, academicCalendar) }),
+    ...(ignoreSemester ? {} : { semester: (week, day) => weeklySemester(week, day, academicCalendar) }),
     holidays: dates => holidaysFor(dates, undefined, academicCalendar),
     render: renderer.render,
     published: async (week, current) => publishedWeekly((await getServices()).storage, week, current),

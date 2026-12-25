@@ -9,6 +9,7 @@ import { postWeekly as postWeeklyRaw, publishedWeekly } from '../../../../src/se
 import type { WeeklyRecord } from '../../../../src/domain/publishing.js';
 import { coopMenu, emptyCoop } from '../../../helpers/menus.js';
 import { publishableWeekly, weeklyMenuHash, prepareWeekly, hasFutureAddition, menuSnapshot } from '../../../../src/services/weekly/snapshot.js';
+import { weeklySemester } from '../../../../src/services/semester.js';
 import { notifyWeeklyReplacements } from '../../../../src/services/weekly/notifications.js';
 import { fastMenuRetries } from '../../../helpers/menu-retries.js';
 
@@ -178,6 +179,31 @@ test('a vacation week posts nothing, even with force; preview and semester weeks
   open.semester = async () => ({ inTerm: true, note: '' });
   const posted = await runWeeklyAt(range, 'combined', false, false, open);
   assert.equal(posted[0]!.status, 'published');
+});
+test('a menu added after the vacation began does not replace the last semester week', async () => {
+  // 2026-12-24: the dormitory stayed open during the vacation and added menus to the week of 12/21.
+  const lastWeek = weeklyRange('2026-12-21');
+  const page = (menus: Record<string, string[]>) => [{ kind: 'dormitory' as const, days: lastWeek.dates.map(date => (
+    { date, sections: [{ key: 'lunch' as const, label: 'Lunch', items: menus[date] ?? [] }] })) }];
+  const weekly = (menus: Record<string, string[]>): WeeklyData => (
+    { kind: 'dormitory', week: lastWeek.week, monday: lastWeek.monday, pages: page(menus), caption: 'caption' });
+  const calendar = async () => ({ year: 2026, events: [
+    { month: 3, day: 3, title: '제1학기 개강' }, { month: 6, day: 23, title: '여름방학 시작' },
+    { month: 9, day: 1, title: '제2학기 개강' }, { month: 12, day: 22, title: '겨울방학 시작' },
+  ] });
+  const events: string[] = []; const deps = runDeps(events);
+  deps.semester = (target, day) => weeklySemester(target, day, calendar);
+  deps.fetch = async () => { events.push('fetch'); return weekly({ '2026-12-21': ['잔치국수'], '2026-12-25': ['볶음밥'] }); };
+  deps.published = async () => ({ ...oldRecord('dormitory'), week: lastWeek.week, menuSnapshot: page({ '2026-12-21': ['잔치국수'] }) });
+  for (const force of [false, true]) {
+    const [result] = await runWeeklyAt(lastWeek, 'dormitory', false, force, deps, '2026-12-24');
+    assert.equal(result!.status, 'skipped');
+    assert.match(result!.vacation!, /2026-09-01~2026-12-21/);
+  }
+  assert.deepEqual(events, [], 'no fetch, render or post');
+  // The Sunday before, the same week is still posted.
+  deps.published = async () => undefined;
+  assert.equal((await runWeeklyAt(lastWeek, 'dormitory', false, false, deps, '2026-12-20'))[0]!.status, 'published');
 });
 test('preview never initializes posting or dedup storage, even with force', async () => {
   const events: string[] = []; const deps = runDeps(events);

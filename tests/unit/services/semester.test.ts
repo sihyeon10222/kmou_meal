@@ -13,9 +13,10 @@ test('judges Story dates and weekly feeds by the official calendar', async () =>
   const official = async () => calendar;
   assert.deepEqual(await storySemester('2026-12-21', official), { inTerm: true, note: '학기 2026-03-03~2026-06-22, 2026-09-01~2026-12-21 (학사일정)' });
   assert.equal((await storySemester('2026-12-22', official)).inTerm, false);
-  assert.equal((await weeklySemester(weeklyRange('2026-12-14'), official)).inTerm, true);
-  assert.equal((await weeklySemester(weeklyRange('2026-12-21'), official)).inTerm, true, 'Monday 12/21 is still a semester day');
-  assert.equal((await weeklySemester(weeklyRange('2026-12-28'), official)).inTerm, false);
+  assert.equal((await weeklySemester(weeklyRange('2026-12-14'), '2026-12-13', official)).inTerm, true);
+  assert.equal((await weeklySemester(weeklyRange('2026-12-21'), '2026-12-20', official)).inTerm, true, 'Monday 12/21 is still a semester day');
+  assert.equal((await weeklySemester(weeklyRange('2026-12-21'), '2026-12-22', official)).inTerm, false, 'the vacation has begun');
+  assert.equal((await weeklySemester(weeklyRange('2026-12-28'), '2026-12-27', official)).inTerm, false);
 });
 
 test('an unreachable calendar page falls back to the estimate instead of failing the run', async t => {

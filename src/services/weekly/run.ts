@@ -9,7 +9,7 @@ import type { SemesterVerdict } from '../semester.js';
 export interface WeeklyResult {
   kind: WeeklyKind; week: string; status: 'published' | 'replaced' | 'skipped' | 'preview' | 'failed';
   images?: string[]; mediaId?: string; replacedMediaId?: string; replacedDeleted?: boolean; error?: string;
-  /** Set when a real run rested because the week is outside the semesters. */
+  /** Set when a real run rested because the week is outside the semesters, or its semester is over. */
   vacation?: string;
   /** Set when holidays came from the offline computation instead of the holiday calendar. */
   holidayNote?: string;
@@ -20,7 +20,7 @@ export interface WeeklyDependencies {
   published: (week: string, kind: WeeklyKind) => Promise<WeeklyRecord | undefined>;
   post: (data: WeeklyData, images: string[], force: boolean) => Promise<{ mediaId: string; skipped: boolean; replacedMediaId?: string; replacedDeleted?: boolean }>;
   /** Real runs only, and `force` does not bypass it. Omitted, any week is posted. */
-  semester?: (range: WeeklyRange) => Promise<SemesterVerdict>;
+  semester?: (range: WeeklyRange, today: string) => Promise<SemesterVerdict>;
   /** Never rejects. Omitted, no day is judged a holiday closure. */
   holidays?: (dates: readonly string[]) => Promise<HolidayLookup>;
 }
@@ -32,7 +32,7 @@ export interface WeeklyDependencies {
 export async function runWeekly(range: WeeklyRange, kind: WeeklyKind | 'all', preview: boolean, force: boolean, deps: WeeklyDependencies, today = seoulDate()): Promise<WeeklyResult[]> {
   const kinds = kind === 'all' ? WEEKLY_KINDS : [kind];
   if (!preview && deps.semester) {
-    const verdict = await deps.semester(range);
+    const verdict = await deps.semester(range, today);
     if (!verdict.inTerm) {
       console.log(`${range.week}: 방학이라 주간 게시물을 올리지 않습니다. ${verdict.note}`);
       return kinds.map(current => ({ kind: current, week: range.week, status: 'skipped', vacation: verdict.note }));

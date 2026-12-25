@@ -78,11 +78,14 @@ export function inTerm(date: string, terms: readonly Term[]): boolean {
 }
 
 /**
- * A weekly feed is posted when any of its weekdays is a semester day: the vacation days of the first and
- * last weeks then read `방학 휴무`, or show the menus of restaurants that stay open.
+ * A weekly feed is posted, or replaced, when any of its weekdays is a semester day and that semester still
+ * has days left after `today`. The vacation days of the first and last weeks then read `방학 휴무`, or show
+ * the menus of restaurants that stay open. Without the second condition the last week kept being replaced
+ * during the vacation, whenever a restaurant that stays open added a menu.
  */
-export function weekInTerm(dates: readonly string[], terms: readonly Term[]): boolean {
-  return dates.some(date => isWeekday(date) && inTerm(date, terms));
+export function weekInTerm(dates: readonly string[], terms: readonly Term[], today: string): boolean {
+  validateDate(today);
+  return terms.some(term => today < term.end && dates.some(date => isWeekday(date) && inTerm(date, [term])));
 }
 
 export function describeTerms({ terms, source }: SemesterTerms): string {
