@@ -1,5 +1,5 @@
-/** Runs in the renderer's browser, after the weekly HTML has loaded. */
-export async function layoutWeekly(): Promise<void> {
+/** Runs in the renderer's browser, after the weekly HTML has loaded. Returns the label extensions left out for room. */
+export async function layoutWeekly(): Promise<string[]> {
   await document.fonts.ready;
   if (!document.fonts.check('500 24px Meal', '식단')) throw new Error('주간 한글 폰트 로딩 실패');
 
@@ -15,7 +15,6 @@ export async function layoutWeekly(): Promise<void> {
   const header = document.querySelector<HTMLElement>('header')!;
   const title = header.querySelector<HTMLElement>('h1')!;
   const date = header.querySelector<HTMLElement>('.range')!;
-  const notice = header.querySelector<HTMLElement>('.update-notice');
   const calendar = document.querySelector<HTMLElement>('.calendar')!;
   const context = document.createElement('canvas').getContext('2d')!;
   const useFont = (element: HTMLElement) => {
@@ -30,9 +29,12 @@ export async function layoutWeekly(): Promise<void> {
     range.selectNodeContents(element);
     const box = range.getBoundingClientRect();
     const baseline = box.top + metrics.fontBoundingBoxAscent;
+    const lines = [...range.getClientRects()];
+    // A notice may wrap: its lines share one width and end with the last baseline.
+    const below = lines.at(-1)!.top - lines[0]!.top;
     return { top: baseline - metrics.actualBoundingBoxAscent,
-      bottom: baseline + metrics.actualBoundingBoxDescent,
-      left: box.left - metrics.actualBoundingBoxLeft, right: box.left + metrics.actualBoundingBoxRight };
+      bottom: baseline + below + metrics.actualBoundingBoxDescent,
+      left: box.left - (below > 1 ? 0 : metrics.actualBoundingBoxLeft), right: below > 1 ? box.right : box.left + metrics.actualBoundingBoxRight };
   };
 
   // Use visible glyphs, not the font's invisible leading, for the outer inset.
@@ -42,31 +44,19 @@ export async function layoutWeekly(): Promise<void> {
   const heading = header.querySelector<HTMLElement>('.heading-row')!;
   const headingGap = parseFloat(getComputedStyle(heading).columnGap);
   const titleBounds = ink(title);
-  const visibleLeftMargin = titleBounds.left - sheet.getBoundingClientRect().left;
-  heading.style.columnGap = `${headingGap + visibleLeftMargin - (ink(date).left - titleBounds.right)}px`;
+  heading.style.columnGap = `${2 * headingGap - (ink(date).left - titleBounds.right)}px`;
   // The date is smaller than the title: centre its painted glyphs on the title's instead of sharing a baseline.
   const middle = (bounds: { top: number; bottom: number }) => (bounds.top + bounds.bottom) / 2;
   date.style.transform = `translateY(${middle(ink(title)) - middle(ink(date))}px)`;
+  // The header stays on one image: a panorama is posted as two halves.
+  const headerRight = Math.min(sheet.clientWidth, 1080) - headerInset;
   const headerBottom = Math.max(ink(title).bottom, ink(date).bottom);
-  const check = header.querySelector<SVGSVGElement>('.completion-check');
-  if (check) {
-    const bounds = check.getBoundingClientRect();
-    const dateBounds = ink(date);
-    check.style.transform = `translate(${dateBounds.right + visibleLeftMargin - bounds.left}px, ${(dateBounds.top + dateBounds.bottom - bounds.top - bounds.bottom) / 2}px)`;
-    if (check.getBoundingClientRect().right > sheet.clientWidth - headerInset + 1) throw new Error('주간 완성 표시가 이미지 영역을 초과합니다.');
+  for (const element of [title, date]) {
+    if (ink(element).right > headerRight + 1) throw new Error('주간 제목이 이미지 영역을 초과합니다.');
   }
-  if (notice) {
-    // Reuse the existing header/weekday gap; a repost never adds a header row.
-    const bounds = ink(notice);
-    const space = headerGap;
-    const noticeHeight = bounds.bottom - bounds.top;
-    if (noticeHeight > space) throw new Error('주간 변경 안내가 헤더 여백을 초과합니다.');
-    const top = headerBottom + (space - noticeHeight) / 2;
-    notice.style.top = `${parseFloat(getComputedStyle(notice).top) + top - bounds.top}px`;
-  }
-  for (const element of [title, date, ...(notice ? [notice] : [])]) {
-    if (ink(element).right > sheet.clientWidth - headerInset + 1) throw new Error('주간 제목이 이미지 영역을 초과합니다.');
-  }
+  // The line under the title stands in the gap above the weekdays, a little closer to the title.
+  const line = sheet.querySelector<HTMLElement>('.restaurant-info');
+  if (line) line.style.top = `${headerBottom + (headerGap - line.getBoundingClientRect().height) * .45}px`;
   calendar.style.top = `${headerBottom + headerGap}px`;
 
   const days = [...document.querySelectorAll<HTMLElement>('.day')];
@@ -167,6 +157,8 @@ export async function layoutWeekly(): Promise<void> {
           // names may break, first at a separator and then inside an oversized part.
           const originalItems = cells[index]!.querySelectorAll('.menu p');
           copy.querySelectorAll<HTMLElement>('.menu p').forEach((item, itemIndex) => {
+            // Notices wrap between words at any size and never hold the dishes back.
+            if (item.matches('.empty, .notice')) return;
             item.classList.add('one-line');
             const range = document.createRange();
             range.selectNodeContents(item);
@@ -305,10 +297,22 @@ export async function layoutWeekly(): Promise<void> {
   }
 
   const table = calendar.getBoundingClientRect();
+  // A panorama is posted as two halves, so its labels stay clear of the cut.
+  const labelLimit = sheet.classList.contains('panorama') ? sheet.clientWidth / 2 - 24 : table.right;
+  const omitted: string[] = [];
   for (const cells of rows) {
-    const label = cells[0]!.querySelector<HTMLElement>('h2')!.getBoundingClientRect();
-    const menu = cells[0]!.querySelector('.menu')!.getBoundingClientRect();
-    if (label.bottom > menu.top || label.right > table.right || label.top < table.top) {
+    const heading = cells[0]!.querySelector<HTMLElement>('h2')!;
+    for (const part of ['.meal-note', '.meal-hours']) {
+      if (!heading.querySelector('.meal-pill') || heading.getBoundingClientRect().right <= labelLimit) break;
+      const extra = heading.querySelector(part);
+      if (extra) { omitted.push(extra.textContent!); extra.remove(); }
+    }
+    const label = heading.getBoundingClientRect();
+    // An extended label runs over the next days, so it must clear the menus and the weekdays of them all.
+    const beneath = cells.filter(cell => cell.getBoundingClientRect().left < label.right);
+    if (label.right > table.right || label.top < table.top
+      || beneath.some(cell => label.bottom > cell.querySelector('.menu')!.getBoundingClientRect().top)
+      || weekdays.slice(0, beneath.length).some(node => ink(node).bottom > label.top)) {
       throw new Error('주간 끼니 라벨이 메뉴 또는 식단표 영역과 겹칩니다.');
     }
     const first = cells[0]!.getBoundingClientRect();
@@ -321,4 +325,18 @@ export async function layoutWeekly(): Promise<void> {
       }
     }
   }
+  // Linux rounds font metrics to whole pixels, which paints text up to 1.5px above the middle of its pill; macOS does
+  // not. Measured instead of nudged by a fixed amount, it is centred on both. Tails such as that of a `p` do not count.
+  for (const text of sheet.querySelectorAll<HTMLElement>('.pill-text, .meal-hours')) {
+    const pill = text.closest('.meal-pill, .meal-chip, .meal-label')!;
+    const box = (pill.closest('.meal-pill') ?? pill).getBoundingClientRect();
+    useFont(text);
+    const metrics = context.measureText(text.textContent!.replace(/[gjpqy/()]/g, ''));
+    const range = document.createRange();
+    range.selectNodeContents(text);
+    const baseline = range.getBoundingClientRect().top + metrics.fontBoundingBoxAscent;
+    const below = baseline + (metrics.actualBoundingBoxDescent - metrics.actualBoundingBoxAscent) / 2 - (box.top + box.bottom) / 2;
+    text.style.top = `${Math.ceil(-below - .5)}px`;
+  }
+  return omitted;
 }

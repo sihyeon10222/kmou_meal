@@ -1,4 +1,7 @@
-const SECRET_NAMES = ['IG_ACCESS_TOKEN', 'SUPABASE_SECRET_KEY', 'CLOUDFLARE_API_TOKEN'] as const;
+const SECRET_NAMES = [
+  'IG_ACCESS_TOKEN', 'SUPABASE_SECRET_KEY', 'CLOUDFLARE_API_TOKEN', 'GEMINI_API_KEY', 'GITHUB_TOKEN',
+  'TELEGRAM_BOT_TOKEN', 'TELEGRAM_WEBHOOK_SECRET', 'KMOU_GITHUB_TOKEN', 'KMOU_WATCH_SECRET',
+] as const;
 
 /** Final boundary that masks keys and tokens, including those inside third-party library errors. */
 export function safeError(error: unknown, env: NodeJS.ProcessEnv = process.env): string {

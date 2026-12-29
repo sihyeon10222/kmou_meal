@@ -73,8 +73,11 @@ const STAPLE_RICE = /^(?:백미|흑미|잡곡|쌀|흰쌀|현미|발아현미|보
 /** "미니김치우동" is a small portion beside the main dish: it yields to any other main dish, not to a soup. */
 const SMALL_SIDE = /^미니/u;
 
+/** One line may list several dishes. A comma inside brackets only lists what is in the dish ("모듬탕수(육,가지)"). */
+const PARTS = /[&*+/]|,(?![^(]*\))/u;
+
 /**
- * Chooses without AI: every part of every line ("밥/잡곡밥", "제육볶음&쌈채소") is looked up by its exact
+ * Chooses without AI: every part of every line ("밥/잡곡밥", "제육볶음&쌈채소", "비빔밥,계란후라이") is looked up by its exact
  * name, then by the longest listed name it contains. Plain rice is skipped. A main dish beats a soup and a
  * soup beats a side; a "미니…" dish comes after the other dishes of its role, and among equals the menu's
  * own order decides: the cafeteria lists the dish of the day first.
@@ -82,7 +85,7 @@ const SMALL_SIDE = /^미니/u;
 function pickDish(items: readonly string[], lookup: (key: string) => FoodLibraryEntry | undefined): LibraryPick | undefined {
   let best: (LibraryPick & { rank: number }) | undefined;
   items.forEach((item, position) => {
-    for (const part of item.split(/[&*+/]/u)) {
+    for (const part of item.split(PARTS)) {
       const key = menuKey(part);
       if (!key || STAPLE_RICE.test(key)) continue;
       const entry = lookup(key);

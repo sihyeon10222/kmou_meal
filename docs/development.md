@@ -36,27 +36,27 @@ npm run preview -- --restaurant badaro
 # 지정한 날짜의 기숙사 저녁 미리보기
 npm run preview -- --restaurant dormitory --meal dinner --date 2026-10-20
 
-# 특정 주차의 학식·교직원식당 통합 피드 미리보기
-npm run feed -- --preview --restaurant combined --week 2026-W43
+# 특정 주차의 학식 피드 미리보기
+npm run feed -- --preview --restaurant snack --week 2026-W43
 ```
 
 | 옵션 | 사용 범위와 값 |
 | --- | --- |
-| `--restaurant` | Story: `all`, `dormitory`, `badaro`, `snack`, `teacher` / Feed: `all`, `combined`, `badaro`, `dormitory` |
-| `--date YYYY-MM-DD` | 한국시간 기준 날짜. Feed는 월~토에 해당 주, 일요일에 다음 주를 선택 |
+| `--restaurant` | `all`, `dormitory`, `badaro`, `snack`, `teacher` |
+| `--date YYYY-MM-DD` | 한국시간 기준 날짜. Feed는 월~토에 해당 주, 일요일에 다음 주를 선택. 식당과 날짜를 모두 비운 실제 Feed 실행은 운영 설정의 주간 게시 요일을 따름 |
 | `--preview` | 이미지 생성만 수행. Supabase·Instagram·게시 기록에 접근하지 않음 |
 | `--meal` | Story 전용. `full`, `breakfast`, `lunch`, `dinner`. 개별 끼니는 식당을 지정해야 함 |
-| `--art` | Story 전용. `library`, `generate`, `cache`, `off` |
+| `--art` | Story 전용. `library`, `generate`, `cache`, `off`. `STORY_ART_MODE=auto`는 [운영 설정](operations/automation.md#운영-설정)을 따름 |
 | `--week YYYY-Www` | Feed 전용. `--date`와 함께 사용하지 않음 |
-| `--force` | Feed 전용. 기존 성공 게시물의 수동 재게시 허용 |
-| `--ignore-semester` | 방학 중에도 실제 게시. 없으면 방학에는 게시하지 않음(미리보기는 항상 가능) |
+| `--force` | 이미 올린 것도 다시 게시. Story는 하나 더 올라가고, 주간은 예전 게시물을 지움 |
+| `--manual` | 자동 게시 설정과 관계없이 게시. 텔레그램 봇의 **지금 올리기**가 사용 |
 
 | 식당 | 코드 | Story | 주간 피드 |
 | --- | --- | --- | --- |
 | 기숙사 | `dormitory` | 매일 세 끼 또는 선택한 끼니 | 월~일, 2장 파노라마 |
 | 승선생활관 | `badaro` | 매일 세 끼 또는 선택한 끼니 | 월~일, 2장 파노라마 |
-| 학식 | `snack` | 평일 네 코너 | 월~금, 교직원식당과 통합 게시 |
-| 교직원식당 | `teacher` | 평일 세 끼 또는 선택한 끼니 | 월~금, 학식과 통합 게시 |
+| 학식 | `snack` | 평일 네 코너 | 월~금, 1장 |
+| 교직원식당 | `teacher` | 평일 세 끼 또는 선택한 끼니 | 월~금, 1장 |
 
 Story는 **1080×1920 JPEG**, 피드는 **1080×1440 JPEG**입니다. 생활관 주간 피드는 2160×1440 마스터를 정확히 반으로 나눈 두 장으로 구성합니다.
 
@@ -76,6 +76,8 @@ Story는 **1080×1920 JPEG**, 피드는 **1080×1440 JPEG**입니다. 생활관 
 | `CLOUDFLARE_ACCOUNT_ID` | 선택. 음식 일러스트 생성용 계정 ID |
 | `CLOUDFLARE_API_TOKEN` | 선택. Workers AI 실행 토큰 |
 | `GEMINI_API_KEY` | 선택. 보관함에 없는 음식 그림을 Gemini API로 그릴 때 쓰는 키(유료 등급) |
+
+기능을 켜고 끄거나 표시할 시간·위치를 바꾸는 값은 비밀값이 아니라 [운영 설정](operations/automation.md#운영-설정)(`KMOU_SETTINGS`)에 둡니다.
 
 게시 계정은 현재 `@kmou_meal`로 검증합니다. 다른 계정에서 운영하려면 Instagram 클라이언트의 [계정 검증](../src/clients/instagram/client.ts)을 함께 변경해야 합니다. 비밀값은 Git에 커밋하지 않습니다.
 
@@ -128,7 +130,7 @@ npx tsx scripts/preview/story-art.ts
 npx tsx scripts/preview/weekly-completion.ts
 ```
 
-차례로 `output/weekly-redesign/index.html`(글자 크기 단계·빈 메뉴·긴 메뉴·재게시 사례), `output/story-ai/index.html`(음식 그림·해양이 배치), 주간 완성·미완성·혼합·강제 재게시 예시를 만듭니다. 고정 예시 식단과 저장된 음식 그림을 사용하며 실제 게시를 실행하지 않습니다.
+차례로 `output/weekly-redesign/index.html`(글자 크기 단계·빈 메뉴·긴 메뉴·재게시 사례), `output/story-ai/index.html`(음식 그림·해양이 배치), 주간 완성·미완성·강제 재게시 예시를 만듭니다. 고정 예시 식단과 저장된 음식 그림을 사용하며 실제 게시를 실행하지 않습니다.
 
 실제 조회한 학식 `WeeklyData` JSON과 변경 전 이미지를 비교하려면 첫 명령에 `--current-week-data <JSON 경로> --current-week-before <이미지 경로>`를 함께 지정합니다. 비교는 같은 식단으로 생성하며 추가 조회나 실제 게시를 하지 않습니다.
 

@@ -14,5 +14,7 @@
   License; see `Pretendard-LICENSE.txt`.
 
 The renderer embeds these files into each generated page as base64 `@font-face` rules (`Meal` and `MealTitle`),
-so output never depends on fonts installed on the runner. NationalPension draws all of ASCII and Hangul in every weight;
-`src/templates/common/fallback-font.ts` adds Pretendard (`MealFallback`) only to a page with any other character.
+so output never depends on fonts installed on the runner. NationalPension draws ASCII and 2,780 Hangul
+syllables in every weight and maps the other 8,392 syllables to an empty glyph. `src/templates/common/fallback-font.ts` lists
+them and adds Pretendard only to a page that needs it: as `MealFallback` for characters outside the font, and as
+`MealGap`, first in the font stack, for the blank syllables.

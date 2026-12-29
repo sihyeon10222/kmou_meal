@@ -22,9 +22,7 @@ test('weekly batch reuses one browser and releases each context after both succe
   const renderer = createWeeklyRenderer();
   try {
     assert.equal(browsers.length, 0);
-    const combined = weeklyDesignData('snack');
-    combined.pages.push(weeklyDesignData('teacher').pages[0]!);
-    assert.equal((await renderer.render(combined, directory)).images.length, 2);
+    for (const kind of ['snack', 'teacher'] as const) assert.equal((await renderer.render(weeklyDesignData(kind), directory)).images.length, 1);
     assert.equal(browsers.length, 1);
     assert.equal(browsers[0]!.contexts().length, 0);
     const overflow = weeklyDesignData('teacher');

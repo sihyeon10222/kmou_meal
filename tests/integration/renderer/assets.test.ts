@@ -9,7 +9,7 @@ import { storyHtml } from '../../../src/renderer/story-renderer.js';
 import { weeklyHtml } from '../../../src/renderer/weekly-renderer.js';
 import { storyDesignData } from '../../fixtures/design/story-design.js';
 import { designKinds, weeklyDesignData } from '../../fixtures/design/weekly-design.js';
-import { needsFallbackFont } from '../../../src/templates/common/fallback-font.js';
+import { blankSyllables, pageFontCss } from '../../../src/templates/common/fallback-font.js';
 
 test('solid backgrounds and bundled fonts render offline from another working directory, including in Actions', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'kmou-offline-assets-'));
@@ -57,27 +57,58 @@ test('only a page with a character the NPS fonts lack embeds the fallback font',
   }
 });
 
-test('every character that skips the fallback font is drawn by the NPS fonts in all three weights', async () => {
+test('the characters that skip the fallback font are exactly the ones the NPS fonts draw, in all three weights', async () => {
   const { font, fallbackFont } = await loadFontCss();
-  const covered = Array.from({ length: 0xFFFF }, (_, code) => code).filter(code => code > 0x20 && (code < 0xD800 || code > 0xDFFF))
-    .map(code => String.fromCharCode(code)).filter(char => !needsFallbackFont(char));
-  assert.ok(covered.length > 11_172, 'all Hangul syllables are covered');
+  const syllables = Array.from({ length: 11_172 }, (_, index) => String.fromCharCode(0xAC00 + index));
+  // Spaces and the invisible Hangul filler are blank by design.
+  const others = Array.from({ length: 0x318E }, (_, code) => String.fromCharCode(code + 1))
+    .filter(char => char > ' ' && char !== '\u3164' && pageFontCss(char, { font: '', fallbackFont: '+' }) === '');
   const browser = await chromium.launch({ headless: true });
   try {
-    const draw = async (text: string, fonts: string) => {
-      const page = await browser.newPage({ viewport: { width: 1600, height: 4200 } });
-      const lines = ['500 12px Meal', '700 12px Meal', '800 12px MealTitle'].map(style => `<p style="font:${style},MealFallback,sans-serif;line-height:16px"></p>`).join('');
-      await page.setContent(`<!doctype html><meta charset="utf-8"><style>${fonts} p { margin: 0; word-break: break-all; }</style>${lines}`);
-      await page.evaluate(async value => {
-        for (const line of document.querySelectorAll('p')) line.textContent = value;
-        await Promise.all([...document.fonts].map(face => face.load()));
-      }, text);
-      const image = await page.screenshot({ type: 'png' });
+    const page = await browser.newPage();
+    await page.setContent(`<!doctype html><meta charset="utf-8"><style>${font}</style>`);
+    const undrawn = await page.evaluate(async characters => {
+      await Promise.all([...document.fonts].map(face => face.load()));
+      const context = Object.assign(document.createElement('canvas'), { width: 24, height: 24 }).getContext('2d', { willReadFrequently: true })!;
+      return ['500 16px Meal', '700 16px Meal', '800 16px MealTitle'].map(style => {
+        context.font = style;
+        return characters.filter(char => {
+          context.clearRect(0, 0, 24, 24);
+          context.fillText(char, 3, 18);
+          return !context.getImageData(0, 0, 24, 24).data.some(value => value > 0);
+        }).join('');
+      });
+    }, [...others, ...syllables]);
+    const blanks = blankSyllables(syllables.join('')).join('');
+    assert.deepEqual(undrawn, [blanks, blanks, blanks]);
+  } finally { await browser.close(); }
+
+  assert.equal(pageFontCss('돈까스', { font, fallbackFont }), font);
+  assert.deepEqual(blankSyllables('꿀호떡브릘레, 크림브륄레'), ['릘']);
+});
+
+test('a syllable the NPS fonts leave blank is drawn by the fallback font', async () => {
+  const htmlWith = async (kind: 'story' | 'weekly', dish: string) => {
+    const story = storyDesignData('dormitory'), page = weeklyDesignData('dormitory').pages[0]!;
+    story.sections[1]!.items = [dish];
+    page.days[0]!.sections[1]!.items = [dish];
+    return kind === 'story' ? storyHtml(story) : weeklyHtml(page);
+  };
+  const browser = await chromium.launch({ headless: true });
+  try {
+    for (const kind of ['story', 'weekly'] as const) {
+      const html = await htmlWith(kind, '릘');
+      assert.match(html, /font-family: MealGap; unicode-range: U\+B998;/u);
+      const page = await browser.newPage();
+      await page.setContent(html, { waitUntil: 'load' });
+      const session = await page.context().newCDPSession(page);
+      await page.evaluate(() => Promise.all([...document.fonts].map(face => face.load())).then(() => undefined));
+      await session.send('DOM.enable'); await session.send('CSS.enable');
+      const { root } = await session.send('DOM.getDocument', { depth: 0 });
+      const { nodeIds } = await session.send('DOM.querySelectorAll', { nodeId: root.nodeId, selector: '.lunch .menu-end, .lunch .dish-part' });
+      const { fonts } = await session.send('CSS.getPlatformFontsForNode', { nodeId: nodeIds[0]! });
+      assert.deepEqual(fonts.map(face => face.familyName), ['Pretendard Variable'], kind);
       await page.close();
-      return image;
-    };
-    const text = covered.join('');
-    assert.ok((await draw(text, font)).equals(await draw(text, font + fallbackFont)), 'the fallback font changes nothing');
-    assert.ok(!(await draw('①è', font)).equals(await draw('①è', font + fallbackFont)), 'the comparison notices a missing glyph');
+    }
   } finally { await browser.close(); }
 });

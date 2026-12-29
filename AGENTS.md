@@ -18,5 +18,5 @@
 - 실행 환경은 `.nvmrc`와 `package.json`에 맞는 Node.js 24, `npm ci`로 설치한 잠금 파일 기준 의존성을 사용한다. CI의 Chromium 설치 방식은 `.github/actions/setup/action.yml`을 따른다.
 - 실패 로그는 마지막 종료 코드만 보지 말고 실패한 단계, 테스트 이름, assertion과 관련 소스를 함께 읽는다. 오류 처리 테스트에서 의도적으로 출력한 HTTP 오류·재시도 메시지를 실제 실패 원인으로 오인하지 않는다.
 - 렌더링 CSS를 변경하기 전에 관련 `tests/integration/renderer/*.test.ts`를 읽고 색상·레이아웃 계약과 CSS 선택자 우선순위를 확인한다. 특히 석식처럼 특정 끼니 전용 선택자가 공통 색상 규칙을 덮어쓰지 않는지 확인한다.
-- 주간 재게시의 변경 메뉴 점(`.changed-menu`)·완성 안내(`.update-notice`)·빈 식단 안내 계약은 [docs/requirements/weekly-feed.md](docs/requirements/weekly-feed.md)를 따른다. 주간 CSS는 `src/templates/weekly/styles.css`, 회귀 검증은 `tests/integration/renderer/weekly.test.ts`에 있다.
+- 주간 재게시의 변경 메뉴 점(`.changed-menu`)·완성·미완성 기호(`.status`)·빈 식단 안내 계약은 [docs/requirements/weekly-feed.md](docs/requirements/weekly-feed.md)를 따른다. 주간 CSS는 `src/templates/weekly/styles.css`, 회귀 검증은 `tests/integration/renderer/weekly.test.ts`에 있다.
 - 계약 위반은 원인 CSS·코드에서 수정한다. 통과시키기 위해 assertion을 삭제하거나 CI 검증을 생략하지 않는다.

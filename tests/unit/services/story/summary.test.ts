@@ -11,15 +11,18 @@ test('the Actions summary distinguishes empty menus, failed stages and post-publ
   assert.match(summary, /정상 조회: 학교 측 업데이트 전 안내/);
   assert.match(summary, /fetch: &lt;error&gt;&#124; HTTP 503/);
   assert.match(summary, /published \(경고\)/);
-  assert.match(summary, /실패한 식당만/);
+  assert.match(summary, /다시 실행하면 아직 올라가지 않은 Story만 올립니다/);
 });
 
-test('the Actions summary explains a vacation rest and a failed account check', () => {
+test('the Actions summary explains a restaurant without a vacation menu and a failed account check', () => {
   const note = '학기 2026-03-03~2026-06-22, 2026-09-01~2026-12-21 (학사일정)';
-  const rested = storySummary([{ mode: 'today_dormitory_full', targetDate: '2026-12-22', status: 'skipped', vacation: note }]);
-  assert.match(rested, /방학: 게시하지 않음/);
-  assert.match(rested, /\*\*방학\*\*: 학기 2026-03-03~2026-06-22, 2026-09-01~2026-12-21 \(학사일정\)/);
-  const broken = storySummary([{ mode: 'today_dormitory_full', targetDate: '2026-12-22', status: 'failed', stage: 'health', error: 'Supabase 버킷 조회 실패', vacation: note }]);
+  const closed = { mode: 'today_badaro_full', targetDate: '2026-12-28', status: 'skipped', vacation: note } as const;
+  const partly = storySummary([{ mode: 'today_dormitory_full', targetDate: '2026-12-28', status: 'published', mediaId: 'm1' }, closed]);
+  assert.match(partly, /today_badaro_full \| skipped \| 방학: 올라온 식단이 없어 게시하지 않음/);
+  assert.match(partly, /\*\*방학\*\*: 학기 2026-03-03~2026-06-22, 2026-09-01~2026-12-21 \(학사일정\)/);
+  assert.doesNotMatch(partly, /점검했습니다/);
+  assert.match(storySummary([closed]), /게시할 식당이 없어 Instagram 계정과 Supabase 저장소만 점검했습니다/);
+  const broken = storySummary([{ ...closed, status: 'failed', stage: 'health', error: 'Supabase 버킷 조회 실패' }]);
   assert.match(broken, /health: Supabase 버킷 조회 실패/);
 });
 

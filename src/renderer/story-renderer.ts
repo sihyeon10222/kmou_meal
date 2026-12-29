@@ -73,7 +73,8 @@ export function createStoryRenderer(options: {
         await page.setContent(html, { waitUntil: 'load' });
         // Fits menu text and throws when it cannot fit at the minimum readable size.
         await prepareForEvaluate(page);
-        await page.evaluate(layoutStory);
+        const omitted = await page.evaluate(layoutStory);
+        if (omitted.length) console.warn(`Story ${data.request.mode}: 자리가 없어 뺀 식당 정보: ${omitted.join(', ')}`);
         // The laid-out HTML is a diagnostic copy; write it while the image is captured.
         const snapshot = page.content().then(content => writeFile(`${stem}.html`, content));
         snapshot.catch(() => undefined);

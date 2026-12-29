@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { safeError } from '../../utils/safe-error.js';
 import { InstagramApiError, type InstagramPublisher } from '../../clients/instagram/client.js';
 import type { StoryStorage } from '../../clients/supabase/storage.js';
-import type { WeeklyData, WeeklyKind, WeeklyPage } from '../../domain/weekly.js';
+import { isPanorama, WEEKLY_KINDS, type WeeklyData, type WeeklyKind, type WeeklyPage } from '../../domain/weekly.js';
 import { weeklyMenuHash, hasFutureAddition, menuSnapshot, prepareWeekly } from './snapshot.js';
 import type { WeeklyRecord } from '../../domain/publishing.js';
 
@@ -44,7 +44,7 @@ export async function postWeekly(data: WeeklyData, images: string[], force: bool
     if (existing && !force && (!existing.menuSnapshot || !hasFutureAddition(data, existing.menuSnapshot, today))) {
       return { mediaId: existing.mediaId!, skipped: true };
     }
-    if (images.length !== (data.kind === 'combined' ? data.pages.length : 2)) throw new Error('주간 게시 이미지 수가 올바르지 않습니다.');
+    if (images.length !== (isPanorama(data.kind) ? 2 : 1)) throw new Error('주간 게시 이미지 수가 올바르지 않습니다.');
     const prepared = prepareWeekly(data, existing?.menuSnapshot, today, !!existing);
     if (weeklyMenuHash(prepared) !== menuHash || prepared.updatedOn !== data.updatedOn
       || JSON.stringify(prepared.menuChanges ?? []) !== JSON.stringify(data.menuChanges ?? [])) {
@@ -110,7 +110,7 @@ function validMenuSnapshot(value: unknown): value is WeeklyPage[] {
   if (!Array.isArray(value) || !value.length) return false;
   const kinds = new Set<string>();
   return value.every(page => {
-    if (!page || !['snack', 'teacher', 'badaro', 'dormitory'].includes(page.kind) || kinds.has(page.kind)
+    if (!page || !WEEKLY_KINDS.includes(page.kind) || kinds.has(page.kind)
       || !Array.isArray(page.days) || !page.days.length) return false;
     kinds.add(page.kind);
     return page.days.every((day: WeeklyPage['days'][number]) => day && typeof day.date === 'string'

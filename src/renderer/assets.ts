@@ -19,7 +19,7 @@ function encodedAsset(path: string): Promise<string> {
   return result;
 }
 
-/** `font` goes into every page; `fallbackFont` only into one that `needsFallbackFont`. */
+/** `font` goes into every page; `fallbackFont` only into one whose characters need it (`pageFontCss`). */
 export interface FontCss { font: string; fallbackFont: string }
 
 let fontCss: Promise<FontCss> | undefined;

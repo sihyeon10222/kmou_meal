@@ -1,12 +1,10 @@
 import { createHash } from 'node:crypto';
-import { GeminiSpendCapError, type FoodImageClient } from '../../clients/google/food-image.js';
+import { GeminiCreditError, GeminiImageError, GeminiSpendCapError, type FoodImageClient } from '../../clients/google/food-image.js';
 import type { FoodPictureStore, MonthlySpend, StoredFood } from '../../clients/supabase/food-store.js';
+import { PICTURE_USD } from '../../domain/drawing-cost.js';
 import type { FoodPainter, SelectedDish } from '../../renderer/art/decorate.js';
 import { menuKey } from '../../renderer/art/food-library.js';
 import { libraryPicture } from '../../renderer/art/image-processing.js';
-
-/** What one 1K picture usually costs (1,120 image tokens and a little thinking), checked before drawing. */
-const EXPECTED_COST = 0.04;
 
 export interface PainterLimits {
   /** Pictures one run may draw; unset in production, where the monthly budget is the only limit. */
@@ -15,7 +13,7 @@ export interface PainterLimits {
   monthlyBudget: number;
 }
 export interface PainterSummary {
-  images: number; usd: number; month?: MonthlySpend; budget: number; stopped?: 'per-run' | 'monthly-budget' | 'spend-cap';
+  images: number; usd: number; month?: MonthlySpend; budget: number; stopped?: 'per-run' | 'monthly-budget' | 'spend-cap' | 'no-credit';
   /** Each dish this run paid for, in the order it was drawn. */
   drawn: { name: string; usd: number }[];
 }
@@ -57,7 +55,7 @@ export function createFoodPainter(client: FoodImageClient, store: FoodPictureSto
     const key = seoulMonth(now());
     month ??= store.spend(key);
     const spent = await month;
-    if (spent.usd + EXPECTED_COST > limits.monthlyBudget) {
+    if (spent.usd + PICTURE_USD > limits.monthlyBudget) {
       summary.month = spent; summary.stopped = 'monthly-budget';
       return { skipped: 'image-budget' as const };
     }
@@ -65,6 +63,12 @@ export function createFoodPainter(client: FoodImageClient, store: FoodPictureSto
     try { picture = await client.draw(foodPhotoPrompt(dish)); }
     catch (error) {
       if (error instanceof GeminiSpendCapError) { summary.stopped = 'spend-cap'; return { skipped: 'image-budget' as const }; }
+      if (error instanceof GeminiCreditError) { summary.stopped = 'no-credit'; return { skipped: 'image-budget' as const }; }
+      if (error instanceof GeminiImageError && error.cost) {
+        summary.usd += error.cost;
+        month = store.addSpend(key, error.cost, 0);
+        summary.month = await month;
+      }
       throw error;
     }
     summary.images++;

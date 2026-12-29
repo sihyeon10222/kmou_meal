@@ -95,11 +95,11 @@ test('verifies text margins, safe area and content balance of the shared meal ba
       const rows = layout.meals.filter((_, index) => index % columns === 0);
       close(layout.root.left, 0, 'bands bleed to the left edge'); close(1080 - layout.root.right, 0, 'bands bleed to the right edge');
       close(1920 - layout.root.bottom, 0, 'the last band reaches the bottom edge');
-      close(layout.header.top, 164, 'header container safe top');
+      close(layout.header.top, 132, 'header container safe top');
       close(layout.titleInk.left, 64, 'visible title left');
       close(layout.dateInk.left - layout.titleInk.right, layout.titleInk.left, 'visible name/date gap matches left margin');
       close((layout.dateInk.top + layout.dateInk.bottom) / 2, (layout.titleInk.top + layout.titleInk.bottom) / 2, 'date ink vertically centred on the title ink');
-      assert.ok(layout.headerTop >= 187);
+      assert.ok(layout.headerTop >= 155, 'below what Instagram draws over a Story');
       close(layout.meals[0]!.label.top - layout.headerBottom, 40, 'header ink/first pill gap');
       assert.equal(layout.oldDecorations, 0);
       for (const [index, meal] of layout.meals.entries()) {

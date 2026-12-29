@@ -1,12 +1,11 @@
 import type { MenuSection } from './menu.js';
 import type { Holidays } from './holidays.js';
-import { inTerm, type Term } from './semester.js';
 
 /** Days the school closes its restaurants although they are not public holidays, by MM-DD. */
 const SCHOOL_CLOSURES: Readonly<Record<string, string>> = { '11-05': '개교기념일' };
 
 /** A cell that says the restaurant is closed or has no menu, rather than naming food. */
-export const CLOSURE_NOTICE = /(등록된\s*식단\s*없음|메뉴\s*없음|미운영|미제공|운영\s*안\s*함|휴무|휴관|휴업|식단\s*없음|급식\s*(?:이\s*)?없|연휴)/u;
+export const CLOSURE_NOTICE = /(등록된\s*식단\s*없음|메뉴\s*없음|미운영|미제공|운영\s*안\s*함|제공(?:되|하)지\s*않|휴무|휴일|휴관|휴업|식단\s*없음|급식\s*(?:이\s*)?없|연휴)/u;
 
 /** Announcements the school writes among the dishes: opening hours, events, how to order. */
 const ANNOUNCEMENT = /(운영|중단|지참하|선착순|예약|이용|죄송|안내|방학|공휴일|기념일)|\d{1,2}\s*(?::\s*\d{2}|시)\s*~|~\s*\d{1,2}\s*(?::\s*\d{2}|시)/u;
@@ -14,6 +13,42 @@ const ANNOUNCEMENT = /(운영|중단|지참하|선착순|예약|이용|죄송|�
 /** A menu line that is a notice rather than a dish, so it is never drawn as food. */
 export function isNoticeLine(item: string): boolean {
   return CLOSURE_NOTICE.test(item) || ANNOUNCEMENT.test(item);
+}
+
+/** Whether any line names a dish. Notices such as `방학` and fillers such as `-` do not. */
+export function hasFood(sections: readonly Pick<MenuSection, 'items'>[]): boolean {
+  return sections.some(section => section.items.some(item => /\p{L}/u.test(item) && !isNoticeLine(item)));
+}
+
+/** Longest notice shown as written: two short lines of a weekly cell. */
+const MAX_NOTICE = 14;
+const closureWord = (notice: string) => /(휴무|휴일|휴관|휴업|연휴)/u.test(notice) ? '휴무' : '미운영';
+
+/** A notice written in place of a menu, without the marks and dates around it. A long closure keeps only what it means. */
+function shortNotice(items: readonly string[]): string {
+  const lines = items.map(item => item.replace(/[（(][^()（）]*\d[^()（）]*[)）]/gu, '').replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N})）]+$/gu, '').replace(/\s+/gu, ' '));
+  const text = [...new Set(lines)].filter(Boolean).join(' ');
+  return [...text].length > MAX_NOTICE && CLOSURE_NOTICE.test(text) ? closureWord(text) : text;
+}
+
+export interface CellLine { text: string; /** Its place among the cell's items. */ index: number; notice: boolean }
+/**
+ * What an image shows for one cell. `notice` replaces the menu when the school wrote no dish at all (`미운영`,
+ * `단체 예약으로 미운영`); beside dishes a notice stays a line of its own. Fillers without a letter, such as `-`, are
+ * dropped, so a cell holding nothing else is a blank one.
+ */
+export function cellLines(items: readonly string[]): { lines: CellLine[]; notice?: string } {
+  const lines = items.map((item, index) => ({ text: item.trim(), index, notice: isNoticeLine(item) })).filter(line => /\p{L}/u.test(line.text));
+  if (!lines.length || lines.some(line => !line.notice)) return { lines };
+  return { lines: [], notice: shortNotice(lines.map(line => line.text)) };
+}
+
+/** The blank cells of a vacation day that the operator marked as not served. A cell the school wrote in shows what it wrote. */
+export function unservedCells(sections: readonly Pick<MenuSection, 'key' | 'items'>[], vacationClosed: Readonly<Record<string, boolean>>): string[] {
+  return sections.flatMap(({ key, items }) => {
+    const { lines, notice } = cellLines(items);
+    return vacationClosed[key] && !lines.length && !notice ? [key] : [];
+  });
 }
 
 const SHORT_NAMES: Readonly<Record<string, string>> = {
@@ -36,10 +71,10 @@ export function shortHolidayName(name: string): string {
   return [...trimmed].length <= MAX_NAME && /^[가-힣 ]+$/u.test(trimmed) ? trimmed : '공휴일';
 }
 
-const CLOSED_WORDS = /(휴무|미운영|휴일|연휴|휴관|휴업)/u;
+const CLOSED_WORDS = /(휴무|미운영|휴일|연휴|휴관|휴업|방학)/u;
+/** One notice for every meal of the day, such as `조식, 중식, 석식이 모두 제공되지 않습니다`, written in a single cell. */
+const WHOLE_DAY = /(모두|전체|하루|종일|조식.*중식.*석식)/u;
 const HOLIDAY_WORDS = /(휴무|미운영|휴일|연휴|휴관|휴업|공휴|대체|선거|추석|설날|신정|기념일)/u;
-/** The label of a blank day outside the semesters, when the restaurants close for the vacation. */
-export const VACATION_CLOSURE = '방학 휴무';
 
 /** Fixed cell order, so letters spelled one per cell read the same in Stories and weekly pages. */
 const CELL_ORDER = ['western', 'ramen', 'snack', 'set-meal', 'breakfast', 'lunch', 'dinner'];
@@ -49,6 +84,8 @@ function spelledAcross(sections: readonly Pick<MenuSection, 'key' | 'items'>[]):
   const filled = sections.map(section => ({ key: section.key, items: section.items.map(item => item.trim()).filter(Boolean) }))
     .filter(section => section.items.length);
   if (filled.length < 2 || !filled.every(section => section.items.length === 1 && [...section.items[0]!.replace(/\s+/gu, '')].length <= 4)) return undefined;
+  // A cell that is a notice by itself closes only that cell: `미운영` beside `짜장면` is not one spelled notice.
+  if (filled.some(section => CLOSED_WORDS.test(section.items[0]!))) return undefined;
   // Filler pieces such as `-` carry no letters of the notice.
   const text = filled.sort((a, b) => CELL_ORDER.indexOf(a.key) - CELL_ORDER.indexOf(b.key)).map(section => section.items[0]!).join('')
     .replace(/[^가-힣0-9A-Za-z]/gu, '');
@@ -69,11 +106,10 @@ function namesHoliday(item: string, holiday: string): boolean {
  * its cells as usual. On a holiday (or a school closure day) a blank day, a notice spelled across cells
  * or a day of closure notices and the holiday's name only is that holiday's closure: the school leaves
  * holidays blank, so they must not read as a menu the school has yet to enter. Any real menu line means
- * the restaurant is open. Outside the semesters (`terms`) a blank day is the vacation closure. On other
- * days only a closure notice spelled across cells is joined back into one notice.
+ * the restaurant is open. On other days a closure notice spelled across cells is joined back into one notice,
+ * and one that closes every meal speaks for the cells it left blank.
  */
-export function dayClosure(date: string, sections: readonly Pick<MenuSection, 'key' | 'items'>[], holidays: Holidays,
-  terms?: readonly Term[]): string | undefined {
+export function dayClosure(date: string, sections: readonly Pick<MenuSection, 'key' | 'items'>[], holidays: Holidays): string | undefined {
   const items = sections.flatMap(section => section.items.map(item => item.trim()).filter(Boolean));
   const spelled = spelledAcross(sections);
   const holiday = holidays.get(date) ?? SCHOOL_CLOSURES[date.slice(5)];
@@ -83,7 +119,11 @@ export function dayClosure(date: string, sections: readonly Pick<MenuSection, 'k
     if (!items.length || named || items.every(item => CLOSURE_NOTICE.test(item) || namesHoliday(item, holiday))) return `${shortHolidayName(holiday)} 휴무`;
   }
   if (spelled && CLOSED_WORDS.test(spelled)) return [...spelled].length <= MAX_NAME + 3 ? spelled : '식당 휴무';
-  // Restaurants close for weeks between semesters and the school leaves those days blank.
-  if (!items.length && terms?.length && !inTerm(date, terms)) return VACATION_CLOSURE;
-  return undefined;
+  const wholeDay = hasFood(sections) ? undefined : items.find(item => CLOSURE_NOTICE.test(item) && WHOLE_DAY.test(item));
+  return wholeDay && closureWord(wholeDay);
+}
+
+/** Whether a restaurant is open that day, judged by its own menu: during a vacation only these days are posted. */
+export function servesFood(date: string, sections: readonly Pick<MenuSection, 'key' | 'items'>[], holidays: Holidays): boolean {
+  return dayClosure(date, sections, holidays) === undefined && hasFood(sections);
 }

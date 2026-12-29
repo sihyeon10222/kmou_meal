@@ -179,3 +179,28 @@ test('removeTree walks nested folders and deletes their files in batches; listFo
   assert.ok(removed.flat().includes('2026-10-01/today_snack/149.jpg'));
   assert.ok(removed.flat().includes('2026-10-01/today_badaro_full/a.jpg'));
 });
+
+test('a Story counts as posted when any run of that day recorded it so', async t => {
+  const { sleeps, storage } = await fixture(t);
+  let records: Record<string, unknown>[] = [], failures = 0;
+  t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+    const request = new Request(input, init);
+    if (failures-- > 0) return Response.json({ message: 'down' }, { status: 503 });
+    if (request.method === 'POST') {
+      assert.equal((await request.json() as { prefix: string }).prefix, '_posts/2026-12-30/today_snack');
+      return Response.json(records.map((_, index) => ({ id: String(index), name: `${index}.json` })));
+    }
+    return Response.json(records[Number(/today_snack\/(\d)\.json/.exec(request.url)![1])]);
+  });
+  const published = () => storage.storyPublished('2026-12-30', 'today_snack');
+  assert.equal(await published(), false, 'no run yet');
+  records = [{ status: 'failed' }, { status: 'posting' }];
+  assert.equal(await published(), false);
+  records.push({ status: 'published', mediaId: '1' });
+  assert.equal(await published(), true);
+  failures = 1;
+  assert.equal(await published(), true, 'one failed read is tried again');
+  assert.equal(sleeps.length, 1);
+  failures = 99;
+  await assert.rejects(published(), /Supabase/, 'what cannot be read is never "not posted"');
+});

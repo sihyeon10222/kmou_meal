@@ -1,15 +1,18 @@
 name: KMOU Weekly Feed
+# The Telegram bot tells previews and its own runs apart by these marks. An input may arrive as a boolean or as text, and
+# text is always true.
+run-name: KMOU Weekly Feed${{ format('{0}', inputs.preview) == 'true' && ' (미리보기)' || format('{0}', inputs.manual) == 'true' && ' (직접)' || '' }}
 
 on:
   workflow_dispatch:
     inputs:
       restaurant:
-        description: '게시물 종류 (combined: 학식+교직원, badaro: 승선생활관)'
+        description: '식당 (badaro: 승선생활관, snack: 학식, teacher: 교직원식당, dormitory: 기숙사)'
         type: choice
-        options: [all, combined, badaro, dormitory]
+        options: [all, badaro, snack, teacher, dormitory]
         default: all
       date:
-        description: '월~토는 해당 주, 일요일은 다음 주의 기준일 YYYY-MM-DD (비우면 한국시간 오늘)'
+        description: '월~토는 해당 주, 일요일은 다음 주의 기준일 YYYY-MM-DD (비우면 운영 설정의 주간 게시 요일대로, 식당을 고르면 한국시간 오늘)'
         type: string
       preview:
         description: '이미지만 생성'
@@ -22,8 +25,8 @@ on:
         description: '성공한 주차도 재게시'
         type: boolean
         default: false
-      ignore_semester:
-        description: '방학 중에도 실제 게시 (예약 실행은 보내지 않으므로 학기 중에만 게시)'
+      manual:
+        description: '텔레그램 봇에서 직접 요청 (자동 게시 설정과 관계없이 올리고 결과를 항상 알림)'
         type: boolean
         default: false
 
@@ -46,6 +49,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup
       - uses: ./.github/actions/verify-commit
+        id: verify
         with:
           github-token: ${{ github.token }}
       - name: Render or publish feed
@@ -53,10 +57,11 @@ jobs:
         env:
           DATE: ${{ inputs.date }}
           PREVIEW: ${{ inputs.preview }}
-          IGNORE_SEMESTER: ${{ inputs.ignore_semester }}
+          MANUAL: ${{ inputs.manual }}
           RESTAURANT: ${{ inputs.restaurant }}
           WEEK: ${{ inputs.week }}
           FORCE: ${{ inputs.force }}
+          KMOU_SETTINGS: ${{ vars.KMOU_SETTINGS }}
           IG_ACCESS_TOKEN: ${{ secrets.IG_ACCESS_TOKEN }}
           IG_USER_ID: ${{ secrets.IG_USER_ID }}
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
@@ -67,11 +72,39 @@ jobs:
           args=()
           if [ -n "$DATE" ]; then args+=(--date "$DATE"); fi
           if [ "$PREVIEW" = "true" ]; then args+=(--preview); fi
-          if [ "$IGNORE_SEMESTER" = "true" ]; then args+=(--ignore-semester); fi
+          if [ "$MANUAL" = "true" ]; then args+=(--manual); fi
           args+=(--restaurant "$RESTAURANT")
           if [ -n "$WEEK" ]; then args+=(--week "$WEEK"); fi
           if [ "$FORCE" = "true" ]; then args+=(--force); fi
           npm run feed -- "${args[@]}"
+      # Also after the time limit, which GitHub counts as cancelled: then some posts may be out and others not.
+      - name: Report to Telegram
+        id: report
+        if: always() && format('{0}', inputs.preview) != 'true'
+        continue-on-error: true
+        env:
+          JOB_STATUS: ${{ job.status }}
+          VERIFY_OUTCOME: ${{ steps.verify.outcome }}
+          MANUAL: ${{ inputs.manual }}
+          KMOU_SETTINGS: ${{ vars.KMOU_SETTINGS }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_OWNER_ID: ${{ secrets.TELEGRAM_OWNER_ID }}
+        run: npx --no-install tsx src/commands/report.ts
+      # Without the installed packages the report cannot run at all.
+      - name: Report a failed setup to Telegram
+        if: always() && steps.report.outcome == 'failure'
+        continue-on-error: true
+        env:
+          MANUAL: ${{ inputs.manual }}
+          KMOU_SETTINGS: ${{ vars.KMOU_SETTINGS }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_OWNER_ID: ${{ secrets.TELEGRAM_OWNER_ID }}
+        run: |
+          if [ -z "$TELEGRAM_BOT_TOKEN" ] || [ -z "$TELEGRAM_OWNER_ID" ]; then exit 0; fi
+          if [ "$MANUAL" != true ] && [ "$(printf '%s' "$KMOU_SETTINGS" | jq -r '.notify // empty' 2>/dev/null)" = off ]; then exit 0; fi
+          curl -sS --fail -o /dev/null "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
+            --data-urlencode "chat_id=${TELEGRAM_OWNER_ID}" \
+            --data-urlencode "text=❌ 게시 실행이 준비 단계에서 실패했습니다. ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
       - name: Save images and receipts
         if: always()
         uses: actions/upload-artifact@v7

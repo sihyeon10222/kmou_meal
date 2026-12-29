@@ -1,0 +1,83 @@
+name: KMOU Preview
+
+# Test images for the operator, asked for from the Telegram bot. This workflow never gets the Instagram token, so
+# nothing it does can publish.
+on:
+  workflow_dispatch:
+    inputs:
+      kind:
+        description: '종류 (story: 하루치 Story, weekly: 한 주 피드)'
+        type: choice
+        options: [story, weekly]
+        default: story
+      restaurant:
+        description: '식당'
+        type: choice
+        options: [all, dormitory, badaro, snack, teacher]
+        default: all
+      date:
+        description: 'Story 날짜 YYYY-MM-DD (비우면 한국시간 내일)'
+        type: string
+      week:
+        description: '주간 피드의 ISO 주차 YYYY-Www (비우면 이번에 올릴 주)'
+        type: string
+
+permissions:
+  contents: read
+
+# Apart from the publishing workflows: a waiting preview there could push a scheduled post out of the queue. Only the
+# same request again, after a setting was changed, replaces the one before.
+concurrency:
+  group: kmou-preview-${{ inputs.kind }}-${{ inputs.restaurant }}-${{ inputs.date }}-${{ inputs.week }}
+  cancel-in-progress: true
+
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      TZ: Asia/Seoul
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+      - name: Render
+        shell: bash
+        env:
+          KIND: ${{ inputs.kind }}
+          RESTAURANT: ${{ inputs.restaurant }}
+          DATE: ${{ inputs.date }}
+          WEEK: ${{ inputs.week }}
+          KMOU_SETTINGS: ${{ vars.KMOU_SETTINGS }}
+          # In a preview the settings never draw: only bundled pictures and those kept from earlier runs are shown.
+          STORY_ART_MODE: auto
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+          SUPABASE_BUCKET: ${{ secrets.SUPABASE_BUCKET }}
+        run: |
+          args=(--preview --restaurant "$RESTAURANT")
+          if [ "$KIND" = "weekly" ]; then
+            if [ -n "$WEEK" ]; then args+=(--week "$WEEK"); fi
+            npm run feed -- "${args[@]}"
+          else
+            if [ -z "$DATE" ]; then DATE=$(TZ=Asia/Seoul date -d tomorrow +%F); fi
+            npm run story -- "${args[@]}" --date "$DATE"
+          fi
+      - name: Send to Telegram
+        id: send
+        if: always() && !cancelled()
+        env:
+          JOB_STATUS: ${{ job.status }}
+          KMOU_SETTINGS: ${{ vars.KMOU_SETTINGS }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_OWNER_ID: ${{ secrets.TELEGRAM_OWNER_ID }}
+        run: npx --no-install tsx src/commands/report.ts --preview
+      # The step above fails when Telegram refuses the images, and cannot run at all without the installed packages.
+      - name: Tell Telegram that no image came
+        if: always() && !cancelled() && steps.send.outcome == 'failure'
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_OWNER_ID: ${{ secrets.TELEGRAM_OWNER_ID }}
+        run: |
+          curl -sS --fail -o /dev/null "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
+            --data-urlencode "chat_id=${TELEGRAM_OWNER_ID}" \
+            --data-urlencode "text=❌ 테스트 이미지를 만들거나 보내지 못했습니다. ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}" || echo "텔레그램 알림을 보내지 못했습니다."

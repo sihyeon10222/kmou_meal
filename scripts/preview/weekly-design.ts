@@ -2,7 +2,6 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { resolve, relative } from 'node:path';
 import { parseArgs } from 'node:util';
 import sharp from 'sharp';
-import { load } from 'cheerio';
 import { createStoryRenderer } from '../../src/renderer/story-renderer.js';
 import { createStoryArt } from '../../src/renderer/art/decorate.js';
 import { bundledFoodLibrary } from '../../src/renderer/art/food-library.js';
@@ -10,6 +9,7 @@ import { storyDesignData, storyDesignScenarios } from '../../tests/fixtures/desi
 import { createWeeklyRenderer } from '../../src/renderer/weekly-renderer.js';
 import { designKinds, designScenarios, weeklyDesignData } from '../../tests/fixtures/design/weekly-design.js';
 import type { WeeklyData, WeeklyPage } from '../../src/domain/weekly.js';
+import { attribute, elementsBelow, hasClass, parseHtml, textOf, type HtmlElement } from '../../src/utils/html.js';
 
 const { values } = parseArgs({ options: {
   'current-week-data': { type: 'string' }, 'current-week-before': { type: 'string' },
@@ -19,13 +19,14 @@ if (Boolean(values['current-week-data']) !== Boolean(values['current-week-before
 }
 
 function describeFonts(data: WeeklyPage, html: string): string[] {
-  const $ = load(html);
+  const within = (root: Parameters<typeof elementsBelow>[0], name: string): HtmlElement[] => elementsBelow(root).filter(element => hasClass(element, name));
+  const days = within(parseHtml(html), 'day');
   return data.days[0]!.sections.map((section, row) => {
-    const sizes = $('.day').map((_, day) => {
-      const cell = $(day).find('.cell').eq(row);
-      const size = cell.find('.menu').attr('style')?.match(/font-size:\s*(\d+)px/)?.[1];
-      return `${$(day).find('.weekday').text()} ${cell.attr('data-font-mode') === 'empty' ? '빈 식단' : `${size}px`}`;
-    }).get();
+    const sizes = days.map(day => {
+      const cell = within(day, 'cell')[row]!;
+      const size = attribute(within(cell, 'menu')[0]!, 'style')?.match(/font-size:\s*(\d+)px/)?.[1];
+      return `${textOf(within(day, 'weekday')[0]!)} ${attribute(cell, 'data-font-mode') === 'empty' ? '빈 식단' : `${size}px`}`;
+    });
     return `${section.label}: ${sizes.join(' · ')}`;
   });
 }

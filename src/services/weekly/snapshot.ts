@@ -1,24 +1,37 @@
 import { createHash } from 'node:crypto';
 import { weeklyCaption } from './caption.js';
 import type { WeeklyData, WeeklyPage } from '../../domain/weekly.js';
-import { dayClosure } from '../../domain/closure.js';
+import { dayClosure, hasFood, servesFood, unservedCells } from '../../domain/closure.js';
 import type { Holidays } from '../../domain/holidays.js';
-import type { Term } from '../../domain/semester.js';
+import { inTerm, type Term } from '../../domain/semester.js';
+import { restaurantInfo, type InfoCalendar } from '../../domain/restaurant-info.js';
+import type { Settings } from '../../domain/settings.js';
 
 /** Readers cannot see whitespace differences, so menu comparisons ignore them. */
 const normalizeItem = (item: string) => item.replace(/\s+/gu, ' ').trim();
 
-/** Every restaurant page is posted, even a wholly empty one: its days tell readers the school has not updated yet. */
-export function publishableWeekly(data: WeeklyData): WeeklyData {
-  return { ...data, caption: weeklyCaption(data.kind, data.pages[0]!.days.map(day => day.date), undefined, data.updatedOn) };
+/** Whether the restaurant serves food on some day of the week. In a vacation the closed ones stay blank for weeks. */
+export function servesInWeek(data: WeeklyData, holidays: Holidays): boolean {
+  return data.pages.some(page => page.days.some(day => servesFood(day.date, day.sections, holidays)));
 }
 
-/** Marks the closed days of each page for rendering; the menus themselves stay as fetched. */
-export function withClosures(data: WeeklyData, holidays: Holidays, terms?: readonly Term[]): WeeklyData {
-  return { ...data, pages: data.pages.map(page => ({ ...page, days: page.days.map(({ closure: _old, ...day }) => {
-    const closure = dayClosure(day.date, day.sections, holidays, terms);
-    return closure ? { ...day, closure } : day;
+/** Marks the closed days, the vacation days and their unserved cells for rendering; the menus themselves stay as fetched. */
+export function withClosures(data: WeeklyData, holidays: Holidays, terms?: readonly Term[], settings?: Settings): WeeklyData {
+  return { ...data, pages: data.pages.map(page => ({ ...page, days: page.days.map(({ closure: _closure, vacation: _vacation, unserved: _unserved, ...day }) => {
+    const closure = dayClosure(day.date, day.sections, holidays);
+    if (closure) return { ...day, closure };
+    if (!terms?.length || inTerm(day.date, terms)) return day;
+    const unserved = settings ? unservedCells(day.sections, settings.restaurants[page.kind].vacationClosed) : [];
+    return { ...day, vacation: true as const, ...(unserved.length ? { unserved } : {}) };
   }) })) };
+}
+
+/** Adds the place, hours and notes under the title and beside the meal labels. Runs after `withClosures`, whose closed days show none. */
+export function withInfo(data: WeeklyData, settings: Settings, calendar: InfoCalendar): WeeklyData {
+  return { ...data, pages: data.pages.map(({ info: _info, ...page }) => {
+    const info = restaurantInfo(page.kind, page.days, settings, calendar);
+    return info ? { ...page, info } : page;
+  }) };
 }
 
 /** What a success record keeps of the posted pages: the menus only, without rendering state. */
@@ -41,11 +54,15 @@ export function weeklyMenuHash(data: WeeklyData): string {
   return createHash('sha256').update(JSON.stringify({ week: data.week, kind: data.kind, pages: visible })).digest('hex');
 }
 
-/** Only an empty future meal becoming available warrants an automatic post. */
-export function hasFutureAddition(data: WeeklyData, previous: WeeklyPage[], today: string): boolean {
+/**
+ * Only an empty future meal becoming available warrants an automatic post. With `holidays`, given for a
+ * vacation week, the addition must be food: a closed restaurant's `미운영` is no reason to post.
+ */
+export function hasFutureAddition(data: WeeklyData, previous: WeeklyPage[], today: string, holidays?: Holidays): boolean {
   return data.pages.some(page => page.days.some(day => day.date > today && day.sections.some(section => {
     const old = previous.find(p => p.kind === page.kind)?.days.find(d => d.date === day.date)
       ?.sections.find(s => s.key === section.key);
+    if (holidays && !(hasFood([section]) && servesFood(day.date, day.sections, holidays))) return false;
     return section.items.some(item => item.trim()) && !old?.items.some(item => item.trim());
   })));
 }
@@ -55,13 +72,8 @@ function preservePastMenus(pages: WeeklyPage[], previous: WeeklyPage[], today: s
   for (const savedPage of previous) {
     const pastDays = savedPage.days.filter(day => day.date < today && day.sections.some(section => section.items.some(item => item.trim())));
     if (!pastDays.length) continue;
-    let page = pages.find(candidate => candidate.kind === savedPage.kind);
-    if (!page) {
-      page = structuredClone(savedPage);
-      page.days.forEach(day => day.sections.forEach(section => { section.items = []; }));
-      if (page.kind === 'snack') pages.unshift(page);
-      else pages.push(page);
-    }
+    const page = pages.find(candidate => candidate.kind === savedPage.kind);
+    if (!page) continue;
     for (const savedDay of pastDays) {
       let day = page.days.find(candidate => candidate.date === savedDay.date);
       if (!day) {
@@ -84,18 +96,14 @@ export function prepareWeekly(data: WeeklyData, previous: WeeklyPage[] | undefin
   const prepared = structuredClone(data);
   delete prepared.updatedOn;
   delete prepared.menuChanges;
-  delete prepared.updatedKinds;
   if (replacement) prepared.updatedOn = today;
   if (replacement && previous) {
     preservePastMenus(prepared.pages, previous, today);
     const changes: NonNullable<WeeklyData['menuChanges']> = [];
-    const updatedKinds = new Set<WeeklyPage['kind']>();
-    const normalizedItems = (items: string[]) => items.map(normalizeItem).filter(Boolean).sort();
     for (const page of prepared.pages) for (const day of page.days) {
       for (const section of day.sections) {
         const old = previous.find(candidate => candidate.kind === page.kind)?.days.find(candidate => candidate.date === day.date)
           ?.sections.find(candidate => candidate.key === section.key);
-        if (JSON.stringify(normalizedItems(section.items)) !== JSON.stringify(normalizedItems(old?.items ?? []))) updatedKinds.add(page.kind);
         const remaining = new Map<string, number>();
         for (const item of old?.items ?? []) {
           const key = normalizeItem(item);
@@ -113,7 +121,7 @@ export function prepareWeekly(data: WeeklyData, previous: WeeklyPage[] | undefin
       }
     }
     if (changes.length) prepared.menuChanges = changes;
-    prepared.updatedKinds = [...updatedKinds];
   }
-  return publishableWeekly(prepared);
+  prepared.caption = weeklyCaption(prepared.kind, prepared.updatedOn, prepared.vacation);
+  return prepared;
 }

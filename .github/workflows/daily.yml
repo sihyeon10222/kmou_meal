@@ -1,4 +1,7 @@
 name: Daily KMOU Stories
+# The Telegram bot tells previews and its own runs apart by these marks. An input may arrive as a boolean or as text, and
+# text is always true.
+run-name: Daily KMOU Stories${{ format('{0}', inputs.preview) == 'true' && ' (미리보기)' || format('{0}', inputs.manual) == 'true' && ' (직접)' || '' }}
 
 on:
   workflow_dispatch:
@@ -21,12 +24,16 @@ on:
         type: boolean
         default: false
       art:
-        description: '음식 그림 (generate: 보관함에 없으면 Gemini로 한 번 그려 저장 / library: 보관함만 / cache: 저장된 AI 선택·그림만 / off: 제외)'
+        description: '음식 그림 (auto: 운영 설정대로, 미리보기는 보관함만 / generate: 보관함에 없으면 Gemini로 한 번 그려 저장 / library: 보관함만 / cache: 저장된 AI 선택·그림만 / off: 제외)'
         type: choice
-        options: [generate, library, cache, 'off']
-        default: generate
-      ignore_semester:
-        description: '방학 중에도 실제 게시 (예약 실행은 보내지 않으므로 학기 중에만 게시)'
+        options: [auto, generate, library, cache, 'off']
+        default: auto
+      force:
+        description: '이미 올린 Story도 다시 게시 (예전 Story는 그대로 남음)'
+        type: boolean
+        default: false
+      manual:
+        description: '텔레그램 봇에서 직접 요청 (자동 게시 설정과 관계없이 올리고 결과를 항상 알림)'
         type: boolean
         default: false
 
@@ -51,6 +58,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup
       - uses: ./.github/actions/verify-commit
+        id: verify
         with:
           github-token: ${{ github.token }}
       # Keyed by content: this key never exists, so the newest saved copy is restored through its prefix.
@@ -66,10 +74,15 @@ jobs:
         env:
           DATE: ${{ inputs.date }}
           PREVIEW: ${{ inputs.preview }}
-          IGNORE_SEMESTER: ${{ inputs.ignore_semester }}
+          MANUAL: ${{ inputs.manual }}
+          FORCE: ${{ inputs.force }}
           RESTAURANT: ${{ inputs.restaurant }}
           MEAL: ${{ inputs.meal }}
-          STORY_ART_MODE: ${{ inputs.art || 'generate' }}
+          STORY_ART_MODE: ${{ inputs.art || 'auto' }}
+          KMOU_SETTINGS: ${{ vars.KMOU_SETTINGS }}
+          # Only to check that the settings bot still answers.
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_WEBHOOK_SECRET: ${{ secrets.TELEGRAM_WEBHOOK_SECRET }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GEMINI_IMAGES_PER_RUN: ${{ vars.GEMINI_IMAGES_PER_RUN }}
           GEMINI_MONTHLY_BUDGET_USD: ${{ vars.GEMINI_MONTHLY_BUDGET_USD }}
@@ -87,7 +100,8 @@ jobs:
           if [ -z "$DATE" ]; then DATE=$(TZ=Asia/Seoul date -d tomorrow +%F); fi
           args+=(--date "$DATE")
           if [ "$PREVIEW" = "true" ]; then args+=(--preview); fi
-          if [ "$IGNORE_SEMESTER" = "true" ]; then args+=(--ignore-semester); fi
+          if [ "$MANUAL" = "true" ]; then args+=(--manual); fi
+          if [ "$FORCE" = "true" ]; then args+=(--force); fi
           if [ "$RESTAURANT" != "all" ]; then args+=(--restaurant "$RESTAURANT" --meal "$MEAL"); fi
           npm run story -- "${args[@]}"
       # Most runs add no selection or picture, and then there is nothing to save.
@@ -99,6 +113,34 @@ jobs:
         with:
           path: .cache/story-art
           key: story-art-v2-${{ runner.os }}-${{ hashFiles('.cache/story-art/**') }}
+      # Also after the time limit, which GitHub counts as cancelled: then some posts may be out and others not.
+      - name: Report to Telegram
+        id: report
+        if: always() && format('{0}', inputs.preview) != 'true'
+        continue-on-error: true
+        env:
+          JOB_STATUS: ${{ job.status }}
+          VERIFY_OUTCOME: ${{ steps.verify.outcome }}
+          MANUAL: ${{ inputs.manual }}
+          KMOU_SETTINGS: ${{ vars.KMOU_SETTINGS }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_OWNER_ID: ${{ secrets.TELEGRAM_OWNER_ID }}
+        run: npx --no-install tsx src/commands/report.ts
+      # Without the installed packages the report cannot run at all.
+      - name: Report a failed setup to Telegram
+        if: always() && steps.report.outcome == 'failure'
+        continue-on-error: true
+        env:
+          MANUAL: ${{ inputs.manual }}
+          KMOU_SETTINGS: ${{ vars.KMOU_SETTINGS }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_OWNER_ID: ${{ secrets.TELEGRAM_OWNER_ID }}
+        run: |
+          if [ -z "$TELEGRAM_BOT_TOKEN" ] || [ -z "$TELEGRAM_OWNER_ID" ]; then exit 0; fi
+          if [ "$MANUAL" != true ] && [ "$(printf '%s' "$KMOU_SETTINGS" | jq -r '.notify // empty' 2>/dev/null)" = off ]; then exit 0; fi
+          curl -sS --fail -o /dev/null "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
+            --data-urlencode "chat_id=${TELEGRAM_OWNER_ID}" \
+            --data-urlencode "text=❌ 게시 실행이 준비 단계에서 실패했습니다. ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
       - name: Save images and receipts
         if: always()
         uses: actions/upload-artifact@v7

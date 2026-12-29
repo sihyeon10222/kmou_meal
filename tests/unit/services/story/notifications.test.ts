@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { artFailureNotice, artFailures, notifyArtFailures, notifyPainting, paintingNotice, paintingNoticeNeeded } from '../../../../src/services/story/notifications.js';
+import { artFailureLine, artFailureNotice, artFailures, budgetLine, notifyArtFailures, notifyPainting, paintingNotice, paintingNoticeNeeded } from '../../../../src/services/story/notifications.js';
 import type { PainterSummary } from '../../../../src/services/story/food-painter.js';
 import type { RunResult } from '../../../../src/services/story/run.js';
 
@@ -49,6 +49,32 @@ test('the notice is one comment on the cost issue, and a retried notice does not
   assert.equal(comments.length, 1, 'no comment without spending or without a token');
 });
 
+test('a spent budget is news once a month for each limit, not after every later run', async t => {
+  const comments: string[] = [];
+  t.mock.method(globalThis, 'fetch', async (url: string, init?: RequestInit) => {
+    if (init?.method === 'POST') { comments.push((JSON.parse(String(init.body)) as { body: string }).body); return Response.json({}); }
+    return Response.json(String(url).includes('/comments') ? comments.map(body => ({ body })) : [{ number: 7, title: 'KMOU Gemini 그림 비용 알림' }]);
+  });
+  const stopped: PainterSummary = { images: 0, usd: 0, budget: 2.9, drawn: [], stopped: 'monthly-budget' };
+  const run = (painter: PainterSummary, id: string, today: string, preview = false) => notifyPainting(painter, preview, { ...env, GITHUB_RUN_ID: id }, today);
+  assert.equal(await run({ ...stopped, budget: 0 }, '0', '2026-12-09'), false, 'a budget of nothing was the operator\'s choice');
+  assert.equal(comments.length, 0);
+  assert.equal(await run(drew, '1', '2026-12-10'), false, 'drawing alone does not use the budget up');
+  assert.equal(await run({ ...drew, stopped: 'monthly-budget' }, '2', '2026-12-20'), true);
+  assert.equal(await run(stopped, '3', '2026-12-21'), false);
+  assert.equal(comments.length, 2);
+  assert.equal(await run({ ...drew, stopped: 'monthly-budget' }, '5', '2026-12-23'), false, 'what was paid for is still written down');
+  assert.equal(comments.length, 3);
+  assert.equal(await run({ ...stopped, stopped: 'spend-cap' }, '6', '2026-12-24'), true, 'another limit needs another remedy');
+  assert.equal(await run({ ...stopped, budget: 5 }, '7', '2026-12-28'), true, 'raised, and spent again');
+  assert.equal(await run({ ...stopped, budget: 5 }, '8', '2026-12-29'), false);
+  assert.equal(await run(stopped, '9', '2027-01-29', true), false);
+  assert.equal(await run(stopped, '10', '2027-01-30'), true, 'a preview reaches no one on Telegram, so it does not use the news up');
+  assert.match(budgetLine({ ...stopped, stopped: 'no-credit' })!, /선불 잔고가 바닥나.*aistudio\.google\.com\/billing/);
+  assert.match(budgetLine(stopped)!, /예산을 다 써서.*\/menu/);
+  assert.equal(budgetLine({ ...stopped, stopped: 'per-run' }), undefined);
+});
+
 const story = (art: Partial<NonNullable<RunResult['art']>>, mode: RunResult['mode'] = 'today_teacher_full'): RunResult => ({
   mode, targetDate: '2026-12-21', status: 'published', art: { status: 'applied', selectionCalls: 1, imageCalls: 0, cacheHits: 0, ...art },
 });
@@ -84,6 +110,7 @@ test('the failure notice names the Story, the error and the secret to replace', 
   assert.ok(odd.includes("| 12/21 학식 | `a\\|b '@someone' next` |"));
   assert.match(notice, /`CLOUDFLARE_API_TOKEN`/);
   assert.doesNotMatch(notice, /GEMINI_API_KEY/);
+  assert.match(artFailureLine(artFailures([rejected])), /^⚠️ 음식 그림 AI 실패: 12\/21 교직원 식당 식단 \(.*HTTP 401.*CLOUDFLARE_API_TOKEN/);
   assert.match(notice, /actions\/runs\/42/);
 });
 
@@ -99,8 +126,8 @@ test('a failure that lasts is reported once a week, while a new kind of failure 
     return Response.json([{ number: 9, title: 'KMOU 음식 그림 오류 알림' }]);
   });
   const failures = artFailures([rejected]);
-  await notifyArtFailures(failures, '2027-03-02', env);
-  await notifyArtFailures(failures, '2027-03-03', { ...env, GITHUB_RUN_ID: '43' });
+  assert.equal(await notifyArtFailures(failures, '2027-03-02', env), true);
+  assert.equal(await notifyArtFailures(failures, '2027-03-03', { ...env, GITHUB_RUN_ID: '43' }), false);
   assert.equal(comments.length, 1);
   await notifyArtFailures([...failures, ...artFailures([story({ imageError: 'Gemini 그림 요청 실패 (HTTP 403): denied' })])], '2027-03-04', env);
   assert.equal(comments.length, 2);

@@ -17,3 +17,6 @@ output/*
 .vscode/
 .DS_Store
 npm-debug.log*
+# Bundled by scripts/deploy-bot.ts
+deploy/supabase/functions/*/index.js
+deploy/supabase/.temp/

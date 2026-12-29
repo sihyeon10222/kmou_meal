@@ -10,6 +10,7 @@ import { isRetryableStatus } from '../../utils/http.js';
 const REQUEST_TIMEOUT_MS = 30_000;
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 const IMAGE_ATTEMPTS = 3;
+const RECORD_ATTEMPTS = 3;
 const LIST_PAGE = 1000;
 const REMOVE_BATCH = 100;
 
@@ -149,6 +150,28 @@ export class StoryStorage {
       contentType: 'application/json', upsert: true, cacheControl: '0',
     });
     if (error) throw new Error(`게시 기록 저장 실패: ${error.message}`);
+  }
+
+  /**
+   * Whether an earlier run posted this Story, by its records. A failed read is retried and then an error: taken for
+   * "not yet", it would post the Story twice.
+   */
+  async storyPublished(date: string, mode: string): Promise<boolean> {
+    const folder = `_posts/${date}/${mode}`;
+    for (let attempt = 1; ; attempt++) {
+      try {
+        const { files } = await this.entries(folder);
+        const records = await Promise.all(files.map(async file => {
+          const { data, error } = await this.bucket.download(`${folder}/${file}`, { cacheNonce: randomUUID() }, { cache: 'no-store' });
+          if (error || !data) throw new Error(`게시 기록 조회 실패: ${error?.message ?? '본문 없음'}`);
+          return JSON.parse(await data.text()) as Partial<PostRecord>;
+        }));
+        return records.some(record => record.status === 'published');
+      } catch (error) {
+        if (attempt >= RECORD_ATTEMPTS) throw error;
+        await this.sleep(1_000 * 2 ** (attempt - 1));
+      }
+    }
   }
 
   async readWeeklyJson(path: string): Promise<unknown | undefined> {

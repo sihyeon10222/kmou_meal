@@ -1,7 +1,7 @@
 import tseslint from 'typescript-eslint';
 
 const nodeOnlyGlobals = ['process', 'Buffer', 'require', '__dirname', '__filename'];
-const serviceDependencies = ['node:*', 'playwright', 'sharp', 'undici', 'cheerio', 'dotenv', '@supabase/**'];
+const serviceDependencies = ['node:*', 'playwright', 'sharp', 'undici', 'parse5', 'dotenv', '@supabase/**'];
 
 export default tseslint.config(
   { ignores: ['dist/**', 'output/**', 'node_modules/**'] },
@@ -23,6 +23,18 @@ export default tseslint.config(
           { regex: '^(?!\\.)', message: 'Templates may only import local templates and domain modules.' },
           { group: ['**/commands/**', '**/config/**', '**/services/**', '**/clients/**', '**/renderer/**', '**/utils/**'], message: 'Templates must not depend on Node.js-side layers.' },
           { group: serviceDependencies, message: 'Keep Node.js and service dependencies out of browser code.' },
+        ],
+      }],
+      'no-restricted-globals': ['error', ...nodeOnlyGlobals],
+    },
+  },
+  {
+    // The Telegram bot runs in a Supabase Edge Function: web-standard code, the domain and its own API clients only.
+    files: ['src/bot/**/*.ts', 'src/clients/telegram/**/*.ts', 'src/clients/github/actions.ts', 'src/clients/supabase/{public-json,spend,weekly-posts}.ts'],
+    rules: {
+      'no-restricted-imports': ['error', {
+        patterns: [
+          { regex: '^(?!(\\./|\\.\\./domain/|\\.\\./clients/telegram/|\\.\\./clients/github/actions\\.js$|\\.\\./clients/supabase/(spend|weekly-posts)\\.js$))', message: 'The bot may only import the domain and its own Telegram, GitHub Actions and public record clients.' },
         ],
       }],
       'no-restricted-globals': ['error', ...nodeOnlyGlobals],

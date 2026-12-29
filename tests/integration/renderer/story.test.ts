@@ -3,7 +3,7 @@ import { access, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
-import { load } from 'cheerio';
+import { load } from '../../helpers/html.js';
 import { createStoryRenderer, storyHtml } from '../../../src/renderer/story-renderer.js';
 import { coopStory, dormitoryStory } from '../../../src/services/story/data.js';
 import { STORY_MODES } from '../../../src/domain/story.js';
@@ -54,7 +54,7 @@ test('the DOM of all 26 modes contains only the requested sections with English 
     assert.equal($('.meal.breakfast').length, request.restaurant !== 'snack' && ['full', 'breakfast'].includes(request.scope) ? 1 : 0);
     if (request.restaurant !== 'snack') {
       const labels = { breakfast: 'Breakfast', lunch: 'Lunch', dinner: 'Dinner', full: 'Breakfast|Lunch|Dinner' };
-      assert.equal($('h2').map((_, el) => $(el).text()).get().join('|'), labels[request.scope]);
+      assert.equal($('h2').toArray().map(el => $(el).text()).join('|'), labels[request.scope]);
     }
     assert.equal($('h1').text(), { dormitory: '기숙사', badaro: '승선생활관', snack: '학식', teacher: '교직원식당' }[request.restaurant]);
   }
@@ -210,7 +210,7 @@ test('every Story mode places the title and date on one line inside the safe are
       });
       assert.equal(layout.left, 64);
       assert.equal(layout.right, 1016);
-      assert.equal(layout.top, 164);
+      assert.equal(layout.top, 132);
       assert.equal(layout.titleSize, '84px');
       assert.equal(layout.dateSize, '72px');
       assert.equal(layout.dateWeight, '700');

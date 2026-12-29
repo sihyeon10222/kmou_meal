@@ -2,10 +2,10 @@ import { weeklyDesignData, type DesignScenario } from './weekly-design.js';
 import { resolveStoryRequest } from '../../../src/services/story/modes.js';
 import type { StoryMode } from '../../../src/domain/story.js';
 import type { StoryRenderData } from '../../../src/domain/story.js';
-import type { WeeklyPageKind } from '../../../src/domain/weekly.js';
+import type { WeeklyKind } from '../../../src/domain/weekly.js';
 
 export const storyDesignScenarios = ['normal', 'empty', 'partial', 'dense', 'long'] as const;
-export function storyDesignData(kind: WeeklyPageKind, scenario: DesignScenario = 'normal', scope = 'full'): StoryRenderData {
+export function storyDesignData(kind: WeeklyKind, scenario: DesignScenario = 'normal', scope = 'full'): StoryRenderData {
   const mode = `today_${kind}${kind === 'snack' ? '' : `_${scope}`}` as StoryMode;
   const request = resolveStoryRequest(mode, '2026-10-05');
   const sections = structuredClone(weeklyDesignData(kind, 'normal').pages[0]!.days[0]!.sections);

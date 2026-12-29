@@ -39,9 +39,9 @@ for (const [index, entry] of library.entries()) {
   const dark = index % 2 === 1;
   const width = 280, height = Math.round(width * await plateAspect(picture));
   const fit = height > 250 ? { width: Math.round(width * 250 / height), height: 250 } : { width, height };
-  const plate = await renderPlate(picture, { x: 0, y: 0, ...fit });
+  const plate = await renderPlate(picture, { x: left + Math.round((cell - fit.width) / 2), y: top + 12 + Math.round((250 - fit.height) / 2), ...fit });
   const label = Buffer.from(`<svg width="${cell}" height="${row}" xmlns="http://www.w3.org/2000/svg"><rect width="${cell}" height="${row}" fill="${dark ? '#1D4F9F' : '#A9D2FB'}"/><text x="${cell / 2}" y="${row - 22}" text-anchor="middle" font-family="Apple SD Gothic Neo, sans-serif" font-size="22" font-weight="600" fill="${dark ? '#ffffff' : '#0E2A5C'}">${entry.name}</text></svg>`);
-  tiles.push({ input: label, left, top }, { input: plate, left: left + Math.round((cell - fit.width) / 2), top: top + 12 + Math.round((250 - fit.height) / 2) });
+  tiles.push({ input: label, left, top }, plate);
 }
 console.log(`${written}개 그림을 ${OUTPUT}에 썼습니다 (목록 ${library.length}개).`);
 if (sheet) {

@@ -114,7 +114,8 @@ export async function removeSpill(input: Buffer): Promise<Buffer> {
   }
   const lower = top + (bottom - top) * 0.55;
   for (let pixel = 0; pixel < count; pixel++) {
-    if (clear[pixel]) continue;
+    // WebP stores color at half resolution, so magenta left under a transparent pixel would tint the outline.
+    if (clear[pixel]) { data.fill(255, pixel * 4, pixel * 4 + 3); continue; }
     const i = pixel * 4, red = data[i]!, green = data[i + 1]!, blue = data[i + 2]!, cast = spill(pixel);
     const near = distance[pixel]! <= reach && pixel / width >= lower && red - green > 15;
     const glaze = near && green < 60 && red < 130 && blue > red * .4;

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import sharp from 'sharp';
-import { GeminiSpendCapError, type FoodImageClient } from '../../../../src/clients/google/food-image.js';
+import { GeminiCreditError, GeminiImageError, GeminiSpendCapError, type FoodImageClient } from '../../../../src/clients/google/food-image.js';
 import type { FoodPictureStore, MonthlySpend, StoredFood } from '../../../../src/clients/supabase/food-store.js';
 import { baseName, createFoodPainter, foodPhotoPrompt } from '../../../../src/services/story/food-painter.js';
 import { paintingLine } from '../../../../src/services/story/summary.js';
@@ -71,6 +71,17 @@ test('the run limit, the monthly budget and Google\'s spend cap each stop drawin
   const capped = createFoodPainter({ draw: async () => { throw new GeminiSpendCapError('cap'); } }, fakeStore().store, { perRun: 4, monthlyBudget: 3 }, now);
   assert.deepEqual(await capped.paint(dish('짜장면')), { skipped: 'image-budget' });
   assert.equal(capped.summary().stopped, 'spend-cap');
+  const empty = createFoodPainter({ draw: async () => { throw new GeminiCreditError('depleted'); } }, fakeStore().store, { perRun: 4, monthlyBudget: 3 }, now);
+  assert.deepEqual(await empty.paint(dish('짜장면')), { skipped: 'image-budget' });
+  assert.equal(empty.summary().stopped, 'no-credit');
+});
+
+test('an answer without a picture is charged, so it counts towards the month', async () => {
+  const kept = fakeStore(1);
+  const blocked = createFoodPainter({ draw: async () => { throw new GeminiImageError('SAFETY', 200, 0.01); } }, kept.store, { perRun: 4, monthlyBudget: 3 }, now);
+  await assert.rejects(blocked.paint(dish('짜장면')), /SAFETY/);
+  const { usd, images, month } = blocked.summary();
+  assert.deepEqual([usd, images, month?.usd, month?.images], [0.01, 0, 1.01, 0]);
 });
 
 test('the prompt asks for the library\'s magenta studio photo of the named dish', () => {

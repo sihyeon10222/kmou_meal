@@ -5,7 +5,8 @@ import { safeError } from '../src/utils/safe-error.js';
 
 const SECRET_NAMES = [
   'IG_ACCESS_TOKEN', 'IG_USER_ID', 'SUPABASE_URL', 'SUPABASE_SECRET_KEY',
-  'SUPABASE_BUCKET', 'CLOUDFLARE_ACCOUNT_ID', 'CLOUDFLARE_API_TOKEN',
+  'SUPABASE_BUCKET', 'CLOUDFLARE_ACCOUNT_ID', 'CLOUDFLARE_API_TOKEN', 'GEMINI_API_KEY',
+  'TELEGRAM_BOT_TOKEN', 'TELEGRAM_OWNER_ID', 'TELEGRAM_WEBHOOK_SECRET',
 ] as const;
 
 // Tokens go to gh through stdin, never through command-line arguments or logs.

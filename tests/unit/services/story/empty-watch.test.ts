@@ -24,6 +24,8 @@ test('expected menu days skip weekends and holidays, and stop at the start of th
   assert.equal(expectedMenuDays('2027-04-10', lookup, 2), undefined, 'a Saturday target');
   assert.equal(expectedMenuDays('2027-03-03', lookup, 2), undefined, 'the second day of the semester');
   assert.equal(expectedMenuDays('2027-07-01', lookup, 2), undefined, 'a vacation day');
+  assert.deepEqual(expectedMenuDays('2027-07-01', lookup, 2, true), ['2027-06-29', '2027-06-30'], 'vacation weekdays are counted apart');
+  assert.equal(expectedMenuDays('2027-06-23', lookup, 2, true), undefined, 'the second day of the vacation');
   assert.equal(expectedMenuDays('2027-04-12', { holidays: new Map() }, 2), undefined, 'no semesters to judge by');
 });
 
@@ -59,6 +61,22 @@ test('nothing is reported for single meals, unpublished Stories, a failed lookup
   } finally { console.warn = warn; }
 });
 
+test('during a vacation only all four restaurants staying blank is reported', async () => {
+  const target = '2027-07-01';
+  const closed = (['today_dormitory_full', 'today_badaro_full', 'today_snack', 'today_teacher_full'] as const)
+    .map((mode): RunResult => ({ mode, targetDate: target, status: 'skipped', vacation: '학기' }));
+  const blank = { fetchDormitory: async () => null, fetchBadaro: async () => null, fetchCoop: async () => coop(false) };
+  assert.deepEqual(await emptyMenuStreaks(closed, lookup, blank),
+    [{ restaurant: 'all', title: '네 식당 모두', dates: ['2027-06-29', '2027-06-30', target] }]);
+  // One restaurant open on any of the days, or on the target, means the school's pages are still read.
+  assert.deepEqual(await emptyMenuStreaks(closed, lookup, { ...blank, fetchCoop: async date => coop(date === '2027-06-30') }), []);
+  assert.deepEqual(await emptyMenuStreaks([{ ...closed[0]!, status: 'published', vacation: undefined! }, ...closed.slice(1)], lookup, blank), []);
+  assert.deepEqual(await emptyMenuStreaks(closed.slice(0, 1), lookup, blank), [], 'a run of one restaurant');
+  const notice = emptyMenuNotice([{ restaurant: 'all', title: '네 식당 모두', dates: ['2027-06-29', '2027-06-30', target] }]);
+  assert.match(notice, /방학 평일인데 네 식당의 식단이 모두 3일 연속 비어 있습니다/);
+  assert.doesNotMatch(notice, /학교 업데이트 전/);
+});
+
 test('the notice names the restaurants and days, and a restaurant is reported once a week', async t => {
   const streak = { restaurant: 'dormitory' as const, title: '기숙사 식단', dates: ['2027-04-12', '2027-04-13', '2027-04-14'] };
   const notice = emptyMenuNotice([streak], 'https://github.com/owner/repo/actions/runs/42');
@@ -74,8 +92,8 @@ test('the notice names the restaurants and days, and a restaurant is reported on
     return Response.json([{ number: 9, title: 'KMOU 빈 식단 알림' }]);
   });
   const env = { GITHUB_TOKEN: 'token', GITHUB_REPOSITORY: 'owner/repo', GITHUB_RUN_ID: '42' };
-  await notifyEmptyMenus([streak], env);
-  await notifyEmptyMenus([{ ...streak, dates: ['2027-04-13', '2027-04-14', '2027-04-15'] }], env);
+  assert.equal(await notifyEmptyMenus([streak], env), true);
+  assert.equal(await notifyEmptyMenus([{ ...streak, dates: ['2027-04-13', '2027-04-14', '2027-04-15'] }], env), false);
   assert.equal(comments.length, 1, 'the same week is not reported twice');
   assert.match(comments[0]!, /kmou-empty-menu:dormitory:2027-W15/);
   await notifyEmptyMenus([{ ...streak, dates: ['2027-04-15', '2027-04-16', '2027-04-19'] },

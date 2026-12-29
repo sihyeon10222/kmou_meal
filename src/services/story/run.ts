@@ -2,13 +2,15 @@ import { safeError } from '../../utils/safe-error.js';
 import { fetchDailyMenu } from '../../clients/kmou/residence.js';
 import { fetchCoopDailyMenu } from '../../clients/kmou/coop.js';
 import { resolveRun } from './modes.js';
-import type { RunMode, StoryMode, StoryRenderData, StoryRequest } from '../../domain/story.js';
+import { BATCH_MODES, type RunMode, type StoryMode, type StoryOptions, type StoryRenderData, type StoryRequest } from '../../domain/story.js';
 import { dormitoryStory, coopStory } from './data.js';
 import { PublishedStoryError } from './post.js';
 import type { StoryArtReport } from '../../renderer/art/decorate.js';
-import type { SemesterVerdict } from '../semester.js';
 import type { HolidayLookup } from '../holidays.js';
-import { dayClosure } from '../../domain/closure.js';
+import { dayClosure, hasFood, unservedCells } from '../../domain/closure.js';
+import { restaurantInfo } from '../../domain/restaurant-info.js';
+import { ALREADY_UP, heldBy, switchedOff, type Settings } from '../../domain/settings.js';
+import { inTerm } from '../../domain/semester.js';
 
 export interface RunResult {
   mode: StoryMode;
@@ -25,8 +27,10 @@ export interface RunResult {
   holidayNote?: string;
   art?: StoryArtReport;
   stage?: 'fetch' | 'render' | 'publish' | 'health';
-  /** Set when a real run rested because the target date is outside the semesters. */
+  /** Set when a real run skipped a restaurant without a menu on a vacation day: the semesters it was judged by. */
   vacation?: string;
+  /** Set when a real run left the restaurant out: the switch that is off, or that its Story is up already. */
+  held?: string;
 }
 export interface RunDependencies {
   fetchDormitory: typeof fetchDailyMenu;
@@ -39,17 +43,19 @@ export interface RunDependencies {
    * one at a time, in request order.
    */
   stage: (data: StoryRenderData, imagePath: string) => Promise<() => Promise<unknown>>;
+  /** Whether an earlier run posted this Story already. Omitted, every Story counts as new. */
+  published?: (date: string, mode: StoryMode) => Promise<boolean>;
   /** Called once before the first fetch when a run renders anything, to start slow setup early. */
   warmUp?: (publishing: boolean) => void;
-  /** Real runs only. Omitted, the run publishes on any date. */
-  semester?: (date: string) => Promise<SemesterVerdict>;
-  /** Never rejects. Omitted, no day is judged a holiday closure. */
+  /** Never rejects. Omitted, no day is judged a holiday closure or a vacation day. */
   holidays?: (dates: readonly string[]) => Promise<HolidayLookup>;
   /**
-   * Replaces publishing on a vacation day: confirms the accounts still work and keeps the free
-   * Supabase project active, so the first run of the next semester does not find it paused.
+   * Runs on a vacation day without a single Story: confirms the accounts still work and keeps the free
+   * Supabase project active, so the next Story does not find a rejected token or a paused project.
    */
   healthCheck?: () => Promise<void>;
+  /** What the operator changed. Omitted, everything is posted and images carry no restaurant information. */
+  settings?: Settings;
 }
 
 export type Menu = Awaited<ReturnType<typeof fetchDailyMenu>> | Awaited<ReturnType<typeof fetchCoopDailyMenu>>;
@@ -113,18 +119,26 @@ interface PreparedStory {
  * published: Stories are rendered one at a time in request order, and each is staged as soon as it
  * is rendered. A failed Story never blocks the next; the caller records the results and exits with
  * a failure status.
+ *
+ * A Story that is up already is left alone unless `force` says otherwise, so the evening's run does not repeat what the
+ * operator posted by hand, and a run repeated after a failure only makes up for what is missing.
  */
-export async function runStories(mode: RunMode, baseDate: string, preview: boolean, deps: RunDependencies): Promise<RunResult[]> {
+export async function runStories(mode: RunMode, baseDate: string, preview: boolean, deps: RunDependencies,
+  { force = false, manual = false }: Pick<StoryOptions, 'force' | 'manual'> = {}): Promise<RunResult[]> {
   const requests = resolveRun(mode, baseDate);
   const results = requests.map((request): RunResult => ({ mode: request.mode, targetDate: request.targetDate, status: 'skipped' }));
-  if (!preview && deps.semester) {
-    // Every Story of a run targets the same date.
-    const verdict = await deps.semester(requests[0]!.targetDate);
-    if (!verdict.inTerm) return restForVacation(results, verdict, deps.healthCheck);
+  const batch = (BATCH_MODES as readonly string[]).includes(mode), scheduled = batch && !manual;
+  for (const [index, request] of requests.entries()) {
+    if (preview || request.skip || !deps.settings) continue;
+    const held = manual ? batch ? switchedOff(deps.settings, 'story', request.restaurant) : undefined
+      : heldBy(deps.settings, 'story', request.restaurant, scheduled, request.targetDate);
+    if (held) results[index]!.held = held;
   }
-  if (requests.some(request => !request.skip)) deps.warmUp?.(!preview);
-  const menu = prefetchMenus(requests, deps);
-  const holidays = deps.holidays?.(requests.filter(request => !request.skip).map(request => request.targetDate));
+  // Decided before anything is fetched, drawn or recorded: a switched-off run leaves no trace to clean up.
+  const active = requests.filter((request, index) => !request.skip && !results[index]!.held);
+  if (active.length) deps.warmUp?.(!preview);
+  const menu = prefetchMenus(active, deps);
+  const holidays = active.length ? deps.holidays?.(active.map(request => request.targetDate)) : undefined;
 
   /** Resolves to the rendered Story, or undefined when it was skipped or failed. Never rejects. */
   const prepare = async (index: number): Promise<PreparedStory | undefined> => {
@@ -134,19 +148,47 @@ export async function runStories(mode: RunMode, baseDate: string, preview: boole
       console.log(`${request.targetDate} ${request.mode}: 주말 학식 skip`);
       return undefined;
     }
+    if (result.held) {
+      console.log(`${request.targetDate} ${request.restaurant}: ${result.held}, 게시하지 않습니다.`);
+      return undefined;
+    }
     try {
+      const lookup = await holidays;
+      const vacationDay = !!lookup?.terms?.length && !inTerm(request.targetDate, lookup.terms);
+      if (!preview && scheduled && vacationDay && deps.settings?.posting.vacation === false) {
+        result.held = '방학 게시 꺼짐';
+        console.log(`${request.targetDate} ${request.restaurant}: ${result.held}, 게시하지 않습니다.`);
+        return undefined;
+      }
       result.stage = 'fetch';
+      if (!preview && !force && await deps.published?.(request.targetDate, request.mode)) {
+        result.held = ALREADY_UP;
+        delete result.stage;
+        console.log(`${request.targetDate} ${request.restaurant}: 이미 올라가 있어 건너뜁니다.`);
+        return undefined;
+      }
       const fetched = await menu(request);
       const data = storyData(request, fetched);
-      const lookup = await holidays;
       if (lookup?.note) result.holidayNote = lookup.note;
       // Judged on the whole day, so a lunch-only Story of a closed day says the same as the full one.
-      const closure = lookup && dayClosure(request.targetDate, storyData({ ...request, scope: 'full' }, fetched).sections, lookup.holidays, lookup.terms);
+      const closure = lookup && dayClosure(request.targetDate, storyData({ ...request, scope: 'full' }, fetched).sections, lookup.holidays);
+      // During a vacation a restaurant without a menu is usually closed, sometimes for weeks: it is not posted.
+      if (!preview && vacationDay && (closure || !hasFood(data.sections))) {
+        console.info(`${request.targetDate} ${request.restaurant}: 방학이고 올라온 식단이 없어 게시하지 않습니다.`);
+        result.vacation = lookup.semester ?? '학기 밖';
+        delete result.stage;
+        return undefined;
+      }
       if (closure) {
         data.closure = result.closure = closure;
         data.sections = data.sections.map(section => ({ ...section, items: [] }));
         console.info(`${request.targetDate} ${request.restaurant}: 정상 조회, 쉬는 날이라 '${closure}' 안내를 생성합니다.`);
       }
+      const unserved = vacationDay && !closure && deps.settings ? unservedCells(data.sections, deps.settings.restaurants[request.restaurant].vacationClosed) : [];
+      if (unserved.length) data.unserved = unserved;
+      const info = deps.settings && restaurantInfo(request.restaurant,
+        [{ date: request.targetDate, sections: data.sections, ...(closure ? { closure } : {}) }], deps.settings, lookup ?? { holidays: new Map() });
+      if (info) data.info = info;
       result.emptyMenu = !closure && data.sections.every(section => section.items.length === 0);
       if (result.emptyMenu) {
         console.info(`${request.targetDate} ${request.restaurant}: 정상 조회, 학교가 아직 식단을 올리지 않아 업데이트 전 안내를 생성합니다.`);
@@ -187,21 +229,20 @@ export async function runStories(mode: RunMode, baseDate: string, preview: boole
       fail(result, error);
     }
   }
+  if (results.some(result => result.vacation) && results.every(result => result.status === 'skipped')) await checkAccounts(results, deps.healthCheck);
   return results;
 }
 
-async function restForVacation(results: RunResult[], verdict: SemesterVerdict, healthCheck?: () => Promise<void>): Promise<RunResult[]> {
-  console.log(`${results[0]!.targetDate}: 방학이라 게시하지 않습니다. ${verdict.note}`);
-  for (const result of results) result.vacation = verdict.note;
+/** Publishing would have shown a broken account; a day that publishes nothing has to ask. */
+async function checkAccounts(results: RunResult[], healthCheck?: () => Promise<void>): Promise<void> {
   try {
     await healthCheck?.();
   } catch (error) {
-    for (const result of results) {
+    for (const result of results.filter(item => item.vacation)) {
       result.status = 'failed';
       result.stage = 'health';
       result.error = safeError(error);
     }
-    console.error(`방학 중 계정 점검 실패: ${results[0]!.error}`);
+    console.error(`방학 중 계정 점검 실패: ${safeError(error)}`);
   }
-  return results;
 }

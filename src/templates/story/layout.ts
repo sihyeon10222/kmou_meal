@@ -1,5 +1,8 @@
-/** Runs inside Chromium; keep its helpers self-contained for page.evaluate. */
-export async function layoutStory(): Promise<void> {
+/**
+ * Runs inside Chromium; keep its helpers self-contained for page.evaluate. Returns the restaurant information it had
+ * to leave out: a menu is always worth posting without it.
+ */
+export async function layoutStory(): Promise<string[]> {
   await document.fonts.ready;
   if (!document.fonts.check('500 50px Meal', '기숙사 식단')) throw new Error('한글 폰트 로딩 실패');
   const height = 1920, tolerance = 1;
@@ -7,6 +10,10 @@ export async function layoutStory(): Promise<void> {
   // before the next band so the next pill (38px above its band) never touches it.
   const inkTop = 64, inkBottom = 72, vertical = inkTop + inkBottom;
   const labelGap = 40, labelClearance = 40, emptyInset = 32;
+  // Instagram draws its progress bar and the account over the top of a Story: the title's ink starts below them.
+  const safeTop = 156;
+  // The restaurant line sits between the title and the first pill.
+  const lineAbove = 22, lineBelow = 24;
   const bandFloor = 380;
   const story = document.querySelector<HTMLElement>('.story')!;
   const root = story.querySelector<HTMLElement>('.sections')!;
@@ -54,7 +61,7 @@ export async function layoutStory(): Promise<void> {
   // The date is smaller than the title: centre its painted glyphs on the title's instead of sharing a baseline.
   const middle = (bounds: { top: number; bottom: number }) => (bounds.top + bounds.bottom) / 2;
   date.style.transform = `translateY(${middle(ink(title)) - middle(ink(date))}px)`;
-  header.style.paddingTop = `${Math.max(0, 188 - Math.min(ink(title).top, ink(date).top))}px`;
+  header.style.paddingTop = `${Math.max(0, safeTop - Math.min(ink(title).top, ink(date).top))}px`;
   header.style.left = `${header.offsetLeft + 64 - ink(title).left}px`;
   const headingGap = parseFloat(getComputedStyle(header).columnGap);
   const titleBounds = ink(title);
@@ -62,11 +69,26 @@ export async function layoutStory(): Promise<void> {
   header.style.columnGap = `${headingGap + visibleLeftMargin - (ink(date).left - titleBounds.right)}px`;
   const headerBottom = Math.max(ink(title).bottom, ink(date).bottom);
   const firstLabel = sections[0]!.querySelector<HTMLElement>('h2')!;
-  // Bands are full-bleed and touch each other; the first pill sits 40px under the header ink.
-  root.style.top = `${root.offsetTop + headerBottom + labelGap - firstLabel.getBoundingClientRect().top}px`;
-  const available = height - root.getBoundingClientRect().top;
+  const line = story.querySelector<HTMLElement>('.restaurant-info');
+  if (line) line.style.top = `${headerBottom + lineAbove}px`;
+  // Bands are full-bleed and touch each other; the first pill sits 40px under the header ink, or under the line there.
+  const hangBands = () => {
+    const pillTop = line?.isConnected ? line.getBoundingClientRect().bottom + lineBelow : headerBottom + labelGap;
+    root.style.top = `${root.offsetTop + pillTop - firstLabel.getBoundingClientRect().top}px`;
+    return height - root.getBoundingClientRect().top;
+  };
+  let available = hangBands();
   sections.forEach((section, index) => {
     section.style.left = snack && index % 2 ? '50%' : '0';
+  });
+  const omitted: string[] = [];
+  sections.forEach(section => {
+    const heading = section.querySelector<HTMLElement>('.meal-heading')!;
+    for (const part of ['.meal-note', '.meal-hours']) {
+      if (!heading.querySelector('.meal-pill') || heading.getBoundingClientRect().right <= 1080 - 64 + tolerance) break;
+      const extra = heading.querySelector(part);
+      if (extra) { omitted.push(extra.textContent!); extra.remove(); }
+    }
   });
   const typography = (menu: HTMLElement, size: number) => {
     menu.style.fontSize = `${size}px`;
@@ -100,20 +122,27 @@ export async function layoutStory(): Promise<void> {
   const menuMax = parseFloat(getComputedStyle(story).getPropertyValue('--menu-max'));
   // A one-line band still needs room for its dish picture beside the text: it is lifted to bandFloor, and the
   // longer menus give up a little type size for it. A menu too long for that keeps the plain proportional bands.
+  // One too long even then takes the place of the restaurant line.
   let floor = snack || allEmpty ? 0 : Math.min(bandFloor, available / rowCount);
   let size = 0;
   let rows: number[] = [];
   for (;;) {
     for (size = allEmpty ? Math.min(36, menuMax) : menuMax; size >= menuMin; size--) {
       const measured = sections.map(section => measure(section, size));
-      rows = rowsFor(measured.map(item => item.content));
+      // An empty notice is centred, so it needs the room of the larger inset on both sides.
+      rows = rowsFor(measured.map((item, index) => item.content + (!snack && isEmpty(sections[index]!) ? inkBottom - inkTop : 0)));
       const fitsHeight = snack
         ? rows.every(row => row + vertical <= available / rowCount)
         : rows.reduce((sum, row) => sum + Math.max(row + vertical, floor), 0) <= available;
       if (measured.every(item => item.fits) && fitsHeight) break;
     }
-    if (size >= menuMin || !floor) break;
-    floor = 0;
+    if (size >= menuMin) break;
+    if (floor) floor = 0;
+    else if (line?.isConnected) {
+      omitted.push(...[...line.children].map(part => part.textContent!));
+      line.remove();
+      available = hangBands();
+    } else break;
   }
   if (size < menuMin) throw new Error('메뉴가 이미지 영역을 초과합니다. 최소 글자 크기와 여백에서도 들어가지 않습니다.');
   // Bands below the floor get exactly the floor; every other band shares what is left by the length of its menu.
@@ -136,7 +165,7 @@ export async function layoutStory(): Promise<void> {
   });
 
   const safe = root.getBoundingClientRect();
-  if (Math.min(ink(title).top, ink(date).top) < 188 - tolerance
+  if (Math.min(ink(title).top, ink(date).top) < safeTop - tolerance
     || Math.abs(ink(date).left - ink(title).right - visibleLeftMargin) > tolerance
     || ink(date).right > 1080 - 64 + tolerance) throw new Error('Story 제목과 날짜가 겹치거나 안전 영역을 초과합니다.');
   sections.forEach((section, index) => {
@@ -156,4 +185,5 @@ export async function layoutStory(): Promise<void> {
       throw new Error(`메뉴 레이아웃이 안전 영역을 초과합니다: ${section.className}`);
     }
   });
+  return omitted;
 }

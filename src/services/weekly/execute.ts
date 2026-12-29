@@ -5,23 +5,23 @@ import { createPublishingServices } from '../../clients/publishing.js';
 import { createWeeklyFetcher } from './fetch.js';
 import { WEEKLY_KINDS, type WeeklyKind, type WeeklyRange } from '../../domain/weekly.js';
 import { createWeeklyRenderer } from '../../renderer/weekly-renderer.js';
-import { runWeekly } from './run.js';
+import { runWeeks } from './run.js';
 import { postWeekly, publishedWeekly } from './post.js';
 import { notifyWeeklyReplacements } from './notifications.js';
 import { safeError } from '../../utils/safe-error.js';
-import { sharedAcademicCalendar, weeklySemester } from '../semester.js';
 import { holidaysFor } from '../holidays.js';
+import { DEFAULT_SETTINGS, REST_DAY, serializeSettings, type Settings } from '../../domain/settings.js';
+import { settingsLine } from '../pause.js';
 
-export async function executeWeekly(range: WeeklyRange, kind: WeeklyKind | 'all', preview: boolean, force = false, ignoreSemester = false) {
+export async function executeWeekly(range: WeeklyRange | undefined, kind: WeeklyKind | 'all', preview: boolean, force = false, settings: Settings = DEFAULT_SETTINGS, manual = false) {
   const today = seoulDate();
   await mkdir('output', { recursive: true });
   const getServices = createPublishingServices();
   const renderer = createWeeklyRenderer();
-  const academicCalendar = sharedAcademicCalendar();
-  const results = await runWeekly(range, kind, preview, force, {
+  const results = await runWeeks(range, kind, preview, force, {
     fetch: createWeeklyFetcher(),
-    ...(ignoreSemester ? {} : { semester: week => weeklySemester(week, academicCalendar) }),
-    holidays: dates => holidaysFor(dates, undefined, academicCalendar),
+    settings,
+    holidays: dates => holidaysFor(dates),
     render: renderer.render,
     published: async (week, current) => publishedWeekly((await getServices()).storage, week, current),
     post: async (data, images, forcePublish) => {
@@ -30,15 +30,18 @@ export async function executeWeekly(range: WeeklyRange, kind: WeeklyKind | 'all'
         await writeFile(`output/${data.week}-${data.kind}-${record.runId}.publish.json`, JSON.stringify(record, null, 2));
       }, today);
     },
-  }, today).finally(() => renderer.close());
-  await writeFile(`output/${range.week}-weekly-${randomUUID()}.run.json`, JSON.stringify({ range, kind, preview, force, results }, null, 2));
+  }, today, manual).finally(() => renderer.close());
+  const weeks = [...new Set(results.map(result => result.week))];
+  await writeFile(`output/${weeks[0]}-weekly-${randomUUID()}.run.json`, JSON.stringify({ weeks, kind, preview, force, manual, settings: JSON.parse(serializeSettings(settings)), results }, null, 2));
   console.log(JSON.stringify(results, null, 2));
   const summary = process.env.GITHUB_STEP_SUMMARY;
   if (summary) {
-    const lines = [`## 주간 식단 ${range.week}`, '', '| 종류 | 결과 | 게시물 ID |', '| --- | --- | --- |',
-      ...results.map(result => `| ${result.kind} | ${result.status} | ${result.mediaId ?? '-'} |`), ''];
-    const vacation = results.find(result => result.vacation)?.vacation;
-    if (vacation) lines.push(`- 방학: ${vacation}. 주간 게시물을 올리지 않았습니다.`);
+    const lines = [`## 주간 식단 ${weeks.join(', ')}`, '', '| 주 | 종류 | 결과 | 게시물 ID |', '| --- | --- | --- | --- |',
+      ...results.map(result => `| ${result.week} | ${result.kind} | ${result.status} | ${result.mediaId ?? '-'} |`), ''];
+    for (const held of new Set(results.flatMap(result => result.held ?? []))) lines.push(`- 꺼 둠(${held}): ${results.filter(result => result.held === held).map(result => result.kind).join(', ')}`);
+    lines.push(...settingsLine(settings));
+    const resting = results.filter(result => result.vacation);
+    if (resting.length) lines.push(`- 방학: ${resting[0]!.vacation}. 새로 올라온 식단이 없어 건너뛴 게시물: ${resting.map(result => result.kind).join(', ')}`);
     const holidayNote = results.find(result => result.holidayNote)?.holidayNote;
     if (holidayNote) lines.push(`- 공휴일: ${holidayNote}`);
     for (const result of results.filter(item => item.replacedMediaId)) {
@@ -51,14 +54,15 @@ export async function executeWeekly(range: WeeklyRange, kind: WeeklyKind | 'all'
     }
     await appendFile(summary, `${lines.join('\n')}\n`);
   }
-  // A vacation week touched no record, so there is nothing to notify.
-  if (!preview && !results.every(result => result.vacation)) {
+  if (!preview && !results.every(result => result.held === REST_DAY)) {
     try {
       const { storage } = await getServices();
-      await notifyWeeklyReplacements(storage, range.week, kind === 'all' ? WEEKLY_KINDS : [kind]);
+      for (const week of weeks) await notifyWeeklyReplacements(storage, week, kind === 'all' ? WEEKLY_KINDS : [kind]);
     } catch (error) {
       if (summary) await appendFile(summary, `\n⚠️ GitHub 이슈 알림 실패: 다음 실행에서 재시도합니다. ${safeError(error)}\n`);
-      throw error;
+      // Nothing was to be posted: Daily reports a broken account once a week while posting is switched off.
+      if (settings.posting.enabled) throw error;
+      console.warn(`주간 게시물 교체 알림을 보내지 못했습니다: ${safeError(error)}`);
     }
   }
   return results;

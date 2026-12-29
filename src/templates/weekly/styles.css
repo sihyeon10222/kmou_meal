@@ -1,27 +1,40 @@
-.sheet { --menu-min: 18; --menu-max: 30; --menu-wrap-below: 24; --page-margin: 24px; --header-inset: 64px; --header-gap: 56px; --weekday-gap: 50px; --complete: #22c55e; height: 1440px; position: relative; overflow: hidden; }
+.sheet { --menu-min: 18; --menu-max: 30; --menu-wrap-below: 24; --page-margin: 24px; --header-inset: 40px; --header-gap: 86px; --weekday-gap: 52px; --complete: #22c55e; --caution: #ffc22e; height: 1440px; position: relative; overflow: hidden; }
+/* One margin above and beside the title, and the one the labels and menus below keep. */
 header { position: absolute; top: var(--header-inset); left: var(--header-inset); right: var(--header-inset); }
-.heading-row { display: flex; align-items: baseline; gap: var(--header-inset); }
+.heading-row { display: flex; align-items: baseline; gap: 64px; }
 h1 { flex-shrink: 0; font-size: 76px; line-height: 1.2; letter-spacing: -2px; margin: 0; font-weight: 800; white-space: nowrap; }
-.date-group { display: flex; align-items: baseline; gap: var(--header-inset); flex-shrink: 0; }
-.range { font-size: 64px; line-height: 1.2; letter-spacing: -1px; text-align: left; white-space: nowrap; }
-.completion-check { width: 48px; height: 48px; flex-shrink: 0; color: var(--complete); }
-.update-notice { position: absolute; top: 100%; left: 0; right: 0; margin: 0; font-size: 28px; line-height: 1.35; color: var(--changed); font-weight: 650; white-space: nowrap; }
-.update-notice[data-complete="true"], .notice-status[data-complete="true"] { color: var(--complete); }
-.notice-status[data-complete="false"] { color: var(--changed); }
+.range { flex-shrink: 0; font-size: 64px; line-height: 1.2; letter-spacing: -1px; text-align: left; white-space: nowrap; }
+.sheet .status { gap: 8px; padding: 0 18px 0 6px; }
+.status svg { width: 28px; height: 28px; }
+.sheet .status.complete { background: #d8f5e3; color: #11703a; }
+.sheet .status.complete svg { color: var(--complete); }
+.sheet .status.pending { padding-left: 11px; background: #fff0bf; color: #6b4a00; }
+.sheet .status.pending svg { color: var(--caution); }
+/* It stands in the gap between the title and the weekdays, so the table starts at the same height without it. */
+.restaurant-info { left: var(--header-inset); gap: 10px; }
 /* Text columns keep the page margin; the bands behind them bleed to the sheet's edges. */
 .calendar { position: absolute; bottom: 0; left: var(--page-margin); right: var(--page-margin); display: grid; grid-template-columns: repeat(var(--days), minmax(0, 1fr)); }
-.day { display: grid; grid-template-rows: 82px repeat(var(--rows), minmax(0, 1fr)); min-width: 0; min-height: 0; height: 100%; }
+.day { display: grid; grid-template-rows: 88px repeat(var(--rows), minmax(0, 1fr)); min-width: 0; min-height: 0; height: 100%; }
 .day-title { display: flex; align-items: flex-start; justify-content: center; }
-.weekday { font-size: 26px; line-height: 1.2; font-weight: 700; color: var(--ink); }
+.weekday { font-size: 32px; line-height: 1.2; font-weight: 700; color: var(--ink); }
 .day.weekend .weekday { color: var(--date); }
-/* 30px clears this band's pill; 34px clears the next band's pill, which starts 28px above it. */
-.cell { position: relative; min-height: 0; min-width: 0; padding: 30px 16px 34px; background: transparent; }
-.day:not(:last-child) .cell::after { content: ''; position: absolute; right: 0; top: 30px; bottom: 34px; width: 1px; background: rgb(14 42 92 / .12); }
+/* 34px clears this band's pill; 38px clears the next band's pill, which starts 32px above it. */
+.cell { position: relative; min-height: 0; min-width: 0; padding: 34px 16px 38px; background: transparent; }
+.day:not(:last-child) .cell::after { content: ''; position: absolute; right: 0; top: 34px; bottom: 38px; width: 1px; background: rgb(14 42 92 / .12); }
 .day:not(:last-child) .cell.dinner::after { background: rgb(255 255 255 / .22); }
 
-/* The 34px pill is centred on the wave's midline, 11px above the band. */
-h2 { position: absolute; top: -28px; left: 16px; font-size: 22px; line-height: 34px; height: 34px; margin: 0; z-index: 1; }
-.sheet .meal-label { padding: 0 15px; }
+/* A phone shows the image at about a third of its size, so labels, hours and chips stay close to the menus' own size.
+   The 42px pill is centred on the wave's midline, 11px above the band. */
+h2 { position: absolute; top: -32px; left: 16px; font-size: 28px; line-height: 42px; height: 42px; margin: 0; z-index: 1; }
+.sheet .meal-label { padding: 0 18px; }
+/* What extends a label runs over the next days: only the first day carries labels, and every cell clears them. */
+h2:has(.meal-pill) { display: flex; align-items: center; gap: 10px; width: max-content; }
+.sheet .meal-pill { height: 42px; padding-right: 18px; }
+.sheet .meal-pill .meal-label { padding-right: 0; }
+.pill-text, .sheet .meal-hours { position: relative; }
+.sheet .meal-hours { margin-left: 10px; font-size: 26px; }
+.sheet .meal-chip { height: 40px; padding: 0 16px; gap: 7px; font-size: 28px; line-height: 40px; }
+.sheet .meal-chip .pin { width: 17px; height: 21px; }
 .menu { font-size: 30px; line-height: 1.4; font-weight: 500; letter-spacing: 0; }
 p { margin: 0 0 .25em; word-break: keep-all; overflow-wrap: normal; text-wrap: balance; }
 /* A name that fits one line at the wrap floor never breaks: <wbr> breaks even inside nowrap, so it is removed. */
@@ -31,6 +44,7 @@ p:last-child { margin-bottom: 0; }
 .menu-part, .no-break { white-space: nowrap; }
 .menu-part.can-wrap, .no-break.can-wrap { white-space: normal; word-break: normal; overflow-wrap: anywhere; }
 .sheet .empty { font-size: min(1em, 24px); }
+.sheet .notice { font-size: .8em; }
 .sheet.panorama .empty { font-size: 30px; }
 
 .meal-surfaces { position: absolute; inset: 0; pointer-events: none; }

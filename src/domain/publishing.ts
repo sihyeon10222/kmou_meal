@@ -1,6 +1,12 @@
 import type { StoryMode } from './story.js';
 import type { WeeklyKind, WeeklyPage } from './weekly.js';
 
+/**
+ * What a check after a real run found. `fresh` is news: the operator was just told on GitHub, or could not be. The
+ * weekly or monthly limit of the GitHub notices therefore holds for Telegram too.
+ */
+export interface Upkeep { line: string; fresh: boolean }
+
 export interface PostRecord {
   runId: string;
   date: string;

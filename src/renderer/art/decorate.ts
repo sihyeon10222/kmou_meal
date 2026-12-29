@@ -12,10 +12,10 @@ import { JPEG_OPTIONS } from '../jpeg.js';
 import type { Restaurant, StoryRenderData } from '../../domain/story.js';
 import { ART_SECTIONS, findArtPlacement, type ArtPlacement, type ArtSlot, type StoryArtLayout } from '../../templates/story/art-placement.js';
 import { MASCOT_FRAME, mascotFor, type Mascot } from './mascot.js';
-import { renderWaveMascot, wavePicture, wavePoseFor, type WavePoseName } from './wave-mascot.js';
+import { renderWaveMascot, wavePicture, wavePoseFor, wavePoseOrder, type WavePicture, type WavePoseName } from './wave-mascot.js';
 import { findWaveSpot, type WaveSpot } from '../../templates/story/wave-placement.js';
 import type { FoodLibrary, FoodLibraryEntry } from './food-library.js';
-import { isNoticeLine } from '../../domain/closure.js';
+import { cellLines } from '../../domain/closure.js';
 
 import sharp, { type OverlayOptions } from 'sharp';
 
@@ -60,6 +60,10 @@ export interface StoryArtOptions {
   characterPath?: string;
   /** 해양이 swimming on a wave of every Story whose bands do not already show the mascot. On by default. */
   waveMascot?: boolean;
+  /** False leaves 해양이 out altogether. */
+  mascots?: boolean;
+  /** False shows no dish, only 해양이, and reports no meal as missing its picture. */
+  food?: boolean;
   /** Pre-made pictures, used before anything is generated. */
   library?: () => Promise<FoodLibrary>;
   /** In `generate` mode, draws what the library lacks instead of Workers AI's image model. */
@@ -83,7 +87,7 @@ export function artMenus(data: StoryRenderData): Partial<Record<ArtSlot, string[
   if (data.closure !== undefined) return {};
   const slots = ILLUSTRATED[data.request.restaurant];
   return Object.fromEntries(data.sections.filter(s => slots.includes(s.key as ArtSlot)).flatMap(s => {
-    const items = s.items.map(item => item.trim()).filter(item => item && !isNoticeLine(item));
+    const items = cellLines(s.items).lines.filter(line => !line.notice).map(line => line.text);
     return items.length ? [[s.key, items]] : [];
   }));
 }
@@ -146,7 +150,7 @@ export function createStoryArt(options: StoryArtOptions): StoryArtDecorator {
         const pictures = await options.library?.();
         const plates: Plate[] = [];
         const open: Partial<Record<ArtSlot, string[]>> = {};
-        for (const [meal, items] of Object.entries(menus) as [ArtSlot, string[]][]) {
+        for (const [meal, items] of (options.food === false ? [] : Object.entries(menus)) as [ArtSlot, string[]][]) {
           const pick = pictures?.pick(items);
           if (pick) plates.push({ dish: { meal, item: pick.item, description: pick.entry.looks, source: `library:${pick.entry.id}` }, entry: pick.entry });
           else open[meal] = items;
@@ -173,26 +177,34 @@ export function createStoryArt(options: StoryArtOptions): StoryArtDecorator {
         const aspects = await Promise.all(foods.map(plateAspect));
         const placement = findArtPlacement(layout, plates.map((plate, index) => ({ slot: plate.dish.meal, aspect: aspects[index]! })),
           // The mascot fills a meal the library has no picture for before a band that is never illustrated.
-          { aspect: MASCOT_FRAME.height / MASCOT_FRAME.width, prefer: Object.keys(open) as ArtSlot[], bands: Object.keys(menus) as ArtSlot[] });
+          options.mascots === false ? undefined
+            : { aspect: MASCOT_FRAME.height / MASCOT_FRAME.width, prefer: Object.keys(open) as ArtSlot[], bands: Object.keys(menus) as ArtSlot[] });
         const placed = plates.filter(plate => placement?.plates[plate.dish.meal]);
         for (const plate of plates) if (!placed.includes(plate)) lack(plate.dish.meal, 'no-room');
         report.selected = placed.map(plate => plate.dish);
         if (missing.length) report.missing = missing;
         if (!placement) return skip('insufficient-space');
-        const composites: OverlayOptions[] = await Promise.all(placed.map(async plate => {
-          const box = placement.plates[plate.dish.meal]!;
-          return { input: await renderPlate(foods[plates.indexOf(plate)]!, box), left: box.x, top: box.y };
-        }));
+        const composites: OverlayOptions[] = await Promise.all(placed.map(plate =>
+          renderPlate(foods[plates.indexOf(plate)]!, placement.plates[plate.dish.meal]!)));
         const person = placement.character;
         if (person) {
           if (mascot) report.mascot = mascot;
           composites.push({ input: await sharp(characterImage).resize(person.width, person.height, { fit: 'contain', background: '#00000000' }).png().toBuffer(), left: person.x, top: person.y });
-        } else if (options.waveMascot !== false) {
+        } else if (options.waveMascot !== false && options.mascots !== false) {
           // One 해양이 per Story: the wave pose only where no band already shows the mascot.
-          const { pose, flip, seed } = wavePoseFor(data.request);
-          const picture = await wavePicture(pose);
-          const spot = findWaveSpot(layout, Object.values(placement.plates), picture.pose, seed, data.request.restaurant === 'snack');
-          if (spot) {
+          const { flip, seed } = wavePoseFor(data.request);
+          const snack = data.request.restaurant === 'snack';
+          // Another pose on a wave comes before the dealt one in the header corner, which is only for the snack bar
+          // and for waves without room for any pose.
+          let found: { pose: WavePoseName; picture: WavePicture; spot: WaveSpot } | undefined;
+          for (const pose of wavePoseOrder(seed)) {
+            const picture = await wavePicture(pose);
+            const spot = findWaveSpot(layout, Object.values(placement.plates), picture.pose, seed, snack);
+            if (spot && (!found || spot.place === 'wave')) found = { pose, picture, spot };
+            if (spot && (snack || spot.place === 'wave')) break;
+          }
+          if (found) {
+            const { pose, picture, spot } = found;
             const band = layout.meals[spot.slot]!;
             // The band's own colour, read just inside the band, under the lowest trough of its wave.
             const { data: sea } = await sharp(base).extract({ left: spot.pivot.x, top: Math.round(band.y + 8), width: 1, height: 1 }).raw().toBuffer({ resolveWithObject: true });

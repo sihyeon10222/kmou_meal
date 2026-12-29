@@ -7,6 +7,7 @@ import { chromium } from 'playwright';
 import { createWeeklyRenderer } from '../src/renderer/weekly-renderer.js';
 import { createStoryRenderer } from '../src/renderer/story-renderer.js';
 import { createResidenceMenuFetcher } from '../src/clients/kmou/residence.js';
+import { WEEKLY_KINDS } from '../src/domain/weekly.js';
 import { storyDesignData } from '../tests/fixtures/design/story-design.js';
 import { weeklyDesignData } from '../tests/fixtures/design/weekly-design.js';
 // Fixed fixtures only: no school, Storage, Instagram or AI requests.
@@ -35,15 +36,13 @@ chromium.launch = async (...args) => {
 };
 const hashes: Record<string, string> = {};
 const digest = async (file: string) => { hashes[file.slice(root.length + 1)] = createHash('sha256').update(await readFile(file)).digest('hex'); };
-const combined = weeklyDesignData('snack');
-combined.pages.push(weeklyDesignData('teacher').pages[0]!);
 for (let round = 0; round < 6; round++) {
   const out = resolve(root, String(round));
   const renderer = createWeeklyRenderer();
   let start = performance.now();
   try {
-    for (const data of [combined, weeklyDesignData('badaro'), weeklyDesignData('dormitory')]) {
-      const result = await renderer.render(data, out);
+    for (const kind of WEEKLY_KINDS) {
+      const result = await renderer.render(weeklyDesignData(kind), out);
       for (const file of [...result.images, ...(result.master ? [result.master] : [])]) await digest(file);
     }
   } finally { await renderer.close(); }

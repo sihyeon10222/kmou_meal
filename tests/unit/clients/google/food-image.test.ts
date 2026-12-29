@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createGeminiFoodImage, geminiConfig, GeminiImageError, GeminiSpendCapError, GEMINI_IMAGE_MODEL, usageCost } from '../../../../src/clients/google/food-image.js';
+import { createGeminiFoodImage, geminiConfig, GeminiCreditError, GeminiImageError, GeminiSpendCapError, GEMINI_IMAGE_MODEL, usageCost } from '../../../../src/clients/google/food-image.js';
 
 const KEY = 'test-gemini-key';
 const picture = (usage: object) => ({
@@ -39,6 +39,10 @@ test('an unsupported thinking setting is dropped once; the spend cap and other f
 
   const capped = createGeminiFoodImage({ apiKey: KEY }, async () => Response.json({ error: { message: 'Your project has exceeded its monthly spending cap.' } }, { status: 429 }));
   await assert.rejects(capped.draw('x'), GeminiSpendCapError);
+  for (const [status, message] of [[402, 'Payment Required'], [429, 'Your prepayment credits are depleted. Please go to AI Studio to manage your billing.']] as const) {
+    await assert.rejects(createGeminiFoodImage({ apiKey: KEY }, async () => Response.json({ error: { message } }, { status })).draw('x'), GeminiCreditError);
+  }
+  await assert.rejects(createGeminiFoodImage({ apiKey: KEY }, async () => Response.json({ error: { message: 'Resource has been exhausted (e.g. check quota).' } }, { status: 429 })).draw('x'), GeminiImageError, 'a rate limit is neither');
   const broken = createGeminiFoodImage({ apiKey: KEY }, async () => new Response(`bad key ${KEY}`, { status: 403 }));
   await assert.rejects(broken.draw('x'), (error: Error) => error instanceof GeminiImageError && !error.message.includes(KEY) && error.message.includes('[REDACTED]'));
   const empty = createGeminiFoodImage({ apiKey: KEY }, async () => Response.json({ candidates: [{ finishReason: 'SAFETY', content: { parts: [] } }] }));

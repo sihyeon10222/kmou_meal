@@ -5,32 +5,35 @@ import { createPublishingServices } from '../../../src/clients/publishing.js';
 
 test('simple CLI resolves exact date and restaurant without exposing Story mode names', () => {
   assert.deepEqual(parseCliOptions(['story', '--preview', '--restaurant', 'dormitory', '--date', '2026-09-18']), {
-    command: 'story', mode: 'today_dormitory_full', baseDate: '2026-09-18', preview: true, ignoreSemester: false,
+    command: 'story', mode: 'today_dormitory_full', baseDate: '2026-09-18', preview: true, force: false, manual: false,
   });
   const batch = parseCliOptions(['story', '--date', '2026-09-21']);
   assert.equal(batch.command === 'story' && batch.mode, 'today_full_batch');
   assert.equal(batch.preview, false);
   const feed = parseCliOptions(['feed', '--preview', '--date', '2026-09-20']);
-  assert.equal(feed.command === 'feed' && feed.range.monday, '2026-09-21');
+  assert.equal(feed.command === 'feed' && feed.range?.monday, '2026-09-21');
+  const scheduled = parseCliOptions(['feed', '--restaurant', 'all']);
+  assert.ok(!('range' in scheduled), 'without a week the operator\'s posting days pick it');
   assert.equal(feed.command === 'feed' && feed.restaurant, 'all');
-  for (const restaurant of ['combined', 'badaro', 'dormitory']) {
+  for (const restaurant of ['badaro', 'snack', 'teacher', 'dormitory']) {
     const selected = parseCliOptions(['feed', '--restaurant', restaurant, '--preview', '--week', '2026-W39', '--force']);
     assert.equal(selected.command === 'feed' && selected.restaurant, restaurant);
     assert.equal(selected.command === 'feed' && selected.force, true);
   }
   for (const args of [
     ['story', '--date', '2026-02-30'], ['story', 'today_full_batch'],
-    ['story', '--meal', 'lunch'], ['story', '--force'], ['feed', '--meal', 'lunch'],
+    ['story', '--meal', 'lunch'], ['story', '--week', '2026-W39'], ['feed', '--meal', 'lunch'],
     ['feed', '--date', '2026-09-20', '--week', '2026-W39'],
-    ['feed', '--restaurant', 'teacher'], ['feed', '--restaurant', 'snack'],
-    ['story', '--restaurant', 'combined'],
+    ['feed', '--restaurant', 'combined'], ['story', '--restaurant', 'combined'], ['story', '--ignore-semester'], ['feed', '--ignore-semester'],
   ]) assert.throws(() => parseCliOptions(args));
 });
 
-test('--ignore-semester lets both commands publish during a vacation', () => {
-  assert.equal(parseCliOptions(['story', '--date', '2026-12-25']).ignoreSemester, false);
-  assert.equal(parseCliOptions(['story', '--ignore-semester', '--date', '2026-12-25']).ignoreSemester, true);
-  assert.equal(parseCliOptions(['feed', '--ignore-semester', '--week', '2026-W52']).ignoreSemester, true);
+test('both commands take a request from the bot, and post again only when told to', () => {
+  for (const command of ['story', 'feed']) {
+    const { force, manual } = parseCliOptions([command, '--manual']);
+    assert.deepEqual([force, manual], [false, true], command);
+    assert.equal(parseCliOptions([command, '--force']).force, true, command);
+  }
 });
 
 test('Badaro Stories accept all meals or a single meal', () => {

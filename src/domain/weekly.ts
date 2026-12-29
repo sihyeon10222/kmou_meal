@@ -1,27 +1,40 @@
 import type { MenuSection } from './menu.js';
+import type { RestaurantInfo } from './restaurant-info.js';
 
-export const WEEKLY_KINDS = ['badaro', 'combined', 'dormitory'] as const;
+/**
+ * One feed post per restaurant, in posting order. The profile shows the newest post first, so this is the reverse of
+ * the order readers see there: 기숙사, 승선생활관, 학식, 교직원식당, the order of the Stories.
+ */
+export const WEEKLY_KINDS = ['teacher', 'snack', 'badaro', 'dormitory'] as const;
 export type WeeklyKind = typeof WEEKLY_KINDS[number];
-export type WeeklyPageKind = 'snack' | 'teacher' | 'badaro' | 'dormitory';
-/** Derived display state; never written into menu snapshots. */
-export type WeeklyCompletion = Partial<Record<WeeklyPageKind, boolean>>;
+/** The residences serve all seven days, so their table is a double-width panorama posted as two images; the others are one Monday–Friday image. */
+export const isPanorama = (kind: WeeklyKind): kind is 'badaro' | 'dormitory' => kind === 'badaro' || kind === 'dormitory';
 export interface WeeklyRange { monday: string; dates: string[]; week: string }
 export interface WeeklyData {
   kind: WeeklyKind;
   week: string;
   monday: string;
   caption: string;
+  /** A week without a semester weekday: posted only when the restaurant has a menu, and the caption says so. */
+  vacation?: true;
   updatedOn?: string;
-  /** Rendering-only restaurant differences from the last successful post. */
-  updatedKinds?: WeeklyPageKind[];
   /** Rendering-only differences from the last successful post; not stored in menu snapshots. */
-  menuChanges?: { kind: WeeklyPageKind; date: string; section: string; indexes: number[] }[];
+  menuChanges?: { kind: WeeklyKind; date: string; section: string; indexes: number[] }[];
+  /** Rendering-only: false leaves out the status under the title, and the change dots read as in an incomplete table. */
+  completion?: false;
+  /** Always the restaurant's one page; a list because success records store menus in this shape. */
   pages: WeeklyPage[];
 }
 export interface WeeklyPage {
-  kind: WeeklyPageKind;
-  /** `closure` is rendering-only, like `menuChanges`: derived from the date and never stored in menu snapshots. */
-  days: { date: string; sections: MenuSection[]; closure?: string }[];
+  kind: WeeklyKind;
+  /**
+   * `closure`, `vacation` (a day outside the semesters) and `unserved` (the keys of blank cells the restaurant does
+   * not serve that day) are rendering-only, like `menuChanges`: derived from the date and the settings, and never
+   * stored in menu snapshots.
+   */
+  days: { date: string; sections: MenuSection[]; closure?: string; vacation?: true; unserved?: string[] }[];
+  /** Rendering-only as well: the place, serving hours and notes under the title and beside the meal labels. */
+  info?: RestaurantInfo;
 }
 
 export interface WeeklyImages { images: string[]; master?: string }

@@ -10,7 +10,7 @@
   --changed: #ff5f5f;
 }
 * { box-sizing: border-box; }
-body { margin: 0; font-family: Meal, MealFallback, sans-serif; color: var(--ink); background: var(--paper); -webkit-font-smoothing: antialiased; }
+body { margin: 0; font-family: MealGap, Meal, MealFallback, sans-serif; color: var(--ink); background: var(--paper); -webkit-font-smoothing: antialiased; }
 .sheet, .story { background: var(--paper); }
 /* One full-bleed band per meal; a Story band and a weekly row surface are the same component. */
 .meal-surface, .meal { --band: var(--mid); background: var(--band); }
@@ -22,7 +22,7 @@ body { margin: 0; font-family: Meal, MealFallback, sans-serif; color: var(--ink)
 h1 { font-family: MealTitle, MealFallback, sans-serif; }
 .date, .range { color: var(--date); font-weight: 700; }
 /* Glass pill riding the wave: both neighbouring depths show through it. */
-.meal-label {
+.meal-label, .meal-pill, .meal-chip {
   display: inline-block;
   white-space: nowrap;
   border-radius: 99px;
@@ -34,6 +34,17 @@ h1 { font-family: MealTitle, MealFallback, sans-serif; }
   font-weight: 700;
 }
 /* Over the deep band the thin glass would turn murky, so Dinner gets a brighter tint. */
-.dinner .meal-label { background: rgb(255 255 255 / .62); }
-.empty { color: var(--empty); white-space: nowrap; text-align: center; }
-.dinner .empty { color: rgb(255 255 255 / .6); }
+.dinner .meal-label, .dinner .meal-pill, .dinner .meal-chip { background: rgb(255 255 255 / .62); }
+/* With serving hours the pill grows around its label, which hands its glass over. */
+.meal-pill { display: inline-flex; align-items: center; }
+.meal-pill .meal-label { background: none; box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; }
+.meal-hours { line-height: 1; font-weight: 600; color: rgb(14 42 92 / .8); }
+.meal-chip { display: inline-flex; align-items: center; }
+/* What holds for the whole restaurant stands under its name; the layout sets how far. */
+.restaurant-info { position: absolute; display: flex; align-items: center; }
+.meal-chip .pin { flex-shrink: 0; }
+.meal-note, .dinner .meal-note { background: var(--date); color: #fff; backdrop-filter: none; -webkit-backdrop-filter: none; box-shadow: 0 2px 6px rgb(19 55 82 / .16); }
+/* What is not a menu: `.empty` stands in place of one, centred in its cell, and `.notice` beside its dishes. */
+.empty, .notice { color: var(--empty); word-break: keep-all; overflow-wrap: anywhere; text-wrap: balance; }
+.empty { text-align: center; }
+.dinner .empty, .dinner .notice { color: rgb(255 255 255 / .6); }

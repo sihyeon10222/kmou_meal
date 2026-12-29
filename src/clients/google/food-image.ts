@@ -17,8 +17,13 @@ export interface FoodImageClient { draw(prompt: string): Promise<GeminiPicture> 
 export class GeminiSpendCapError extends Error {
   constructor(message: string) { super(message); this.name = 'GeminiSpendCapError'; }
 }
+/** The prepaid credit is used up: nothing can be drawn until it is topped up. */
+export class GeminiCreditError extends Error {
+  constructor(message: string) { super(message); this.name = 'GeminiCreditError'; }
+}
 export class GeminiImageError extends Error {
-  constructor(message: string, readonly status: number) { super(message); this.name = 'GeminiImageError'; }
+  /** `cost`: the USD Google still charges for an answer without a picture. */
+  constructor(message: string, readonly status: number, readonly cost = 0) { super(message); this.name = 'GeminiImageError'; }
 }
 
 export function geminiConfig(env: NodeJS.ProcessEnv = process.env): GeminiConfig | undefined {
@@ -69,6 +74,8 @@ export function createGeminiFoodImage(config: GeminiConfig, request: typeof fetc
       if (result.status === 400 && /thinking/i.test(result.payload?.error?.message ?? result.text)) result = await call(prompt, false);
       const message = (result.payload?.error?.message ?? result.text).replaceAll(config.apiKey, '[REDACTED]').slice(0, 400);
       if (!result.ok) {
+        // Documented as 402; a 429 has also been seen, which only its message tells from the usual rate limit.
+        if (result.status === 402 || (result.status === 429 && /prepay(ment)? credits?|credits? (is|are) depleted/i.test(message))) throw new GeminiCreditError(`Gemini 선불 잔고가 없습니다: ${message}`);
         if (result.status === 429 && /spend(ing)? cap/i.test(message)) throw new GeminiSpendCapError(`Gemini 월 지출 상한에 도달했습니다: ${message}`);
         throw new GeminiImageError(`Gemini 그림 요청 실패 (HTTP ${result.status}): ${safeError(new Error(message))}`, result.status);
       }
@@ -81,7 +88,7 @@ export function createGeminiFoodImage(config: GeminiConfig, request: typeof fetc
         textTokens: Math.max(0, (meta.candidatesTokenCount ?? 0) - imageTokens) + (meta.thoughtsTokenCount ?? 0),
       };
       // A blocked or empty answer is still billed for what it used, so its cost is reported with the error.
-      if (!image?.data) throw new GeminiImageError(`Gemini가 그림을 돌려주지 않았습니다 (${result.payload?.candidates?.[0]?.finishReason ?? '이유 없음'}, $${usageCost(usage).toFixed(4)})`, 200);
+      if (!image?.data) throw new GeminiImageError(`Gemini가 그림을 돌려주지 않았습니다 (${result.payload?.candidates?.[0]?.finishReason ?? '이유 없음'}, $${usageCost(usage).toFixed(4)})`, 200, usageCost(usage));
       return { image: Buffer.from(image.data, 'base64'), mimeType: image.mimeType ?? 'image/png', usage, cost: usageCost(usage) };
     },
   };

@@ -1,0 +1,5 @@
+# Read by `supabase functions deploy --workdir deploy`; scripts/deploy-bot.ts names the project.
+[functions.kmou-bot]
+# Telegram cannot send a Supabase JWT. The function checks Telegram's own secret header instead.
+verify_jwt = false
+entrypoint = "./functions/kmou-bot/index.js"

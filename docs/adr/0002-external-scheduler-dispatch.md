@@ -9,7 +9,7 @@ Story는 학생들이 식사 전에 볼 수 있도록 정해진 시각에 올라
 
 ## 결정
 
-- cron-job.org가 Asia/Seoul 기준 매일 22:00(다음 날 Story)과 18:00(주간 피드 확인)에 GitHub REST API로 `workflow_dispatch`를 호출합니다. workflow에는 `schedule`을 두지 않습니다.
+- cron-job.org가 Asia/Seoul 기준 매일 22:00(다음 날 Story)과 일~금 18:00(주간 피드 확인)에 GitHub REST API로 `workflow_dispatch`를 호출합니다. workflow에는 `schedule`을 두지 않습니다.
 - 예약 호출과 수동 실행은 같은 입력(`restaurant`, `date`, `preview` 등)을 사용합니다.
 - 두 게시 workflow는 같은 `concurrency` 그룹을 공유해 한 계정에 동시에 게시하지 않습니다.
 

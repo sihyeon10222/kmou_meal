@@ -40,6 +40,14 @@ export function wavePoseFor({ targetDate, restaurant }: Pick<StoryRequest, 'targ
   return { pose: WAVE_POSE_NAMES[seed % WAVE_POSE_NAMES.length]!, flip, seed };
 }
 
+/**
+ * The dealt pose first, then the others for a Story whose waves have no room for it: first the poses no other
+ * Story of the day can hold (they lie within three of this one), then the rest.
+ */
+export function wavePoseOrder(seed: number): WavePoseName[] {
+  return [0, 4, 5, 6, 7, 1, 2, 3, 8, 9, 10].map(step => WAVE_POSE_NAMES[(seed + step) % WAVE_POSE_NAMES.length]!);
+}
+
 export interface WavePicture { image: Buffer; pose: WavePose; ride: boolean }
 const pictures = new Map<WavePoseName, Promise<WavePicture>>();
 

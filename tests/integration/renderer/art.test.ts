@@ -17,7 +17,7 @@ import { parseCliOptions } from '../../../src/commands/options.js';
 import { safeError } from '../../../src/utils/safe-error.js';
 import { PLATE_SHADOW, cleanCutout, plateAspect, renderPlate } from '../../../src/renderer/art/plate-compositor.js';
 import { MASCOTS, MASCOT_FRAME, mascotFor } from '../../../src/renderer/art/mascot.js';
-import { WAVE_POSE_NAMES, wavePicture, wavePoseFor } from '../../../src/renderer/art/wave-mascot.js';
+import { WAVE_POSE_NAMES, wavePicture, wavePoseFor, wavePoseOrder } from '../../../src/renderer/art/wave-mascot.js';
 import { findWaveSpot, waterLine, type WavePose } from '../../../src/templates/story/wave-placement.js';
 import { waveEdge } from '../../../src/templates/common/wave.js';
 import { assetUrl } from '../../../src/config/paths.js';
@@ -157,20 +157,34 @@ test('plates are as large as their room allows, but all except the tightest shar
   assert.ok(sizes(layout, ['lunch']).every(width => width === PLATE_MAX.band), 'a lone plate takes all its room');
 });
 
-test('a plate is the cut-out dish over a soft shadow, filling its box', async () => {
+test('a plate is the cut-out dish filling its box, over a soft shadow of its own outline', async () => {
   const food = await cleanCutout(await cutOutBackdrop(await generatedPlate()));
   const cut = await sharp(food).metadata();
   assert.ok(cut.height! < 330, 'the detached speck is removed');
   const aspect = await plateAspect(food);
   assert.ok(Math.abs(aspect - cut.height! / cut.width! * (1 + PLATE_SHADOW)) < 1e-9);
-  const box = { x: 0, y: 0, width: 400, height: Math.round(400 * aspect) };
-  const { data, info } = await sharp(await renderPlate(food, box)).raw().toBuffer({ resolveWithObject: true });
-  assert.deepEqual([info.width, info.height], [box.width, box.height]);
-  const alpha = (x: number, y: number) => data[(y * info.width + x) * 4 + 3]!;
+  const box = { x: 300, y: 500, width: 400, height: Math.round(400 * aspect) };
+  const plate = await renderPlate(food, box);
+  const { data, info } = await sharp(plate.input as Buffer).raw().toBuffer({ resolveWithObject: true });
+  const bleed = { x: box.x - plate.left!, y: box.y - plate.top! };
+  assert.deepEqual([info.width, info.height], [box.width + bleed.x * 2, box.height + bleed.y * 2], 'the shadow runs out evenly around the box');
+  const alpha = (x: number, y: number) => data[((y + bleed.y) * info.width + x + bleed.x) * 4 + 3]!;
   assert.equal(alpha(0, 0), 0, 'outside the plate stays transparent');
   assert.equal(alpha(200, Math.round(box.height * .45)), 255, 'the dish is opaque');
-  const below = alpha(200, Math.round(box.height / (1 + PLATE_SHADOW)) + 3);
+  assert.ok(alpha(2, Math.round(box.height / (1 + PLATE_SHADOW) / 2)) > 200, 'the dish is as wide as its box');
+  const foot = Math.round(box.height / (1 + PLATE_SHADOW));
+  const below = alpha(200, foot + 3);
   assert.ok(below > 0 && below < 120, 'a faint shadow lies under the plate');
+  // A shadow cut off by its canvas would end in a straight line on the band.
+  for (let x = 0; x < info.width; x++) assert.ok(data[((info.height - 1) * info.width + x) * 4 + 3]! <= 3, 'it fades out before the lower edge');
+  for (let y = 0; y < info.height; y++) for (const x of [0, info.width - 1]) assert.ok(data[(y * info.width + x) * 4 + 3]! <= 3, 'and before the sides');
+  // An ellipse of its own was darkest beside the plate and nearly absent under it, like two patches.
+  const underRim = (x: number) => {
+    let y = box.height - 1;
+    while (alpha(x, y) < 200) y--;
+    return alpha(x, y + 8);
+  };
+  for (const x of [40, 80, 120, 280, 320, 360]) assert.ok(underRim(x) <= underRim(200) + 3, `the shadow is strongest under the foot, not at ${x}`);
 });
 
 test('chroma removal preserves opaque plate whites; invalid backgrounds are rejected', async () => {
@@ -180,6 +194,16 @@ test('chroma removal preserves opaque plate whites; invalid backgrounds are reje
   assert.ok(data.some((value, index) => index % 4 === 3 && value === 0));
   assert.ok(data.some((value, index) => index % 4 === 3 && value === 255));
   await assert.rejects(cutOutBackdrop(await sharp({ create: { width: 512, height: 512, channels: 3, background: 'white' } }).png().toBuffer()));
+});
+
+test('a small white bowl keeps a white outline once stored as WebP', async () => {
+  // Under 640 px the picture is not resized, so nothing but the cut-out itself clears the backdrop's color.
+  const photo = await sharp(Buffer.from('<svg width="800" height="700"><rect width="800" height="700" fill="#f0f"/><ellipse cx="400" cy="350" rx="290" ry="220" fill="#fff"/></svg>')).png().toBuffer();
+  const { data, info } = await sharp(await cutLibraryPicture(photo)).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  assert.ok(info.width < 640);
+  let tinted = 0;
+  for (let i = 0; i < data.length; i += 4) if (data[i + 3]! > 200 && Math.min(data[i]!, data[i + 2]!) - data[i + 1]! > 12) tinted++;
+  assert.equal(tinted, 0, 'no pink pixel is left on the outline');
 });
 
 test('a black pot tinted by the backdrop keeps its lower edge, while the shadow under it is cleared', async () => {
@@ -621,6 +645,9 @@ test('a meal shows its main dish; a soup only without one, and a side dish only 
   assert.equal(library.pick(['떡국', '계란말이', '제육볶음'])?.item, '제육볶음');
   assert.equal(library.pick(['떡국', '계란말이'])?.item, '떡국');
   assert.equal(library.pick(['밥/김치', '공깃밥']), undefined);
+  // A line may list dishes with commas; inside brackets a comma only lists what is in the dish.
+  assert.equal(library.pick(['된장찌개', '제육볶음,계란말이'])?.entry, library.match('제육볶음'));
+  assert.equal(library.pick(['모듬(감자,제육볶음)', '계란말이'])?.item, '계란말이');
   // Plain rice is never the dish, even when the library lists the name; a "미니…" bowl yields to the main dish.
   const rice = createFoodLibrary([
     libraryEntry('jumeokbap', '주먹밥', '김가루밥'), libraryEntry('udon', '우동', '김치우동'), libraryEntry('fried-chicken', '치킨', '모래치킨'),
@@ -819,7 +846,17 @@ test('a Story without the band mascot shows 해양이 on a wave; with it, or swi
   const plated = await createStoryArt({ mode: 'library', library }).decorate(data, layout, base);
   assert.equal(plated.report.mascot, undefined);
   const wave = plated.report.wave!;
-  assert.equal(wave.pose, wavePoseFor(data.request).pose);
+  // The dealt pose, or the day's next one with room on a wave: the header corner is for waves without any room.
+  const { pose: dealt, seed } = wavePoseFor(data.request), order = wavePoseOrder(seed);
+  assert.equal(order[0], dealt);
+  assert.deepEqual([...order].sort(), [...WAVE_POSE_NAMES].sort(), 'every pose is tried');
+  const roomy = [];
+  for (const name of order) {
+    const { pose } = await wavePicture(name);
+    if (findWaveSpot(layout, Object.values(plated.report.placement!.plates), pose, seed)?.place === 'wave') roomy.push(name);
+  }
+  assert.equal(wave.pose, roomy[0]);
+  assert.equal(wave.spot.place, 'wave');
   // A dish fills the ellipse in its box: the pose may use the empty corners, never the ellipse.
   const offPlate = (box: ArtRect, plate: ArtRect) => {
     const cx = plate.x + plate.width / 2, cy = plate.y + plate.height / 2;
@@ -832,4 +869,17 @@ test('a Story without the band mascot shows 해양이 on a wave; with it, or swi
   assert.notDeepEqual(off.image, plated.image);
   const missing = await createStoryArt({ mode: 'library', library: libraryOf(libraryEntry('b', menus.breakfast![1]!)) }).decorate(data, layout, base);
   assert.ok(missing.report.mascot && !missing.report.wave, 'one 해양이 per Story: the band mascot rules out the wave pose');
+});
+
+test('dishes and 해양이 are switched off separately', async () => {
+  const data = storyDesignData('badaro'), menus = artMenus(data), base = await plainBase();
+  const library = libraryOf(libraryEntry('b', menus.breakfast![1]!), libraryEntry('l', menus.lunch![0]!));
+  const both = await createStoryArt({ mode: 'library', library }).decorate(data, layout, base);
+  assert.ok(both.report.selected!.length === 2 && both.report.mascot, 'the meal without a picture shows the mascot');
+  const plain = await createStoryArt({ mode: 'library', library, mascots: false }).decorate(data, layout, base);
+  assert.equal(plain.report.selected!.length, 2);
+  assert.ok(!plain.report.mascot && !plain.report.wave && !plain.report.placement!.character, 'no wave pose takes the band mascot\'s place');
+  const mascot = await createStoryArt({ mode: 'library', library, food: false }).decorate(data, layout, base);
+  assert.deepEqual([mascot.report.selected, mascot.report.missing], [[], undefined], 'pictures left out on purpose are not missing');
+  assert.ok(mascot.report.mascot && !Object.keys(mascot.report.placement!.plates).length);
 });

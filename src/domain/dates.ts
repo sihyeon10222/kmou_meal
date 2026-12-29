@@ -36,6 +36,10 @@ export function isoWeek(date: string): string {
   const week = Math.ceil(((value.getTime() - start.getTime()) / 86400000 + 1) / 7);
   return `${year}-W${String(week).padStart(2, '0')}`;
 }
+/** The Monday of the calendar week a day is in; a Sunday is its last day. */
+export function mondayOf(date: string): string {
+  return addDays(date, 1 - (new Date(`${validateDate(date)}T12:00:00Z`).getUTCDay() || 7));
+}
 /** Monday–Saturday use their calendar week; Sunday uses the following week. Explicit YYYY-Www overrides it. */
 export function weeklyRange(baseDate = seoulDate(), targetWeek?: string): WeeklyRange {
   validateDate(baseDate);
@@ -48,8 +52,8 @@ export function weeklyRange(baseDate = seoulDate(), targetWeek?: string): Weekly
     monday = addDays(jan4, 1 - weekday + (Number(match[2]) - 1) * 7);
     if (isoWeek(monday) !== targetWeek) throw new Error('존재하지 않는 ISO 주차입니다.');
   } else {
-    const weekday = new Date(`${baseDate}T12:00:00Z`).getUTCDay() || 7;
-    monday = addDays(baseDate, weekday === 7 ? 1 : 1 - weekday);
+    // A Sunday counts with the day after it.
+    monday = mondayOf(addDays(baseDate, 1));
   }
   return { monday, week: isoWeek(monday), dates: Array.from({ length: 7 }, (_, index) => addDays(monday, index)) };
 }

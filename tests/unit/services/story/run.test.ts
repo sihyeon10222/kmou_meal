@@ -138,34 +138,68 @@ test('preview renders empty weekday menus without publishing', async () => {
   assert.ok(results.every(r => r.status === 'preview'));
 });
 
-test('rests on a vacation day: no school request or post, only the account check', async () => {
-  const fail = async (): Promise<never> => assert.fail('방학 중 조회·렌더·게시 금지');
-  const checked: string[] = [];
-  const deps: RunDependencies = { fetchBadaro: fail, fetchDormitory: fail, fetchCoop: fail, render: fail, stage: fail,
-    semester: async date => { checked.push(date); return { inTerm: false, note: '학기 2026-09-01~2026-12-21' }; },
-    healthCheck: async () => { checked.push('health'); } };
-  const results = await runStories('today_full_batch', '2026-12-22', false, deps);
-  assert.deepEqual(checked, ['2026-12-22', 'health']);
-  assert.ok(results.every(result => result.status === 'skipped' && result.vacation === '학기 2026-09-01~2026-12-21'));
+/** 2026-12-22 on is the vacation; 12/25 and 1/1 are holidays. */
+const vacation = { holidays: new Map([['2026-12-25', '성탄절'], ['2027-01-01', '신정']]), terms: [{ start: '2026-09-01', end: '2026-12-21' }], semester: '학기 2026-09-01~2026-12-21' };
+const dormitoryLunch = async (date: unknown) => ({ date: String(date), breakfast: [], lunch: ['제육볶음'], dinner: ['카레라이스'] });
 
-  deps.healthCheck = async () => { throw new Error('Supabase 버킷 조회 실패'); };
-  const broken = await runStories('today_full_batch', '2026-12-22', false, deps);
-  assert.ok(broken.every(result => result.status === 'failed' && result.stage === 'health' && /Supabase/.test(result.error!)));
+test('a vacation day publishes the restaurants with a menu and skips the closed ones', async () => {
+  const posted: string[] = [];
+  const deps: RunDependencies = {
+    fetchDormitory: dormitoryLunch, fetchBadaro: async () => null,
+    fetchCoop: async () => ({ ...emptyCoop, snackCorner: { ...emptyCoop.snackCorner, western: ['돈까스'] }, staffRestaurant: { breakfast: ['방학'], lunch: ['방학'], dinner: ['방학'] } }),
+    holidays: async () => vacation,
+    render: async data => { assert.equal(data.closure, undefined); return 'image.jpg'; },
+    stage: publishing(async data => { posted.push(data.request.restaurant); }),
+    healthCheck: async () => assert.fail('게시한 날은 점검하지 않음'),
+  };
+  const results = await runStories('today_full_batch', '2026-12-28', false, deps);
+  assert.deepEqual(posted, ['dormitory', 'snack']);
+  assert.deepEqual(results.map(result => [result.status, result.vacation]),
+    [['published', undefined], ['skipped', vacation.semester], ['published', undefined], ['skipped', vacation.semester]]);
+  assert.ok(results.every(result => !result.stage));
+
+  // A holiday is posted when the restaurant stays open, and is no reason to announce a closure otherwise.
+  posted.length = 0;
+  deps.fetchCoop = async () => ({ ...emptyCoop, snackCorner: { western: ['미'], ramen: ['운'], snack: ['영'], setMeal: [] } });
+  await runStories('today_full_batch', '2027-01-01', false, deps);
+  assert.deepEqual(posted, ['dormitory']);
+
+  // The breakfast it does not serve during the vacation is not posted on its own either.
+  posted.length = 0;
+  delete deps.healthCheck;
+  assert.equal((await runStories('today_dormitory_breakfast', '2026-12-28', false, deps))[0]!.status, 'skipped');
+  assert.equal((await runStories('today_dormitory_lunch', '2026-12-28', false, deps))[0]!.status, 'published');
 });
 
-test('a semester day and a preview publish or render as usual without asking twice', async () => {
-  let asked = 0;
+test('a vacation day without any menu checks the accounts instead, and a failed fetch is still a failure', async () => {
+  const fail = async (): Promise<never> => assert.fail('렌더·게시 금지');
+  let checks = 0;
+  const deps: RunDependencies = { fetchBadaro: async () => null, fetchDormitory: async () => null, fetchCoop: async () => emptyCoop,
+    holidays: async () => vacation, render: fail, stage: fail, healthCheck: async () => { checks++; } };
+  const results = await runStories('today_full_batch', '2026-12-28', false, deps);
+  assert.equal(checks, 1);
+  assert.ok(results.every(result => result.status === 'skipped' && result.vacation === vacation.semester));
+
+  deps.healthCheck = async () => { throw new Error('Supabase 버킷 조회 실패'); };
+  const broken = await runStories('today_full_batch', '2026-12-28', false, deps);
+  assert.ok(broken.every(result => result.status === 'failed' && result.stage === 'health' && /Supabase/.test(result.error!)));
+
+  // A closed restaurant is never told from an unreachable school by silence.
+  deps.fetchBadaro = async () => { throw new Error('HTTP 503'); };
+  const unreachable = await runStories('today_full_batch', '2026-12-28', false, deps);
+  assert.deepEqual(unreachable.map(result => result.status), ['skipped', 'failed', 'skipped', 'skipped']);
+  assert.equal(unreachable[1]!.stage, 'fetch');
+});
+
+test('a blank semester day still publishes its notice, and a preview renders a blank vacation day', async () => {
   const deps: RunDependencies = {
-    fetchBadaro: async date => ({ date: String(date), breakfast: ['아침'], lunch: [], dinner: [] }),
-    fetchDormitory: async () => null, fetchCoop: async () => emptyCoop,
-    render: async () => 'image.jpg', stage: publishing(async () => undefined),
-    semester: async () => { asked++; return { inTerm: true, note: '' }; },
-    healthCheck: async () => assert.fail('학기 중 점검 대신 게시'),
+    fetchBadaro: async () => null, fetchDormitory: async () => null, fetchCoop: async () => emptyCoop,
+    holidays: async () => vacation, render: async () => 'image.jpg', stage: publishing(async () => undefined),
+    healthCheck: async () => assert.fail('학기 중·미리보기 점검 금지'),
   };
-  assert.equal((await runStories('today_badaro_full', '2026-12-21', false, deps))[0]!.status, 'published');
-  assert.equal(asked, 1);
-  deps.semester = async () => assert.fail('미리보기는 학기를 묻지 않음');
-  assert.equal((await runStories('today_badaro_full', '2026-12-25', true, deps))[0]!.status, 'preview');
+  const [semester] = await runStories('today_badaro_full', '2026-12-21', false, deps);
+  assert.deepEqual([semester!.status, semester!.emptyMenu], ['published', true]);
+  assert.equal((await runStories('today_badaro_full', '2026-12-28', true, deps))[0]!.status, 'preview');
 });
 
 test('skips weekend snack bar Stories before fetching, rendering or publishing', async () => {

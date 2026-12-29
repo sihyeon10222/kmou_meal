@@ -1,7 +1,7 @@
 import { prepareWeekly } from '../../../src/services/weekly/snapshot.js';
 import { weeklyCaption } from '../../../src/services/weekly/caption.js';
 import { weeklyRange } from '../../../src/domain/dates.js';
-import type { WeeklyData, WeeklyPageKind } from '../../../src/domain/weekly.js';
+import { isPanorama, type WeeklyData, type WeeklyKind } from '../../../src/domain/weekly.js';
 
 export const designKinds = ['dormitory', 'badaro', 'snack', 'teacher'] as const;
 export const designScenarios = ['normal', 'empty', 'partial', 'dense', 'long', 'repost', 'repost-long', 'one-long-day', 'two-size', 'three-size', 'near-size'] as const;
@@ -24,17 +24,17 @@ const dinners = [
   ['백미밥', '감자수제비', '언양식불고기', '두부조림', '열무나물', '배추김치'],
 ];
 
-export function weeklyDesignData(pageKind: WeeklyPageKind, scenario: DesignScenario = 'normal'): WeeklyData {
+export function weeklyDesignData(kind: WeeklyKind, scenario: DesignScenario = 'normal'): WeeklyData {
   const range = weeklyRange('2026-10-08');
-  const kind = pageKind === 'snack' || pageKind === 'teacher' ? 'combined' : pageKind;
-  const dates = range.dates.slice(0, kind === 'combined' ? 5 : 7);
-  const days = dates.map((date, index) => ({ date, sections: pageKind === 'snack' ? [
+  const panorama = isPanorama(kind);
+  const dates = range.dates.slice(0, panorama ? 7 : 5);
+  const days = dates.map((date, index) => ({ date, sections: kind === 'snack' ? [
     { key: 'western', label: '양식코너', items: ['돈까스', '치킨치즈돈까스', '파채돈까스', '더블돈까스', '치킨치즈더블돈까스', '파채더블돈까스', '빅고구마치즈돈까스', '빅등심돈까스'] },
     { key: 'ramen', label: '라면코너', items: ['계란라면', '계란치즈라면', '부대찌개라면+공깃밥'] },
     { key: 'snack', label: '분식코너', items: [[ '메밀소바+유부초밥' ], [ '부대찌개라면+공깃밥' ], [ '치킨마요덮밥' ]][index % 3]!.slice() },
     { key: 'set-meal', label: '정식', items: lunches[index % 3]!.slice() },
   ] : [
-    { key: 'breakfast', label: 'Breakfast', items: (pageKind === 'teacher' ? ['백미밥', '명란두부찌개', '계란말이', '배추김치'] : breakfasts[(index + (pageKind === 'badaro' ? 1 : 0)) % 3]!).slice() },
+    { key: 'breakfast', label: 'Breakfast', items: (kind === 'teacher' ? ['백미밥', '명란두부찌개', '계란말이', '배추김치'] : breakfasts[(index + (kind === 'badaro' ? 1 : 0)) % 3]!).slice() },
     { key: 'lunch', label: 'Lunch', items: lunches[index % 3]!.slice() },
     { key: 'dinner', label: 'Dinner', items: dinners[index % 3]!.slice() },
   ] }));
@@ -44,7 +44,7 @@ export function weeklyDesignData(pageKind: WeeklyPageKind, scenario: DesignScena
   }));
   if (scenario === 'dense') {
     days.forEach(day => day.sections.forEach(section => { section.items = ['백미밥']; }));
-    days[2]!.sections[1]!.items = Array.from({ length: pageKind === 'snack' ? 20 : 28 }, (_, index) => ['백미밥', '돼지불고기', '미역국', '배추김치'][index % 4]!);
+    days[2]!.sections[1]!.items = Array.from({ length: kind === 'snack' ? 20 : 28 }, (_, index) => ['백미밥', '돼지불고기', '미역국', '배추김치'][index % 4]!);
   }
   if (scenario === 'long' || scenario === 'repost-long') {
     days[0]!.sections[0]!.items = ['바지락순두부찌개', '치킨치즈더블돈가스', '메밀소바+유부초밥', '부대찌개라면+공깃밥'];
@@ -52,11 +52,10 @@ export function weeklyDesignData(pageKind: WeeklyPageKind, scenario: DesignScena
   }
   if (scenario === 'one-long-day' || scenario === 'two-size' || scenario === 'three-size' || scenario === 'near-size') {
     // Short days can retain 30px; only the deliberately long days need reducing.
-    const shortMenus = pageKind === 'snack'
+    const shortMenus = kind === 'snack'
       ? [['돈까스', '생선까스', '치킨까스'], ['계란라면', '치즈라면'], ['떡볶이', '만두'], ['백미밥', '미역국', '잡채', '배추김치']]
       : [['백미밥', '미역국', '계란말이', '배추김치'], ['백미밥', '돼지불고기', '잡채', '배추김치'], ['백미밥', '감자수제비', '두부조림', '배추김치']];
     days.forEach(day => day.sections.forEach((section, index) => { section.items = shortMenus[index]!.slice(); }));
-    const panorama = kind !== 'combined';
     // Names that still fit one line between the 24px wrap floor and 30px shrink their day; anything
     // longer wraps instead. Three sizes need 24, 27 and 30px, so those names sit mid-way in their 1px band.
     const reduced = panorama ? '매콤한돼지고기김치찌개' : '매콤돼지갈비찜';
@@ -73,8 +72,8 @@ export function weeklyDesignData(pageKind: WeeklyPageKind, scenario: DesignScena
     }
   }
   const updatedOn = scenario === 'repost' || scenario === 'repost-long' ? '2026-10-08' : undefined;
-  const result: WeeklyData = { kind, week: range.week, monday: range.monday, pages: [{ kind: pageKind, days }],
-    caption: weeklyCaption(kind, dates, pageKind, updatedOn), ...(updatedOn ? { updatedOn } : {}) };
+  const result: WeeklyData = { kind, week: range.week, monday: range.monday, pages: [{ kind, days }],
+    caption: weeklyCaption(kind, updatedOn), ...(updatedOn ? { updatedOn } : {}) };
   if (updatedOn) {
     const previous = structuredClone(result.pages);
     // A new future meal plus one edited future dish, alongside unchanged dishes.

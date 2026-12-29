@@ -51,15 +51,14 @@ test('semester days run from the opening day through the day before the vacation
   assert.equal(inTerm('2026-07-15', terms), false);
 });
 
-test('a weekly feed needs one semester weekday', () => {
+test('a week with any semester weekday is a semester week, the others are vacation weeks', () => {
   const { terms } = termsFor('2026-12-01', calendar2026);
-  assert.equal(weekInTerm(weeklyRange('2026-12-14').dates, terms), true);
-  assert.equal(weekInTerm(weeklyRange('2026-12-21').dates, terms), true, 'Monday 12/21 is the last semester day');
-  assert.equal(weekInTerm(weeklyRange('2026-12-28').dates, terms), false, 'the first whole vacation week');
-  assert.equal(weekInTerm(weeklyRange('2026-09-01').dates, terms), true, 'opening week from Tuesday');
-  assert.equal(weekInTerm(weeklyRange('2026-06-22').dates, terms), true, 'Monday 6/22 is the last spring day');
-  assert.equal(weekInTerm(weeklyRange('2026-06-29').dates, terms), false);
-  assert.equal(weekInTerm(weeklyRange('2026-08-24').dates, terms), false, 'the week before the opening');
-  const spring = termsFor('2027-03-02').terms;
-  assert.equal(weekInTerm(weeklyRange('2027-03-02').dates, spring), true);
+  const semesterWeek = (monday: string) => weekInTerm(weeklyRange(monday).dates, terms);
+  assert.equal(semesterWeek('2026-12-14'), true);
+  assert.equal(semesterWeek('2026-12-21'), true, 'Monday 12/21 is the last semester day');
+  assert.equal(semesterWeek('2026-12-28'), false, 'the first whole vacation week');
+  assert.equal(semesterWeek('2026-08-31'), true, 'opening week from Tuesday');
+  assert.equal(semesterWeek('2026-06-22'), true, 'Monday 6/22 is the last spring day');
+  assert.equal(semesterWeek('2026-06-29'), false);
+  assert.equal(semesterWeek('2026-08-24'), false, 'the week before the opening');
 });

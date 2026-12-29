@@ -1,14 +1,15 @@
 import { fetchHolidayCalendar } from '../clients/google/holidays.js';
 import { fetchAcademicCalendar } from '../clients/kmou/academic-calendar.js';
 import { computedHolidaysFor, type Holidays } from '../domain/holidays.js';
-import { termsFor, type AcademicCalendar, type Term } from '../domain/semester.js';
+import { describeTerms, termsFor, type AcademicCalendar, type Term } from '../domain/semester.js';
 import { safeError } from '../utils/safe-error.js';
 
 /**
- * The days a run judges closures by: holidays, and the semesters outside which a blank day is the
- * vacation closure. `note` tells the summary when the holidays came from the offline computation.
+ * The days a run judges blank menus by: holidays, and the semesters outside which a restaurant without a
+ * menu is closed rather than late. `semester` describes those semesters for the summary, and `note` tells
+ * it when the holidays came from the offline computation.
  */
-export interface HolidayLookup { holidays: Holidays; terms?: readonly Term[]; note?: string }
+export interface HolidayLookup { holidays: Holidays; terms?: readonly Term[]; semester?: string; note?: string }
 
 /**
  * Never rejects. The calendar is read once per run and combined with the computed holidays, since each
@@ -28,9 +29,11 @@ export async function holidaysFor(dates: readonly string[], fetchCalendar = fetc
   ]);
   // A week in late December reaches into the next year, which has semesters of its own.
   const years = [...new Set(dates.map(date => date.slice(0, 4)))];
-  const terms = years.flatMap(year => termsFor(`${year}-01-01`, academic).terms);
-  if ('holidays' in calendar) return { holidays: new Map([...computed, ...calendar.holidays]), terms };
+  const semesters = years.map(year => termsFor(`${year}-01-01`, academic));
+  const terms = semesters.flatMap(semester => semester.terms);
+  const semester = semesters.map(describeTerms).join(' / ');
+  if ('holidays' in calendar) return { holidays: new Map([...computed, ...calendar.holidays]), terms, semester };
   const note = `공휴일 달력을 읽지 못해 계산한 공휴일을 씁니다(선거일·임시공휴일 제외): ${safeError(calendar.error)}`;
   console.warn(note);
-  return { holidays: computed, terms, note };
+  return { holidays: computed, terms, semester, note };
 }

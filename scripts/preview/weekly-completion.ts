@@ -16,7 +16,7 @@ try {
     const path = (file: string) => `${relative(root, file)}?v=${revision}`;
     const originals = result.master ? [result.master] : result.images;
     cards.push(`<article id="${scenario.id}"><h3>${scenario.label}</h3>${originals.map(file => `<a href="${path(file)}"><img src="${path(file)}" alt="${scenario.label}"></a>`).join('')}${result.master ? `<div class="halves">${result.images.map((file, index) => `<a href="${path(file)}">${index + 1}번 분할 이미지<img src="${path(file)}" alt="${scenario.label} ${index + 1}번"></a>`).join('')}</div>` : ''}</article>`);
-    if (['dormitory-partial-repost', 'dormitory-complete-repost', 'combined-snack-full-teacher-partial-snack-teacher'].includes(scenario.id)) {
+    if (['dormitory-partial-repost', 'dormitory-complete-repost', 'snack-complete-repost', 'teacher-partial-repost'].includes(scenario.id)) {
       for (const file of originals) {
         const index = overview.length;
         overview.push({ input: await sharp(file).resize({ width: 1080 }).png().toBuffer(), left: index < 2 ? 0 : (index - 2) * 540, top: index < 2 ? index * 720 : 1440 });
@@ -24,7 +24,7 @@ try {
     }
   }
 } finally { await renderer.close(); }
-// Two panorama examples above a mixed-state combined pair, scaled to the same width.
+// Two panorama examples above a completed and an incomplete single image, scaled to the same width.
 const top = overview.slice(0, 2);
 for (const [index, entry] of overview.slice(2).entries()) {
   top.push({ input: await sharp(entry.input).resize(540, 720).png().toBuffer(), left: index * 540, top: 1440 });
@@ -38,6 +38,6 @@ try { html = await readFile(page, 'utf8'); } catch (error) {
 }
 html = html.replace(/<section id="completion">[\s\S]*?<\/section>/, '').replace(/<a href="#completion">[^<]*<\/a>/g, '');
 html = html.replace('</nav>', '<a href="#completion">완성·미완성·재게시 모든 사례</a></nav>');
-html = html.replace('</main>', `<section id="completion"><h2>식단 완성 여부 · 상황별 미리보기</h2><p>초록 체크는 식당별 주간 전체 등록을 뜻합니다. 아래 자료는 10/26~11/1 디자인 예시이며 재게시일은 10/29입니다. 전체 빈 식단 이미지는 정렬 확인용으로만 생성하고 실제 게시 대상에서는 제외합니다.</p>${cards.join('')}</section></main>`);
+html = html.replace('</main>', `<section id="completion"><h2>식단 완성 여부 · 상황별 미리보기</h2><p>초록 체크는 식당별 주간 전체 등록, 노란 기호는 미완성을 뜻합니다. 체크 앞의 날짜는 재게시로 완성한 날입니다. 아래 자료는 10/26~11/1 디자인 예시이며 재게시일은 10/29입니다. 전체 빈 식단 이미지는 정렬 확인용으로만 생성하고 실제 게시 대상에서는 제외합니다.</p>${cards.join('')}</section></main>`);
 await writeFile(page, html);
 console.log(`${page}#completion`);

@@ -1,9 +1,16 @@
+import type { OverlayOptions } from 'sharp';
 import type { ArtRect } from '../../templates/story/art-placement.js';
 
 import sharp from 'sharp';
 
-/** A soft shadow below the plate this deep, relative to the picture's height, so the plate sits on the band. */
+/** Room kept free under the plate for its shadow, relative to the picture's height; the faint tail runs past it. */
 export const PLATE_SHADOW = .06;
+/**
+ * The shadow is the dish's own outline, a little narrower and lower, so it shows only as a soft edge under
+ * the rim. An ellipse of its own stuck out beside the narrow foot of a bowl. All but the opacity are
+ * relative to the dish's width.
+ */
+const SHADOW = { color: { r: 9, g: 34, b: 86 }, opacity: .3, width: .96, drop: .035, blur: .028 };
 
 /** Keep the largest connected shape, removing detached specks a generated picture leaves on its backdrop. */
 export async function cleanCutout(input: Buffer): Promise<Buffer> {
@@ -41,17 +48,21 @@ export async function plateAspect(food: Buffer): Promise<number> {
   return height / width * (1 + PLATE_SHADOW);
 }
 
-/** The cut-out dish scaled into its box, with a blurred shadow under the plate. */
-export async function renderPlate(food: Buffer, box: ArtRect): Promise<Buffer> {
+/** The cut-out dish scaled into its box, over a shadow that fades out around the box instead of ending at its edge. */
+export async function renderPlate(food: Buffer, box: ArtRect): Promise<OverlayOptions> {
   const foodHeight = Math.round(box.height / (1 + PLATE_SHADOW));
   const dish = await sharp(food).resize(box.width, foodHeight, { fit: 'inside' }).png().toBuffer({ resolveWithObject: true });
   const { width, height } = dish.info;
-  const left = Math.round((box.width - width) / 2), top = foodHeight - height;
-  const shadow = Buffer.from(`<svg width="${box.width}" height="${box.height}" xmlns="http://www.w3.org/2000/svg">
-    <filter id="s" x="-20%" y="-50%" width="140%" height="200%"><feGaussianBlur stdDeviation="${Math.max(4, width * .025)}"/></filter>
-    <ellipse cx="${box.width / 2}" cy="${top + height * .9}" rx="${width * .4}" ry="${height * .1}" fill="#0b2a66" fill-opacity=".26" filter="url(#s)"/>
-  </svg>`);
-  return sharp({ create: { width: box.width, height: box.height, channels: 4, background: '#00000000' } })
-    .composite([{ input: shadow, left: 0, top: 0 }, { input: dish.data, left, top }])
+  const drop = Math.round(width * SHADOW.drop), blur = width * SHADOW.blur;
+  const bleed = Math.ceil(drop + blur * 3);
+  const left = bleed + Math.round((box.width - width) / 2), top = bleed + foodHeight - height;
+  const canvas = { width: box.width + bleed * 2, height: box.height + bleed * 2, channels: 4 as const };
+  const shadowWidth = Math.round(width * SHADOW.width);
+  const outline = await sharp(dish.data).resize(shadowWidth, height, { fit: 'fill' }).png().toBuffer();
+  const shape = await sharp({ create: { ...canvas, background: { ...SHADOW.color, alpha: 1 } } })
+    .composite([{ input: outline, left: left + Math.round((width - shadowWidth) / 2), top: top + drop, blend: 'dest-in' }])
     .png().toBuffer();
+  const shadow = await sharp(shape).blur(blur).linear([1, 1, 1, SHADOW.opacity], [0, 0, 0, 0]).png().toBuffer();
+  const input = await sharp(shadow).composite([{ input: dish.data, left, top }]).png().toBuffer();
+  return { input, left: box.x - bleed, top: box.y - bleed };
 }

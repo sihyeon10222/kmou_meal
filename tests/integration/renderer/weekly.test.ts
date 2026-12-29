@@ -2,20 +2,20 @@ import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import sharp from 'sharp';
-import { load } from 'cheerio';
+import { load } from '../../helpers/html.js';
 import { createWeeklyFetcher } from '../../../src/services/weekly/fetch.js';
 import { createResidenceMenuFetcher } from '../../../src/clients/kmou/residence.js';
-import { weeklyRange } from '../../../src/domain/dates.js';
+import { addDays, shortDate, weeklyRange } from '../../../src/domain/dates.js';
 import { createWeeklyRenderer, weeklyHtml } from '../../../src/renderer/weekly-renderer.js';
 import { prepareForEvaluate } from '../../../src/renderer/browser.js';
 import { coopMenu } from '../../helpers/menus.js';
-import { publishableWeekly } from '../../../src/services/weekly/snapshot.js';
 import { layoutWeekly } from '../../../src/templates/weekly/layout.js';
 import { designKinds, weeklyDesignData } from '../../fixtures/design/weekly-design.js';
 import { weeklyCompletionDesignCases } from '../../fixtures/design/weekly-completion.js';
-import { weeklyCompletion } from '../../../src/domain/weekly-completion.js';
+import { isWeeklyPageComplete } from '../../../src/domain/weekly-completion.js';
+import { isPanorama, WEEKLY_KINDS } from '../../../src/domain/weekly.js';
 import { sharedBrowser } from '../../helpers/browser.js';
 
 // One Chromium and one renderer serve the whole file; each test opens its own pages.
@@ -29,18 +29,15 @@ const fetcher = createWeeklyFetcher({
   badaro: async date => ({ date: String(date), breakfast: ['우유/시리얼'], lunch: ['삼겹살구이*상추쌈'], dinner: ['메밀소바+유부초밥'] }),
   dormitory: async date => ({ date: String(date), breakfast: ['우유/시리얼', '셀프토스트&버터/딸기잼', '야채샐러드&소스'], lunch: ['삼겹살구이*상추쌈', '밥/김치'], dinner: ['메밀소바+유부초밥', '콩나물국'] }),
 });
-for (const kind of ['combined', 'badaro', 'dormitory'] as const) {
+for (const kind of WEEKLY_KINDS) {
   test(`weekly ${kind} renders every cell inside 3:4 pages`, async () => {
     const dir = await mkdtemp(join(tmpdir(), 'kmou-weekly-'));
     try {
       const data = await fetcher(kind, range);
       const result = await renderer.render(data, dir);
-      assert.equal(result.images.length, 2);
-      if (kind === 'combined') {
-        assert.match(result.images[0]!, /snack-weekly.jpg$/);
-        assert.match(result.images[1]!, /teacher-weekly.jpg$/);
-        assert.equal(result.master, undefined);
-      }
+      assert.deepEqual(data.pages.map(page => page.kind), [kind], 'a post holds one restaurant');
+      assert.deepEqual(result.images.map(path => basename(path)), (isPanorama(kind) ? ['-1', '-2'] : ['']).map(half => `${range.week}-${kind}-weekly${half}.jpg`));
+      assert.equal(Boolean(result.master), isPanorama(kind));
       for (const path of result.images) {
         const meta = await sharp(path).metadata();
         assert.equal(meta.width, 1080); assert.equal(meta.height, 1440);
@@ -61,7 +58,7 @@ for (const kind of ['combined', 'badaro', 'dormitory'] as const) {
             return { top: range.getBoundingClientRect().top + metrics.fontBoundingBoxAscent - metrics.actualBoundingBoxAscent,
               left: title.getBoundingClientRect().left - metrics.actualBoundingBoxLeft };
           });
-          assert.ok(Math.abs(insets.top - insets.left) <= 1, `${restaurant.kind}: ${JSON.stringify(insets)}`);
+          assert.ok(Math.abs(insets.top - 40) <= 1 && Math.abs(insets.left - 40) <= 1, `${restaurant.kind}: ${JSON.stringify(insets)}`);
         }
       } finally { await headerBrowser.close(); }
       if (result.master) {
@@ -114,8 +111,8 @@ for (const kind of ['combined', 'badaro', 'dormitory'] as const) {
 test('empty weekday/holiday areas and HTML escaping survive rendering', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'kmou-weekly-empty-'));
   try {
-    const data = await fetcher('combined', range);
-    const page = data.pages[1]!;
+    const data = await fetcher('teacher', range);
+    const page = data.pages[0]!;
     page.days.forEach(day => day.sections.forEach(section => { section.items = []; }));
     assert.equal(((await weeklyHtml(page)).match(/학교 업데이트 전/g) ?? []).length, 15);
     page.days[1]!.sections[0]!.items = ['백반'];
@@ -123,6 +120,9 @@ test('empty weekday/holiday areas and HTML escaping survive rendering', async ()
     assert.equal((partial.match(/등록된 식단 없음/g) ?? []).length, 2);
     assert.equal((partial.match(/학교 업데이트 전/g) ?? []).length, 12);
     page.days[1]!.sections[0]!.items = [];
+    const vacation = await weeklyHtml({ ...page, days: page.days.map(day => ({ ...day, vacation: true as const })) });
+    assert.equal((vacation.match(/등록된 식단 없음/g) ?? []).length, 15, 'a vacation day never promises an update');
+    assert.ok(!vacation.includes('학교 업데이트 전') && !vacation.includes('aria-label="식단표 완성"'));
     await renderer.render(data, dir);
     page.days[0]!.sections[0]!.items = ['<script>alert("test")</script>'];
     assert.ok(!(await weeklyHtml(page)).includes('<script>'));
@@ -138,30 +138,28 @@ test('closure notices fill their day on one line, even the longest holiday names
       const html = await weeklyHtml(data.pages[0]!);
       assert.equal((html.match(/학교 업데이트 전/g) ?? []).length, 0, kind);
       assert.equal((html.match(/대체공휴일 휴무/g) ?? []).length, data.pages[0]!.days[0]!.sections.length * Math.ceil(data.pages[0]!.days.length / labels.length));
-      assert.equal(weeklyCompletion(data.pages, data.monday)[data.pages[0]!.kind], true, 'closed days count as registered');
+      assert.equal(isWeeklyPageComplete(data.pages[0]!, data.monday), true, 'closed days count as registered');
       await renderer.render(data, dir);
     }
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
 
-test('a restaurant the school has not entered still renders its combined feed image', async () => {
+test('a restaurant the school has not entered still renders its feed image', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'kmou-weekly-single-'));
   try {
-    const data = await fetcher('combined', range);
-    data.pages[1]!.days.forEach(day => day.sections.forEach(section => { section.items = []; }));
-    const prepared = publishableWeekly(data);
-    assert.deepEqual(prepared.pages.map(page => page.kind), ['snack', 'teacher']);
-    assert.match(prepared.caption, /#해양대학식 #해양대교직원식당/);
-    const rendered = await renderer.render(prepared, dir);
-    assert.equal(rendered.images.length, 2);
-    assert.match(rendered.images[1]!, /teacher-weekly.jpg$/);
+    for (const kind of ['snack', 'teacher'] as const) {
+      const data = await fetcher(kind, range);
+      data.pages[0]!.days.forEach(day => day.sections.forEach(section => { section.items = []; }));
+      const rendered = await renderer.render(data, dir);
+      assert.deepEqual(rendered.images.map(path => basename(path)), [`${range.week}-${kind}-weekly.jpg`]);
+    }
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
 test('keeps parenthesized date ranges and closing parentheses on one line', async () => {
   const data = await fetcher('badaro', range);
-  data.pages[0]!.days[0]!.sections[0]!.items = ['추석연휴(9/24~27)'];
+  data.pages[0]!.days[0]!.sections[0]!.items = ['추석특식(9/24~27)'];
   const html = await weeklyHtml(data.pages[0]!);
-  assert.match(html, /추석연휴<span class="no-break">\(9\/24~27<span class="menu-end">\)<\/span><\/span>/);
+  assert.match(html, /추석특식<span class="no-break">\(9\/24~27<span class="menu-end">\)<\/span><\/span>/);
   assert.doesNotMatch(html, /<wbr>\)/);
 });
 test('wraps long parenthesized dormitory ingredient lists at 30px and keeps short dates intact', async t => {
@@ -214,18 +212,18 @@ test('wraps long parenthesized dormitory ingredient lists at 30px and keeps shor
 test('overflow fails before returning publishable images', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'kmou-weekly-overflow-'));
   try {
-    const data = await fetcher('combined', range);
-    data.pages[1]!.days[0]!.sections[1]!.items = Array.from({ length: 90 }, () => '메뉴');
+    const data = await fetcher('teacher', range);
+    data.pages[0]!.days[0]!.sections[1]!.items = Array.from({ length: 90 }, () => '메뉴');
     await assert.rejects(renderer.render(data, dir), /초과/);
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
 
-test('compact ranges and update notices use the full panorama header', async () => {
+test('the panorama header keeps its dates and the day of completion on the first image', async () => {
   const data = await fetcher('dormitory', range);
   const html = await weeklyHtml(data.pages[0]!, '2026-09-23');
   assert.match(html, /9\/21 ~ 9\/27/);
-  assert.equal(load(html)('.update-notice').text(), '9/23(수)에 식단표 완성됨');
-  assert.equal(load(await weeklyHtml(data.pages[0]!))('.update-notice').length, 0);
+  assert.equal(load(html)('.status').text(), 'Updated 9/23');
+  assert.equal(load(await weeklyHtml(data.pages[0]!))('.status').text(), 'Complete', 'complete from the first post: no day');
   const browser = await openBrowser();
   try {
     const page = await browser.newPage({ viewport: { width: 2160, height: 1440 } });
@@ -237,14 +235,11 @@ test('compact ranges and update notices use the full panorama header', async () 
         const r = document.querySelector(selector)!.getBoundingClientRect();
         return { left: r.left, right: r.right, top: r.top, bottom: r.bottom };
       };
-      return { noticeFont: getComputedStyle(document.querySelector('.update-notice')!).fontSize, noticeColor: getComputedStyle(document.querySelector('.update-notice')!).color, notice: rect('.update-notice'), calendar: rect('.calendar'), range: rect('.range'), title: rect('h1') };
+      return { statusColors: [getComputedStyle(document.querySelector('.status')!).color, getComputedStyle(document.querySelector('.status')!).backgroundColor], statusSize: getComputedStyle(document.querySelector('.status')!).fontSize, status: rect('.status'), calendar: rect('.calendar'), range: rect('.range'), title: rect('h1') };
     });
-    assert.equal(boxes.noticeFont, '28px');
-    assert.equal(boxes.noticeColor, 'rgb(34, 197, 94)');
-    assert.ok(Math.abs(boxes.notice.right - (2160 - 64)) <= 1);
-    assert.ok(boxes.notice.top > boxes.title.top);
-    assert.equal(boxes.notice.left, boxes.title.left);
-    assert.ok(boxes.notice.bottom < boxes.calendar.top);
+    assert.deepEqual(boxes.statusColors, ['rgb(17, 112, 58)', 'rgb(216, 245, 227)']);
+    assert.equal(boxes.statusSize, '28px');
+    assert.ok(boxes.status.left >= 40 && boxes.status.right <= 1080 / 2 && boxes.status.top > boxes.range.top && boxes.status.bottom < boxes.calendar.top);
     assert.doesNotMatch(html, /@kmou_meal|<footer/);
     assert.equal(boxes.calendar.left, 24);
     assert.equal(2160 - boxes.calendar.right, 24);
@@ -252,6 +247,30 @@ test('compact ranges and update notices use the full panorama header', async () 
     assert.ok(boxes.range.bottom < boxes.calendar.top);
     assert.ok(boxes.title.right < 1080);
   } finally { await browser.close(); }
+});
+
+// Instagram draws `1/2` over an open post with several images and an album icon over its tile in the profile grid:
+// together this box of the first image, measured on an iPhone on 2026-12-29.
+test('no week of a two-image post puts its header under what Instagram draws over the top right', async () => {
+  const covered = { left: 900, top: 36, bottom: 188 };
+  const page = await (await openBrowser()).newPage({ viewport: { width: 2160, height: 1440 } });
+  try {
+    for (const kind of ['badaro', 'dormitory'] as const) {
+      const data = weeklyDesignData(kind, 'repost');
+      const info = { place: '열두글자까지넣는식당위치', sections: {} };
+      await page.setContent(await weeklyHtml({ ...data.pages[0]!, info }, '2026-10-28', data.menuChanges, true));
+      await prepareForEvaluate(page);
+      await page.evaluate(layoutWeekly);
+      const weeks = Array.from({ length: 52 * 6 }, (_, index) => addDays('2026-01-05', index * 7)).map(monday => `${shortDate(monday)} ~ ${shortDate(addDays(monday, 6))}`);
+      const layout = await page.evaluate(ranges => {
+        const range = document.querySelector('.range')!, rights = ranges.map(text => { range.textContent = text; return range.getBoundingClientRect().right; });
+        const box = ({ left, right, top, bottom }: DOMRect) => ({ left, right, top, bottom });
+        return { widest: Math.max(...rights), others: [...document.querySelectorAll('h1, .restaurant-info, .weekday')].map(node => box(node.getBoundingClientRect())) };
+      }, weeks);
+      assert.ok(layout.widest < covered.left, `${kind}: the longest range ends at ${layout.widest}`);
+      for (const box of layout.others) assert.ok(box.right < covered.left || box.top > covered.bottom || box.bottom < covered.top, JSON.stringify(box));
+    }
+  } finally { await page.close(); }
 });
 
 test('weekly font grouping minimizes day-weighted shrinkage with deterministic ties', async () => {
@@ -410,8 +429,7 @@ test('replacement uses completion-colored trailing dots while preserving origina
               position: dot.position, gap: parseFloat(dot.marginLeft) } };
         };
         return {
-          notice: getComputedStyle(document.querySelector('.update-notice')!).color,
-          noticeStyle: getComputedStyle(document.querySelector('.update-notice')!).fontStyle,
+          mark: getComputedStyle(document.querySelector('.status svg')!).color,
           range: getComputedStyle(document.querySelector('.range')!).color,
           rangeStyle: getComputedStyle(document.querySelector('.range')!).fontStyle,
           changed: [...document.querySelectorAll('.changed-menu')].map(menuStyle),
@@ -419,19 +437,17 @@ test('replacement uses completion-colored trailing dots while preserving origina
           normal: [...document.querySelectorAll('.menu p:not(.changed-menu):not(.empty)')].map(menuStyle),
         };
       });
-      assert.equal(styles.notice, complete ? 'rgb(34, 197, 94)' : 'rgb(255, 95, 95)');
-      assert.equal(styles.noticeStyle, 'normal');
+      assert.equal(styles.mark, complete ? 'rgb(34, 197, 94)' : 'rgb(255, 194, 46)');
       assert.equal(styles.range, 'rgb(47, 111, 208)');
       assert.equal(styles.rangeStyle, 'normal');
       assert.ok(styles.changed.length > 1);
       styles.changed.forEach(item => {
         assert.equal(item.fontStyle, 'normal');
         assert.equal(item.color, item.expectedColor);
-        assert.notEqual(item.color, styles.notice);
         assert.equal(item.background, 'rgba(0, 0, 0, 0)');
         assert.match(item.font, /Meal/);
         assert.equal(item.dot.content, '""');
-        assert.equal(item.dot.color, styles.notice);
+        assert.equal(item.dot.color, complete ? 'rgb(34, 197, 94)' : 'rgb(255, 95, 95)');
         assert.ok(parseFloat(item.dot.width) > 0);
         assert.equal(item.dot.width, item.dot.height);
         assert.equal(item.dot.radius, '50%');
@@ -464,7 +480,7 @@ test('larger green dots preserve menu font groups, wrapping and row heights', as
     const page = await browser.newPage();
     for (const kind of designKinds) for (const scenario of ['repost', 'repost-long'] as const) {
       const data = weeklyDesignData(kind, scenario);
-      const html = await weeklyHtml(data.pages[0]!, data.updatedOn, data.menuChanges, data.updatedKinds);
+      const html = await weeklyHtml(data.pages[0]!, data.updatedOn, data.menuChanges);
       const measure = async (diameter: number | null) => {
         await page.setContent(html);
         await page.addStyleTag({ content: diameter === null ? '.sheet .changed-menu.changed-menu .menu-end::after { content: none; }'
@@ -486,39 +502,22 @@ test('larger green dots preserve menu font groups, wrapping and row heights', as
   } finally { await browser.close(); }
 });
 
-test('combined images share accurate per-restaurant completion notices, including mixed states', async () => {
+test('every image states whether its table is complete, and a completing repost since when', async () => {
   const cases = weeklyCompletionDesignCases();
-  const expected = [
-    ['combined-snack-full-teacher-full-snack', '학식 식단표 완성됨', ['true']],
-    ['combined-snack-partial-teacher-full-snack', '학식 식단표 업데이트됨', ['false']],
-    ['combined-snack-full-teacher-full-teacher', '교직원식당 식단표 완성됨', ['true']],
-    ['combined-snack-full-teacher-partial-teacher', '교직원식당 식단표 업데이트됨', ['false']],
-    ['combined-snack-full-teacher-full-snack-teacher', '학식&교직원식당 식단표 완성됨', ['true']],
-    ['combined-snack-partial-teacher-partial-snack-teacher', '학식&교직원식당 식단표 업데이트됨', ['false']],
-    ['combined-snack-full-teacher-partial-snack-teacher', '학식 식단표 완성됨 · 교직원식당 식단표 업데이트됨', ['true', 'false']],
-    ['combined-snack-partial-teacher-full-snack-teacher', '학식 식단표 업데이트됨 · 교직원식당 식단표 완성됨', ['false', 'true']],
-  ] as const;
-  for (const [id, notice, states] of expected) {
-    const data = cases.find(scenario => scenario.id === id)!.data;
-    const completion = weeklyCompletion(data.pages, data.monday);
-    const texts: string[] = [];
-    for (const page of data.pages) {
-      const $ = load(await weeklyHtml(page, data.updatedOn, data.menuChanges, data.updatedKinds, completion));
-      texts.push($('.update-notice').text());
-      assert.equal($('.completion-check').length, completion[page.kind] ? 1 : 0);
-      assert.deepEqual($('.notice-status').map((_, element) => $(element).attr('data-complete')).get(), [...states]);
-      assert.equal($('.update-notice').attr('data-complete'), String(states.every(state => state === 'true')));
-    }
-    assert.deepEqual(texts, Array(2).fill(`10/29(목)에 ${notice}`));
-  }
-  for (const id of ['combined-snack-full-teacher-partial-force', 'combined-snack-full-teacher-partial-legacy']) {
-    const data = cases.find(scenario => scenario.id === id)!.data;
-    const completion = weeklyCompletion(data.pages, data.monday);
-    for (const page of data.pages) {
-      const $ = load(await weeklyHtml(page, data.updatedOn, data.menuChanges, data.updatedKinds, completion));
-      assert.equal($('.update-notice').text(), `10/29(목)에 식단표 ${completion[page.kind] ? '완성됨' : '업데이트됨'}`);
-      assert.equal($('.changed-menu').length, 0);
-    }
+  for (const kind of designKinds) for (const [scenario, complete, changed] of [
+    ['partial-repost', false, true], ['complete-repost', true, true],
+    ['force-complete', true, false], ['force-incomplete', false, false],
+    ['legacy-complete', true, false], ['legacy-incomplete', false, false],
+    ['initial-complete', true, false], ['initial-incomplete', false, false],
+  ] as const) {
+    const { data } = cases.find(item => item.id === `${kind}-${scenario}`)!;
+    const isComplete = isWeeklyPageComplete(data.pages[0]!, data.monday);
+    const $ = load(await weeklyHtml(data.pages[0]!, data.updatedOn, data.menuChanges, isComplete));
+    assert.equal($('.status').text(), !complete ? 'Pending' : scenario.startsWith('initial') ? 'Complete' : 'Updated 10/29', `${kind}: ${scenario}`);
+    assert.deepEqual([$('.status.complete svg').length, $('.status.pending svg').length], complete ? [1, 0] : [0, 1], `${kind}: ${scenario}`);
+    assert.doesNotMatch($('header').text(), /완성|업데이트/, 'the header carries no sentence');
+    assert.equal(load(await weeklyHtml(data.pages[0]!, data.updatedOn, data.menuChanges, isComplete, false))('.status').length, 0, 'the operator can switch it off');
+    assert.equal($('.changed-menu').length > 0, changed, `${kind}: ${scenario} dots`);
   }
 });
 

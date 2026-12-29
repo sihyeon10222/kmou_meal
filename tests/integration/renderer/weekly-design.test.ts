@@ -42,8 +42,8 @@ test('all four restaurants keep balanced margins and shared meal rows in every d
         };
         const title = document.querySelector('h1')!;
         const date = document.querySelector('.range')!;
-        const check = document.querySelector('.completion-check');
-        const notice = document.querySelector('.update-notice');
+        const status = document.querySelector('.status')!;
+        const mark = status.querySelector('svg')!;
         const days = [...document.querySelectorAll('.day')].map(day => ({ ...rect(day),
           cells: [...day.querySelectorAll('.cell')].map(cell => {
             const menu = cell.querySelector<HTMLElement>('.menu')!;
@@ -55,7 +55,7 @@ test('all four restaurants keep balanced margins and shared meal rows in every d
               emptyColor: cell.querySelector('.empty') ? getComputedStyle(cell.querySelector('.empty')!).color : null,
               mode: (cell as HTMLElement).dataset.fontMode,
               cap: Number((cell as HTMLElement).dataset.fontCap),
-              itemFonts: [...menu.querySelectorAll('p:not(.empty)')].map(item => parseFloat(getComputedStyle(item).fontSize)),
+              itemFonts: [...menu.querySelectorAll('p:not(.empty, .notice)')].map(item => parseFloat(getComputedStyle(item).fontSize)),
               font: parseFloat(getComputedStyle(menu).fontSize), color: getComputedStyle(menu).color,
               line: parseFloat(getComputedStyle(menu).lineHeight), spacing: getComputedStyle(menu).letterSpacing,
               background: style.backgroundColor, padding: [style.paddingTop, style.paddingRight, style.paddingBottom, style.paddingLeft],
@@ -80,31 +80,35 @@ test('all four restaurants keep balanced margins and shared meal rows in every d
           }),
         }));
         return { title: ink(title), titleBox: rect(title), date: rect(date), dateInk: ink(date), dateColor: getComputedStyle(date).color,
-          check: check ? rect(check) : null, complete: document.querySelector<HTMLElement>('.sheet')!.dataset.complete,
-          headingBottom: Math.max(ink(title).bottom, ink(date).bottom), notice: notice ? ink(notice) : null,
+          status: rect(status), statusText: status.textContent, pending: status.classList.contains('pending'), mark: rect(mark),
+          dateFont: parseFloat(getComputedStyle(date).fontSize), complete: document.querySelector<HTMLElement>('.sheet')!.dataset.complete,
+          headingBottom: Math.max(ink(title).bottom, ink(date).bottom),
           surfaces: [...document.querySelectorAll('.meal-surface')].map(node => ({ ...rect(node), color: getComputedStyle(node).backgroundColor,
             wave: rect(node.querySelector('.wave')!), waveColor: getComputedStyle(node.querySelector('.wave')!).fill, blur: getComputedStyle(node).backdropFilter, shadow: getComputedStyle(node).boxShadow, radius: getComputedStyle(node).borderRadius })),
           weekday: ink(document.querySelector('.weekday')!), weekdays: [...document.querySelectorAll('.weekday')].map(node => node.textContent), sheet: rect(document.querySelector('.sheet')!), calendar: rect(document.querySelector('.calendar')!), days };
       });
       const close = (actual: number, expected: number, label: string) => assert.ok(Math.abs(actual - expected) <= 1, `${label}: ${actual} vs ${expected}`);
-      close(layout.title.top, 64, 'visible title top');
-      close(layout.title.left, 64, 'visible title left');
+      close(layout.title.top, 40, 'visible title top');
+      close(layout.title.left, layout.title.top, 'the same margin beside the title as above it');
+      // Measured on the cell: an empty notice shifts its menu box to centre the painted text.
+      close(layout.title.left, layout.days[0]!.cells[0]!.left + 16, 'and the one of the menus');
       close(layout.calendar.left, 24, 'table left');
       close(layout.sheet.width - layout.calendar.right, 24, 'table right');
       close(layout.sheet.height - layout.calendar.bottom, 0, 'the last band reaches the bottom edge');
-      close(layout.dateInk.left - layout.title.right, layout.title.left, 'visible name/date gap matches left margin');
+      close(layout.dateInk.left - layout.title.right, 64, 'visible name/date gap');
       close((layout.dateInk.top + layout.dateInk.bottom) / 2, (layout.title.top + layout.title.bottom) / 2, 'date ink vertically centred on the title ink');
       assert.equal(layout.dateColor, 'rgb(47, 111, 208)');
-      assert.equal(Boolean(layout.check), layout.complete === 'true');
-      if (layout.check) {
-        close(layout.check.width, 48, 'completion check width');
-        close(layout.check.height, 48, 'completion check height');
-        close(layout.check.left - layout.dateInk.right, layout.dateInk.left - layout.title.right, 'date/check visible gap matches name/date gap');
-        close((layout.check.top + layout.check.bottom) / 2, (layout.dateInk.top + layout.dateInk.bottom) / 2, 'date/check ink centers');
-      }
-      close(layout.weekday.top - layout.headingBottom, 56, 'header/weekday visible gap is identical on reposts');
+      const complete = layout.complete === 'true';
+      assert.equal(layout.statusText, !complete ? 'Pending' : data.updatedOn ? 'Updated 10/8' : 'Complete');
+      assert.equal(layout.pending, !complete, 'its colours follow');
+      close(layout.status.height, 40, 'the status is a chip like the place');
+      close((layout.mark.top + layout.mark.bottom) / 2, (layout.status.top + layout.status.bottom) / 2, 'its mark is centred');
+      close(layout.status.left, 40, 'the status stands under the name');
+      assert.ok(layout.status.top >= layout.headingBottom + 14 && layout.status.bottom <= layout.weekday.top - 14, 'between the title and the weekdays');
+      assert.equal(layout.dateFont, 64);
+      close(layout.weekday.top - layout.headingBottom, 86, 'header/weekday visible gap is identical on reposts');
       assert.deepEqual(layout.weekdays, ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].slice(0, layout.days.length));
-      close(layout.days[0]!.cells[0]!.top - layout.weekday.bottom, 50, 'weekday/first band gap');
+      close(layout.days[0]!.cells[0]!.top - layout.weekday.bottom, 52, 'weekday/first band gap');
       assert.equal(layout.surfaces.length, layout.days[0]!.cells.length);
       layout.surfaces.forEach((surface, index) => {
         const first = layout.days[0]!.cells[index]!;
@@ -121,12 +125,6 @@ test('all four restaurants keep balanced margins and shared meal rows in every d
           ? ['rgb(230, 242, 255)', 'rgb(207, 230, 255)', 'rgb(184, 218, 252)', 'rgb(159, 203, 248)'][index]
           : ['rgb(217, 236, 255)', 'rgb(169, 210, 251)', 'rgb(29, 79, 159)'][index]);
       });
-      assert.equal(Boolean(layout.notice), Boolean(data.updatedOn));
-      if (layout.notice) {
-        assert.ok(layout.notice.top >= layout.headingBottom);
-        assert.ok(layout.notice.bottom <= layout.weekday.top);
-        close(layout.notice.top - layout.headingBottom, layout.weekday.top - layout.notice.bottom, 'notice fits centrally inside existing gap');
-      }
       for (let row = 0; row < layout.days[0]!.cells.length; row++) {
         const populated = layout.days.map(day => day.cells[row]!).filter(cell => !cell.emptyFont);
         const sizes = [...new Set(populated.map(cell => cell.font))].sort((a, b) => a - b);
@@ -150,14 +148,14 @@ test('all four restaurants keep balanced margins and shared meal rows in every d
           close(cell.line, cell.font * 1.4, 'menu line height');
           assert.equal(cell.spacing, 'normal');
           assert.equal(cell.color, kind !== 'snack' && row === 2 ? 'rgb(255, 255, 255)' : 'rgb(14, 42, 92)');
-          assert.deepEqual(cell.padding, ['30px', '16px', '34px', '16px']);
-          if (!cell.emptyFont) close(cell.menu.top - cell.top, 30, 'menu top alignment without a reserved heading row');
+          assert.deepEqual(cell.padding, ['34px', '16px', '38px', '16px']);
+          if (!cell.emptyFont) close(cell.menu.top - cell.top, 34, 'menu top alignment without a reserved heading row');
           if (cell.heading) {
             close((cell.heading.top + cell.heading.bottom) / 2, cell.top - 11, 'pill centred on the wave midline');
-            close(cell.heading.height, 34, 'feed pill height');
+            close(cell.heading.height, 42, 'feed pill height');
             assert.ok(cell.heading.bottom < cell.menu.top);
           }
-          assert.ok(cell.bottom - cell.menu.bottom >= 34 - 0.1, 'bottom padding clears the next pill');
+          assert.ok(cell.bottom - cell.menu.bottom >= 38 - 0.1, 'bottom padding clears the next pill');
           if (!cell.emptyFont) {
             assert.ok(cell.menu.left - cell.left >= 16 - 0.1);
             assert.ok(cell.right - cell.menu.right >= 16 - 0.1);

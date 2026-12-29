@@ -1,25 +1,23 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { weeklyRange } from '../../../../src/domain/dates.js';
+import { mondayOf, weeklyRange } from '../../../../src/domain/dates.js';
 import { weeklyCaption } from '../../../../src/services/weekly/caption.js';
 import { createWeeklyFetcher } from '../../../../src/services/weekly/fetch.js';
-import type { WeeklyData, WeeklyKind } from '../../../../src/domain/weekly.js';
+import { WEEKLY_KINDS, type WeeklyData, type WeeklyKind } from '../../../../src/domain/weekly.js';
 import { runWeekly, type WeeklyDependencies } from '../../../../src/services/weekly/run.js';
 import { postWeekly as postWeeklyRaw, publishedWeekly } from '../../../../src/services/weekly/post.js';
 import type { WeeklyRecord } from '../../../../src/domain/publishing.js';
 import { coopMenu, emptyCoop } from '../../../helpers/menus.js';
-import { publishableWeekly, weeklyMenuHash, prepareWeekly, hasFutureAddition, menuSnapshot } from '../../../../src/services/weekly/snapshot.js';
+import { weeklyMenuHash, prepareWeekly, hasFutureAddition, menuSnapshot } from '../../../../src/services/weekly/snapshot.js';
 import { notifyWeeklyReplacements } from '../../../../src/services/weekly/notifications.js';
 import { fastMenuRetries } from '../../../helpers/menu-retries.js';
 
 const today = '2026-09-20';
 const range = weeklyRange('2026-09-20');
-function data(kind: WeeklyKind = 'combined'): WeeklyData {
-  const page = (pageKind: WeeklyData['pages'][number]['kind']) => ({ kind: pageKind, days: [
+function data(kind: WeeklyKind = 'dormitory'): WeeklyData {
+  return { kind, week: range.week, monday: range.monday, caption: 'caption', pages: [{ kind, days: [
     { date: range.monday, sections: [{ key: 'lunch', label: 'Lunch', items: ['비빔밥'] }] },
-  ] });
-  return { kind, week: range.week, monday: range.monday,
-    pages: kind === 'combined' ? [page('snack'), page('teacher')] : [page(kind)], caption: 'caption' };
+  ] }] };
 }
 async function runWeeklyAt(...args: Parameters<typeof runWeekly>) {
   const [targetRange, kind, preview, force, deps, date = today] = args;
@@ -44,6 +42,7 @@ test('current week Monday–Saturday, following week Sunday, and ISO boundaries'
   }
   assert.equal(weeklyRange('2026-09-27').monday, '2026-09-28');
   assert.equal(weeklyRange('2026-09-28').monday, '2026-09-28');
+  assert.deepEqual(['2026-12-28', '2026-12-31', '2027-01-03', '2027-01-04'].map(mondayOf), ['2026-12-28', '2026-12-28', '2026-12-28', '2027-01-04'], 'the calendar week keeps its Sunday');
   assert.equal(weeklyRange('2026-12-31').week, '2026-W53');
   assert.equal(weeklyRange('2026-12-27').week, '2026-W53');
   assert.equal(weeklyRange('2027-01-03').week, '2027-W01');
@@ -53,9 +52,10 @@ test('current week Monday–Saturday, following week Sunday, and ISO boundaries'
 });
 test('captions omit the weekly date introduction and retain kind hashtags', () => {
   const notice = "학교 측에서 아직 식단을 올리지 않은 날은 '학교 업데이트 전'으로 표시됩니다. 식단이 올라오면 식단표를 다시 올립니다.";
-  assert.equal(weeklyCaption('dormitory', range.dates), `${notice}\n\n#해양대학교 #해양대기숙사`);
-  assert.equal(weeklyCaption('combined', range.dates.slice(0, 5)), `${notice}\n\n#해양대학교 #해양대학식 #해양대교직원식당`);
-  assert.equal(weeklyCaption('badaro', weeklyRange('2026-12-27').dates), `${notice}\n\n#해양대학교 #해양대승선생활관`);
+  assert.equal(weeklyCaption('dormitory'), `${notice}\n\n#해양대학교 #해양대기숙사`);
+  assert.equal(weeklyCaption('snack'), `${notice}\n\n#해양대학교 #해양대학식`);
+  assert.equal(weeklyCaption('teacher'), `${notice}\n\n#해양대학교 #해양대교직원식당`);
+  assert.equal(weeklyCaption('badaro'), `${notice}\n\n#해양대학교 #해양대승선생활관`);
 });
 test('weekly fetch preserves all cells, uses 5/7 days and shares coop responses', async () => {
   const calls: string[] = [];
@@ -64,25 +64,27 @@ test('weekly fetch preserves all cells, uses 5/7 days and shares coop responses'
     badaro: async date => { calls.push(`b:${date}`); return { date: String(date), breakfast: ['승선 조식'], lunch: ['승선 중식'], dinner: ['승선 석식'] }; },
     coop: async date => { calls.push(`c:${date}`); return date === range.monday ? emptyCoop : coopMenu; },
   });
-  const combined = await fetcher('combined', range);
-  const [snack, teacher] = combined.pages;
+  // Both feeds are fetched at once, as in a run, yet each school day is requested once.
+  const [snackData, teacherData] = await Promise.all([fetcher('snack', range), fetcher('teacher', range)]);
+  const [snack, teacher] = [snackData.pages[0], teacherData.pages[0]];
   const dorm = (await fetcher('dormitory', range)).pages[0]!;
   const badaro = (await fetcher('badaro', range)).pages[0]!;
   assert.equal(calls.filter(call => call.startsWith('c:')).length, 5);
   assert.equal(calls.filter(call => call.startsWith('d:')).length, 7);
   assert.equal(calls.filter(call => call.startsWith('b:')).length, 7);
-  assert.deepEqual(combined.pages.map(page => page.kind), ['snack', 'teacher']);
-  assert.equal(teacher!.days.length, 5); assert.equal(dorm.days.length, 7);
+  assert.deepEqual([snackData, teacherData].map(item => [item.kind, item.pages.map(page => page.kind)]), [['snack', ['snack']], ['teacher', ['teacher']]]);
+  assert.equal(snack!.days.length, 5); assert.equal(teacher!.days.length, 5); assert.equal(dorm.days.length, 7);
   assert.deepEqual(teacher!.days[0]!.sections.map(section => section.label), ['Breakfast', 'Lunch', 'Dinner']);
   assert.deepEqual(snack!.days[0]!.sections.map(section => section.key), ['western', 'ramen', 'snack', 'set-meal']);
   assert.deepEqual(snack!.days[0]!.sections.map(section => section.label), ['양식코너', '라면코너', '분식코너', '정식']);
   assert.deepEqual(snack!.days[1]!.sections.map(section => section.items), [coopMenu.snackCorner.western, coopMenu.snackCorner.ramen, coopMenu.snackCorner.snack, coopMenu.snackCorner.setMeal]);
+  assert.deepEqual(teacher!.days[1]!.sections.map(section => section.items), [coopMenu.staffRestaurant.breakfast, coopMenu.staffRestaurant.lunch, coopMenu.staffRestaurant.dinner]);
   assert.deepEqual(badaro.days[0]!.sections[0]!.items, ['승선 조식']);
   assert.ok(dorm.days.every(day => day.sections.length === 3 && day.sections.every(section => !section.items.length)));
 });
 test('old two-corner snapshots use the latest four-corner menus for every date', async () => {
   const fetcher = createWeeklyFetcher({ dormitory: async () => null, badaro: async () => null, coop: async () => coopMenu });
-  const data = await fetcher('combined', range);
+  const data = await fetcher('snack', range);
   const previous = structuredClone(data.pages);
   previous[0]!.days.forEach(day => { day.sections = day.sections.slice(2); });
   const prepared = prepareWeekly(data, previous, range.monday, true);
@@ -92,7 +94,8 @@ test('old two-corner snapshots use the latest four-corner menus for every date',
 });
 test('API errors propagate instead of becoming empty menu data', async () => {
   const fetcher = createWeeklyFetcher({ badaro: async () => { throw new Error('badaro network'); }, dormitory: async () => { throw new Error('network'); }, coop: async () => { throw new Error('parser'); } });
-  await assert.rejects(fetcher('combined', range), /parser/);
+  await assert.rejects(fetcher('snack', range), /parser/);
+  await assert.rejects(fetcher('teacher', range), /parser/);
   await assert.rejects(fetcher('badaro', range), /badaro network/);
   await assert.rejects(fetcher('dormitory', range), /network/);
 });
@@ -118,14 +121,17 @@ test('fetches the dormitory and Badaro weeks once each while keeping per-date me
   assert.deepEqual(requested, ['badaro', 'dorm']);
 });
 
-test('a failed snack bar fetch is not cached, so the same run can fetch again', async () => {
+test('a failed coop fetch fails both of its feeds but is not cached, so the same run can fetch again', async () => {
   let calls = 0;
   const fetcher = createWeeklyFetcher({
     badaro: async () => null, dormitory: async () => null,
     coop: async () => { if (++calls === 1) throw new Error('network'); return coopMenu; },
   });
-  await assert.rejects(fetcher('combined', range), /network/);
-  assert.equal((await fetcher('combined', range)).pages[0]!.days.length, 5);
+  const both = await Promise.allSettled([fetcher('snack', range), fetcher('teacher', range)]);
+  assert.deepEqual(both.map(result => result.status), ['rejected', 'rejected']);
+  assert.equal(calls, 1);
+  assert.equal((await fetcher('snack', range)).pages[0]!.days.length, 5);
+  assert.equal((await fetcher('teacher', range)).pages[0]!.days.length, 5);
   assert.equal(calls, 6);
 });
 
@@ -139,8 +145,9 @@ test('a persistent school outage fails instead of publishing empty or stale menu
   deps.render = async () => assert.fail('조회 실패 후 렌더 금지');
   deps.post = async () => assert.fail('조회 실패 후 게시 금지');
   const results = await runWeeklyAt(range, 'all', false, false, deps);
-  assert.deepEqual(results.map(result => result.status), ['failed', 'failed', 'failed']);
+  assert.deepEqual(results.map(result => result.status), ['failed', 'failed', 'failed', 'failed']);
   assert.ok(results.every(result => /2026-09-21.*UND_ERR_CONNECT_TIMEOUT.*총 5회/.test(result.error!)));
+  // Five attempts per school page: each residence's, and the one the snack corner and staff restaurant share.
   assert.equal(requests.mock.callCount(), 15);
 });
 function runDeps(events: string[]): WeeklyDependencies {
@@ -153,64 +160,140 @@ function runDeps(events: string[]): WeeklyDependencies {
 }
 test('sequential feed order, normal dedup and force override', async () => {
   const events: string[] = []; const deps = runDeps(events);
-  deps.published = async (_, kind) => kind === 'combined' ? oldRecord(kind) : undefined;
+  deps.published = async (_, kind) => kind === 'snack' ? oldRecord(kind) : undefined;
   const results = await runWeeklyAt(range, 'all', false, false, deps);
-  assert.deepEqual(results.map(result => result.kind), ['badaro', 'combined', 'dormitory']);
-  assert.deepEqual(results.map(result => result.status), ['published', 'skipped', 'published']);
-  assert.deepEqual(events.filter(value => value.startsWith('post:')), ['post:badaro', 'post:dormitory']);
+  assert.deepEqual(results.map(result => result.kind), ['teacher', 'snack', 'badaro', 'dormitory'], 'the profile shows them the other way round');
+  assert.deepEqual(results.map(result => result.status), ['published', 'skipped', 'published', 'published']);
+  assert.deepEqual(events.filter(value => value.startsWith('post:')), ['post:teacher', 'post:badaro', 'post:dormitory']);
   events.length = 0;
-  await runWeeklyAt(range, 'combined', false, true, deps);
-  assert.deepEqual(events, ['fetch:combined', 'render:combined', 'post:combined']);
+  await runWeeklyAt(range, 'snack', false, true, deps);
+  assert.deepEqual(events, ['fetch:snack', 'render:snack', 'post:snack']);
 });
-test('a vacation week posts nothing, even with force; preview and semester weeks are unaffected', async () => {
-  const events: string[] = []; const deps = runDeps(events);
-  deps.published = deps.post = async () => { throw new Error('must not call'); };
-  deps.semester = async target => { events.push(`semester:${target.week}`); return { inTerm: false, note: '학기 2026-09-01~2026-12-21' }; };
-  const results = await runWeeklyAt(range, 'all', false, true, deps);
-  assert.deepEqual(events, [`semester:${range.week}`]);
-  assert.ok(results.every(result => result.status === 'skipped' && result.vacation === '학기 2026-09-01~2026-12-21'));
-  events.length = 0;
-  assert.equal((await runWeeklyAt(range, 'all', true, false, deps)).length, 3);
-  assert.ok(!events.some(event => event.startsWith('semester:')), 'preview never asks');
+/** The semester ended on 2026-12-21; 1/1 is a holiday. */
+const vacationLookup = { holidays: new Map([['2027-01-01', '신정']]), terms: [{ start: '2026-09-01', end: '2026-12-21' }], semester: '학기 2026-09-01~2026-12-21' };
+const vacationWeek = weeklyRange('2027-01-04');
+type CoopMenus = Partial<Record<'snack' | 'teacher', Record<string, string>>>;
+/** A vacation week of one coop restaurant, with one lunch per date. */
+const coopWeek = (kind: WeeklyKind, menus: CoopMenus): WeeklyData => ({
+  kind, week: vacationWeek.week, monday: vacationWeek.monday, caption: '',
+  pages: [{ kind, days: vacationWeek.dates.slice(0, 5).map(date => {
+    const menu = menus[kind as 'snack' | 'teacher']?.[date];
+    return { date, sections: [{ key: 'lunch', label: 'Lunch', items: menu ? [menu] : [] }] };
+  }) }],
+});
+test('in a vacation week each restaurant waits for its own menu and is replaced on its own', async () => {
+  const s = services();
+  const posts: { tag: string; caption: string; images: number }[] = [];
+  s.instagram.publishFeed = async (urls, caption, onContainer, beforePublish) => {
+    posts.push({ tag: caption.split(' ').at(-1)!, caption, images: urls.length });
+    await onContainer('container'); await beforePublish(); return `media-${posts.length}`;
+  };
+  let menus: CoopMenus = {};
+  const rendered = new Map<WeeklyKind, WeeklyData>();
+  const run = async (day: string, force = false) => {
+    const results = await Promise.all((['snack', 'teacher'] as const).map(kind => runWeeklyAt(vacationWeek, kind, false, force, {
+      fetch: async current => coopWeek(current, menus),
+      holidays: async () => vacationLookup,
+      published: (week, current) => publishedWeekly(s.storage, week, current),
+      render: async value => { rendered.set(value.kind, value); return { images: [`${value.kind}.jpg`] }; },
+      post: (value, images, forced) => postWeeklyRaw(value, images, forced, s.storage, s.instagram, async () => {}, day),
+    }, day)));
+    return results.map(([result]) => result!);
+  };
+  const statuses = async (day: string, force = false) => (await run(day, force)).map(result => result.status);
 
-  const open = runDeps(events);
-  open.published = async () => undefined;
-  open.semester = async () => ({ inTerm: true, note: '' });
-  const posted = await runWeeklyAt(range, 'combined', false, false, open);
-  assert.equal(posted[0]!.status, 'published');
+  const [monday, tuesday, wednesday, thursday, friday] = vacationWeek.dates as [string, string, string, string, string];
+  for (const force of [false, true]) {
+    const sunday = await run('2027-01-03', force);
+    assert.deepEqual(sunday.map(result => [result.status, result.vacation]), Array(2).fill(['skipped', vacationLookup.semester]), 'a blank week is never posted');
+  }
+  assert.equal(rendered.size, 0);
+
+  menus = { snack: { [monday]: '우동', [tuesday]: '라멘', [wednesday]: '쌀국수' } };
+  assert.deepEqual(await statuses(monday), ['published', 'skipped'], 'only the open restaurant is posted');
+  assert.equal(rendered.get('snack')!.updatedOn, undefined);
+  assert.deepEqual(rendered.get('snack')!.pages[0]!.days.map(day => [day.closure, day.vacation]).at(3), [undefined, true]);
+  assert.deepEqual(posts, [{ tag: '#해양대학식', images: 1,
+    caption: "방학 중 식단표입니다. 식단이 없는 날은 '등록된 식단 없음'으로 표시됩니다. 식단이 새로 올라오면 식단표를 다시 올립니다.\n\n#해양대학교 #해양대학식" }]);
+
+  // `미운영` closes a restaurant; it is not a menu to post.
+  menus = { snack: { ...menus.snack, [thursday]: '미운영' }, teacher: { [thursday]: '미운영' } };
+  assert.deepEqual(await statuses(monday), ['skipped', 'skipped']);
+
+  menus = { snack: menus.snack!, teacher: { [wednesday]: '백반' } };
+  assert.deepEqual(await statuses(tuesday), ['skipped', 'published'], 'the other post stays as it is');
+  assert.deepEqual([posts.length, posts[1]!.tag, posts[1]!.images], [2, '#해양대교직원식당', 1]);
+  assert.doesNotMatch(posts[1]!.caption, /재업로드/, 'a restaurant that opens later gets a first post, not a republished one');
+
+  menus = { snack: menus.snack!, teacher: { ...menus.teacher, [friday]: '비빔밥' } };
+  const replaced = await run(wednesday);
+  assert.deepEqual(replaced.map(result => [result.status, result.replacedMediaId]), [['skipped', undefined], ['replaced', 'media-2']]);
+  assert.match(posts[2]!.caption, /^1\/6 \(수\)에 .*\n\n방학 중 식단표입니다\..*#해양대교직원식당$/s);
+  assert.deepEqual(await statuses(thursday), ['skipped', 'skipped']);
+  assert.equal(posts.length, 3);
+});
+test('a vacation week whose menus are already over is not posted for the first time', async () => {
+  const events: string[] = []; const deps = runDeps(events);
+  deps.holidays = async () => vacationLookup;
+  deps.fetch = async kind => coopWeek(kind, { snack: { '2027-01-04': '우동', '2027-01-05': '라멘' } });
+  const [late] = await runWeeklyAt(vacationWeek, 'snack', false, false, deps, '2027-01-05');
+  assert.deepEqual([late!.status, late!.vacation], ['skipped', vacationLookup.semester]);
+  assert.deepEqual(events, ['lookup:snack'], 'nothing is rendered or posted');
+  const preview = await runWeeklyAt(vacationWeek, 'all', true, false, deps, '2027-01-05');
+  assert.deepEqual(preview.map(result => result.status), Array(4).fill('preview'), 'a preview always renders, open or closed');
+});
+test('a menu added after the vacation began replaces the last semester week', async () => {
+  // 2026-12-24: the dormitory stayed open during the vacation and added menus to the week of 12/21.
+  const lastWeek = weeklyRange('2026-12-21');
+  const page = (menus: Record<string, string[]>) => [{ kind: 'dormitory' as const, days: lastWeek.dates.map(date => (
+    { date, sections: [{ key: 'lunch' as const, label: 'Lunch', items: menus[date] ?? [] }] })) }];
+  const events: string[] = []; const deps = runDeps(events);
+  let rendered: WeeklyData | undefined;
+  deps.holidays = async () => vacationLookup;
+  deps.render = async value => { rendered = value; return { images: ['image.jpg'] }; };
+  deps.fetch = async () => ({ kind: 'dormitory', week: lastWeek.week, monday: lastWeek.monday, caption: '', pages: page({ '2026-12-21': ['잔치국수'], '2026-12-25': ['볶음밥'] }) });
+  deps.published = async () => ({ ...oldRecord('dormitory'), week: lastWeek.week, menuSnapshot: page({ '2026-12-21': ['잔치국수'] }) });
+  await runWeeklyAt(lastWeek, 'dormitory', false, false, deps, '2026-12-24');
+  assert.deepEqual(events, ['post:dormitory']);
+  assert.equal(rendered!.updatedOn, '2026-12-24');
+  assert.match(rendered!.caption, /학교 업데이트 전/, 'a week with a semester day keeps the semester caption');
+  // Before the vacation the same week is posted for every restaurant, blank or not.
+  deps.published = async () => undefined;
+  deps.fetch = async () => ({ kind: 'badaro', week: lastWeek.week, monday: lastWeek.monday, caption: '', pages: [{ ...page({})[0]!, kind: 'badaro' }] });
+  assert.equal((await runWeeklyAt(lastWeek, 'badaro', false, false, deps, '2026-12-20'))[0]!.status, 'published');
 });
 test('preview never initializes posting or dedup storage, even with force', async () => {
   const events: string[] = []; const deps = runDeps(events);
   deps.published = deps.post = async () => { throw new Error('must not call'); };
   const results = await runWeeklyAt(range, 'all', true, true, deps);
-  assert.equal(results.length, 3);
+  assert.equal(results.length, 4);
 });
 test('failed feed does not stop later feeds; rerun skips published kinds', async () => {
   const events: string[] = []; const deps = runDeps(events);
   const published = new Map<WeeklyKind, WeeklyRecord>();
-  let badaroReady = false;
+  let teacherReady = false;
   deps.published = async (_, kind) => published.get(kind);
   deps.post = async value => {
     events.push(`post:${value.kind}`);
-    if (value.kind === 'badaro' && !badaroReady) throw new Error('failed');
+    if (value.kind === 'teacher' && !teacherReady) throw new Error('failed');
     published.set(value.kind, { ...oldRecord(value.kind, 'id'), menuHash: weeklyMenuHash(value), menuSnapshot: structuredClone(value.pages) });
     return { mediaId: 'id', skipped: false };
   };
   const first = await runWeeklyAt(range, 'all', false, false, deps);
-  assert.deepEqual(first.map(result => result.status), ['failed', 'published', 'published']);
+  assert.deepEqual(first.map(result => result.status), ['failed', 'published', 'published', 'published']);
   events.length = 0;
-  badaroReady = true;
+  teacherReady = true;
   const second = await runWeeklyAt(range, 'all', false, false, deps);
-  assert.deepEqual(second.map(result => result.status), ['published', 'skipped', 'skipped']);
+  assert.deepEqual(second.map(result => result.status), ['published', 'skipped', 'skipped', 'skipped']);
   // Every kind is fetched up front; only the failed kind is rendered and posted again.
-  assert.deepEqual(events.slice(0, 3).sort(), ['fetch:badaro', 'fetch:combined', 'fetch:dormitory']);
-  assert.deepEqual(events.slice(3), ['render:badaro', 'post:badaro']);
+  assert.deepEqual(events.slice(0, 4).sort(), ['fetch:badaro', 'fetch:dormitory', 'fetch:snack', 'fetch:teacher']);
+  assert.deepEqual(events.slice(4), ['render:teacher', 'post:teacher']);
 });
 test('every kind is fetched and rendered while the first posts; posts stay in order, one at a time', async () => {
   const events: string[] = []; const deps = runDeps(events);
   const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
   // The first kind's school response is the slowest, yet the others do not wait for it.
-  deps.fetch = async kind => { events.push(`fetch:${kind}`); await pause(kind === 'badaro' ? 20 : 1); return data(kind); };
+  deps.fetch = async kind => { events.push(`fetch:${kind}`); await pause(kind === 'teacher' ? 20 : 1); return data(kind); };
   let posting = 0;
   deps.post = async value => {
     assert.equal(++posting, 1, 'only one feed is posted at a time');
@@ -221,11 +304,11 @@ test('every kind is fetched and rendered while the first posts; posts stay in or
     return { mediaId: 'id', skipped: false };
   };
   const results = await runWeeklyAt(range, 'all', false, false, deps);
-  assert.deepEqual(results.map(result => [result.kind, result.status]), [['badaro', 'published'], ['combined', 'published'], ['dormitory', 'published']]);
-  assert.deepEqual(events.filter(event => event.startsWith('post:')), ['post:badaro', 'post:combined', 'post:dormitory']);
-  for (const kind of ['combined', 'dormitory']) {
-    assert.ok(events.indexOf(`render:${kind}`) < events.indexOf('render:badaro'), `${kind} does not wait for the slow badaro response`);
-    assert.ok(events.indexOf(`render:${kind}`) < events.indexOf('posted:badaro'), `${kind} is rendered before the first post finishes`);
+  assert.deepEqual(results.map(result => [result.kind, result.status]), WEEKLY_KINDS.map(kind => [kind, 'published']));
+  assert.deepEqual(events.filter(event => event.startsWith('post:')), ['post:teacher', 'post:snack', 'post:badaro', 'post:dormitory']);
+  for (const kind of ['snack', 'badaro', 'dormitory']) {
+    assert.ok(events.indexOf(`render:${kind}`) < events.indexOf('render:teacher'), `${kind} does not wait for the slow teacher response`);
+    assert.ok(events.indexOf(`render:${kind}`) < events.indexOf('posted:teacher'), `${kind} is rendered before the first post finishes`);
   }
 });
 
@@ -249,7 +332,7 @@ test('holiday days render as closures, but the stored menus and the repost rule 
   assert.equal(hasFutureAddition(later, menuSnapshot(rendered!.pages), '2026-09-01'), true);
 });
 
-test('blank days outside the semesters render as the vacation closure, blank semester days as not updated yet', async () => {
+test('days outside the semesters are marked for rendering, and the stored menus ignore the mark', async () => {
   const events: string[] = []; const deps = runDeps(events);
   let rendered: WeeklyData | undefined;
   deps.fetch = async kind => ({ ...data(kind), pages: [{ kind: 'badaro', days: range.dates.slice(0, 3).map(date => ({
@@ -259,8 +342,9 @@ test('blank days outside the semesters render as the vacation closure, blank sem
   deps.holidays = async () => ({ holidays: new Map(), terms: [{ start: range.dates[2]!, end: '2099-12-31' }] });
   deps.render = async value => { rendered = value; return { images: ['image.jpg'] }; };
   await runWeeklyAt(range, 'badaro', true, false, deps);
-  assert.deepEqual(rendered!.pages[0]!.days.map(day => day.closure), [undefined, '방학 휴무', undefined],
-    'a vacation day with a menu shows it, a blank one is closed, a blank semester day waits for the school');
+  assert.deepEqual(rendered!.pages[0]!.days.map(day => [day.closure, day.vacation]), [[undefined, true], [undefined, true], [undefined, undefined]],
+    'no day is claimed to be closed, and a blank semester day waits for the school');
+  assert.deepEqual(menuSnapshot(rendered!.pages)[0]!.days.map(day => Object.keys(day)), Array.from({ length: 3 }, () => ['date', 'sections']));
 });
 
 test('a week the school has not entered yet is still posted', async () => {
@@ -272,19 +356,20 @@ test('a week the school has not entered yet is still posted', async () => {
   assert.equal(result[0]?.status, 'published');
   assert.deepEqual(events.filter(event => event.startsWith('post:')), ['post:badaro']);
 });
-test('the combined post keeps a cafeteria the school has not entered and the other posts still run', async () => {
+test('in a semester a restaurant the school has not entered is posted next to the one with menus', async () => {
   const events: string[] = []; const deps = runDeps(events);
-  deps.fetch = async kind => kind === 'combined'
-    ? { ...data(kind), pages: [
-      { kind: 'snack', days: [{ date: '2026-10-02', sections: [{ key: 'snack', label: '분식코너', items: [] }] }] },
-      { kind: 'teacher', days: [{ date: '2026-10-02', sections: [{ key: 'lunch', label: '중식', items: ['백반'] }] }] },
-    ] } : data(kind);
+  const captions = new Map<WeeklyKind, string>();
+  deps.fetch = async kind => {
+    const value = data(kind);
+    if (kind === 'snack') value.pages[0]!.days[0]!.sections[0]!.items = [];
+    return value;
+  };
+  deps.post = async value => { events.push(`post:${value.kind}`); captions.set(value.kind, value.caption); return { mediaId: 'id', skipped: false }; };
   const result = await runWeeklyAt(range, 'all', false, false, deps);
-  assert.deepEqual(result.map(item => item.status), ['published', 'published', 'published']);
-  assert.deepEqual(events.filter(event => event.startsWith('post:')), ['post:badaro', 'post:combined', 'post:dormitory']);
-  const prepared = publishableWeekly(await deps.fetch('combined', range));
-  assert.deepEqual(prepared.pages.map(page => page.kind), ['snack', 'teacher']);
-  assert.match(prepared.caption, /#해양대학식 #해양대교직원식당/);
+  assert.deepEqual(result.map(item => item.status), Array(4).fill('published'));
+  assert.deepEqual(events.filter(event => event.startsWith('post:')), ['post:teacher', 'post:snack', 'post:badaro', 'post:dormitory']);
+  assert.match(captions.get('snack')!, /학교 업데이트 전.*\n\n#해양대학교 #해양대학식$/s);
+  assert.match(captions.get('teacher')!, /\n\n#해양대학교 #해양대교직원식당$/);
 });
 function services() {
   const records = new Map<string, unknown>(); const events: string[] = [];
@@ -309,7 +394,7 @@ test('success marker is written after publish; rerun skips; force republishes', 
   const s = services();
   const first = await postWeekly(data(), ['a', 'b'], false, s.storage, s.instagram, async () => {});
   assert.equal(first.mediaId, 'media');
-  assert.ok(s.events.indexOf('publish') < s.events.indexOf(`save:${range.week}/combined/success.json`));
+  assert.ok(s.events.indexOf('publish') < s.events.indexOf(`save:${range.week}/dormitory/success.json`));
   const again = await postWeekly(data(), ['a', 'b'], false, s.storage, s.instagram, async () => {});
   assert.equal(again.skipped, true);
   assert.equal(s.events.filter(event => event === 'publish').length, 1);
@@ -317,7 +402,7 @@ test('success marker is written after publish; rerun skips; force republishes', 
   assert.equal(s.events.filter(event => event === 'publish').length, 2);
 });
 test('concurrent lock prevents duplicate publishing', async () => {
-  const s = services(); s.records.set(`${range.week}/combined/lock.json`, { runId: 'another' });
+  const s = services(); s.records.set(`${range.week}/dormitory/lock.json`, { runId: 'another' });
   await assert.rejects(postWeekly(data(), ['a', 'b'], true, s.storage, s.instagram, async () => {}), /lock conflict/);
   assert.ok(!s.events.includes('publish'));
 });
@@ -325,18 +410,18 @@ test('ambiguous publish failure retains lock and never writes success', async ()
   const s = services();
   s.instagram.publishFeed = async (_urls, _caption, onContainer, beforePublish) => { await onContainer('id'); await beforePublish(); throw new Error('connection reset'); };
   await assert.rejects(postWeekly(data(), ['a', 'b'], false, s.storage, s.instagram, async () => {}), /connection reset/);
-  assert.ok(s.records.has(`${range.week}/combined/lock.json`));
-  assert.equal(await publishedWeekly(s.storage, range.week, 'combined'), undefined);
+  assert.ok(s.records.has(`${range.week}/dormitory/lock.json`));
+  assert.equal(await publishedWeekly(s.storage, range.week, 'dormitory'), undefined);
 });
 test('upload failure releases lock; post-publish verification failure preserves success', async () => {
   const s = services();
   const badUpload = { ...s.storage, uploadImage: async () => { throw new Error('upload'); } };
   await assert.rejects(postWeekly(data(), ['a', 'b'], false, badUpload, s.instagram, async () => {}), /upload/);
-  assert.ok(!s.records.has(`${range.week}/combined/lock.json`));
+  assert.ok(!s.records.has(`${range.week}/dormitory/lock.json`));
   s.instagram.verifyFeed = async () => { throw new Error('verification'); };
   await assert.rejects(postWeekly(data(), ['a', 'b'], false, s.storage, s.instagram, async () => {}), /verification/);
-  assert.equal((await publishedWeekly(s.storage, range.week, 'combined'))?.mediaId, 'media');
-  assert.ok(!s.records.has(`${range.week}/combined/lock.json`));
+  assert.equal((await publishedWeekly(s.storage, range.week, 'dormitory'))?.mediaId, 'media');
+  assert.ok(!s.records.has(`${range.week}/dormitory/lock.json`));
 });
 test('success save failure retains media ID and lock for reconciliation', async () => {
   const s = services(); const saved: WeeklyRecord[] = [];
@@ -347,11 +432,11 @@ test('success save failure retains media ID and lock for reconciliation', async 
   await assert.rejects(postWeekly(data(), ['a', 'b'], false, storage, s.instagram, async record => { saved.push(record); }), /storage outage/);
   assert.equal(saved.at(-1)?.mediaId, 'media');
   assert.equal(saved.at(-1)?.status, 'published');
-  assert.ok(s.records.has(`${range.week}/combined/lock.json`));
+  assert.ok(s.records.has(`${range.week}/dormitory/lock.json`));
 });
 test('corrupted success records fail closed', async () => {
-  const s = services(); s.records.set(`${range.week}/combined/success.json`, { status: 'failed', mediaId: 'oops' });
-  await assert.rejects(publishedWeekly(s.storage, range.week, 'combined'), /올바르지/);
+  const s = services(); s.records.set(`${range.week}/dormitory/success.json`, { status: 'failed', mediaId: 'oops' });
+  await assert.rejects(publishedWeekly(s.storage, range.week, 'dormitory'), /올바르지/);
 });
 
 test('existing meal edits, additions within a meal and removals never replace', async () => {
@@ -366,25 +451,29 @@ test('existing meal edits, additions within a meal and removals never replace', 
   assert.equal(s.events.filter(event => event === 'publish').length, 1);
 });
 
-test('single restaurant feed is replaced by two-page carousel when other restaurant appears', async () => {
+test('a cafeteria posts one image and a residence two, each under its own record', async () => {
   const s = services(); let next = 0;
+  const uploads: number[] = [];
   s.instagram.publishFeed = async (urls, _caption, onContainer, beforePublish) => {
-    assert.equal(urls.length, ++next);
-    await onContainer('container'); await beforePublish(); return `media-${next}`;
+    uploads.push(urls.length); await onContainer('container'); await beforePublish(); return `media-${++next}`;
   };
-  const one = publishableWeekly({ ...data('combined'), pages: [data('combined').pages[0]!] });
-  assert.equal(one.pages.length, 1);
-  await postWeekly(one, ['a'], false, s.storage, s.instagram, async () => {});
-  const two = publishableWeekly(data('combined'));
-  const result = await postWeekly(two, ['a', 'b'], false, s.storage, s.instagram, async () => {});
-  assert.equal(result.replacedMediaId, 'media-1');
-  assert.equal(result.mediaId, 'media-2');
+  const counts = { badaro: 2, snack: 1, teacher: 1, dormitory: 2 };
+  for (const kind of WEEKLY_KINDS) {
+    const wrong = Array(3 - counts[kind]).fill('image.jpg');
+    await assert.rejects(postWeekly(data(kind), wrong, false, s.storage, s.instagram, async () => {}), /이미지 수/);
+    assert.equal(await publishedWeekly(s.storage, range.week, kind), undefined);
+    await postWeekly(data(kind), Array(counts[kind]).fill('image.jpg'), false, s.storage, s.instagram, async () => {});
+  }
+  assert.deepEqual(uploads, [1, 1, 2, 2]);
+  const records = await Promise.all(WEEKLY_KINDS.map(kind => publishedWeekly(s.storage, range.week, kind)));
+  assert.deepEqual(records.map(record => [record!.kind, record!.mediaId, record!.menuSnapshot!.map(page => page.kind)]),
+    WEEKLY_KINDS.map((kind, index) => [kind, `media-${index + 1}`, [kind]]));
 });
 
 test('replacement notification retries without reposting or duplicating issue comment', async () => {
   const s = services();
-  const notice = { runId: 'revision-2', week: range.week, kind: 'combined' as const, oldMediaId: 'old', newMediaId: 'new' };
-  s.records.set(`${range.week}/combined/success.json`, { ...oldRecord('combined', 'new'), pendingNotifications: [notice] });
+  const notice = { runId: 'revision-2', week: range.week, kind: 'snack' as const, oldMediaId: 'old', newMediaId: 'new' };
+  s.records.set(`${range.week}/snack/success.json`, { ...oldRecord('snack', 'new'), pendingNotifications: [notice] });
   const original = globalThis.fetch;
   const comments: string[] = []; let failComment = true;
   globalThis.fetch = async (input, init) => {
@@ -399,32 +488,32 @@ test('replacement notification retries without reposting or duplicating issue co
     throw new Error(`unexpected ${method} ${url}`);
   };
   try {
-    await assert.rejects(notifyWeeklyReplacements(s.storage, range.week, ['combined'], 'token', 'owner/repo'));
-    assert.equal((await publishedWeekly(s.storage, range.week, 'combined'))?.pendingNotifications?.length, 1);
-    await notifyWeeklyReplacements(s.storage, range.week, ['combined'], 'token', 'owner/repo');
+    await assert.rejects(notifyWeeklyReplacements(s.storage, range.week, ['snack'], 'token', 'owner/repo'));
+    assert.equal((await publishedWeekly(s.storage, range.week, 'snack'))?.pendingNotifications?.length, 1);
+    await notifyWeeklyReplacements(s.storage, range.week, ['snack'], 'token', 'owner/repo');
     assert.equal(comments.length, 1);
     assert.match(comments[0]!, /@sihyeon10222/);
-    assert.equal((await publishedWeekly(s.storage, range.week, 'combined'))?.pendingNotifications?.length, 0);
-    await notifyWeeklyReplacements(s.storage, range.week, ['combined'], 'token', 'owner/repo');
+    assert.equal((await publishedWeekly(s.storage, range.week, 'snack'))?.pendingNotifications?.length, 0);
+    await notifyWeeklyReplacements(s.storage, range.week, ['snack'], 'token', 'owner/repo');
     assert.equal(comments.length, 1);
   } finally { globalThis.fetch = original; }
 });
 
 test('notification HTTP errors release the response body and preserve pending notices and the original status', async t => {
   const s = services();
-  const notice = { runId: 'revision', week: range.week, kind: 'combined' as const, oldMediaId: 'old', newMediaId: 'new' };
-  s.records.set(`${range.week}/combined/success.json`, { ...oldRecord('combined', 'new'), pendingNotifications: [notice] });
+  const notice = { runId: 'revision', week: range.week, kind: 'snack' as const, oldMediaId: 'old', newMediaId: 'new' };
+  s.records.set(`${range.week}/snack/success.json`, { ...oldRecord('snack', 'new'), pendingNotifications: [notice] });
   let cancelled = 0;
   t.mock.method(globalThis, 'fetch', async () => new Response(new ReadableStream({
     cancel() { cancelled++; throw new Error('cancel failed'); },
   }), { status: 503 }));
-  await assert.rejects(notifyWeeklyReplacements(s.storage, range.week, ['combined'], 'token', 'owner/repo'), error => {
+  await assert.rejects(notifyWeeklyReplacements(s.storage, range.week, ['snack'], 'token', 'owner/repo'), error => {
     assert.ok(error instanceof AggregateError);
     assert.match(error.errors[0].message, /HTTP 503/);
     return true;
   });
   assert.equal(cancelled, 1);
-  assert.deepEqual((await publishedWeekly(s.storage, range.week, 'combined'))?.pendingNotifications, [notice]);
+  assert.deepEqual((await publishedWeekly(s.storage, range.week, 'snack'))?.pendingNotifications, [notice]);
 });
 
 test('all menus removed do not post or queue deletion notices', async () => {
@@ -489,7 +578,7 @@ test('all restaurants preserve past registered meals and closures while filling 
   for (const kind of ['dormitory', 'badaro', 'snack', 'teacher'] as const) {
     for (const empty of [[], [' ', '\t']]) {
       const keys = kind === 'snack' ? ['western', 'ramen', 'snack', 'set-meal'] : ['breakfast', 'lunch', 'dinner'];
-      const old: WeeklyData = { ...data(kind === 'snack' || kind === 'teacher' ? 'combined' : kind), pages: [{ kind, days: [{
+      const old: WeeklyData = { ...data(kind), pages: [{ kind, days: [{
         date: range.monday, sections: keys.map((key, index) => ({ key, label: key,
           items: index === 0 ? ['기존 메뉴', '반찬'] : index === 1 ? empty : ['휴무'] })),
       }] }] };
@@ -558,7 +647,7 @@ test('individual future meal and corner additions qualify even when the date alr
 });
 test('initial publication goes out even when only elapsed menus are registered', async () => {
   const deps = runDeps([]);
-  assert.equal((await runWeeklyAt(range, 'combined', false, false, deps, range.monday))[0]!.status, 'published');
+  assert.equal((await runWeeklyAt(range, 'snack', false, false, deps, range.monday))[0]!.status, 'published');
 });
 test('lock recheck skips a future addition that another execution already published', async () => {
   const s = services(); const next = fullWeek(); next.pages[0]!.days[6]!.sections[0]!.items = ['신규'];
@@ -607,59 +696,48 @@ test('automatic replacement saves the preserved past and late additions, then sk
 });
 test('force replacement renders the update notice even for a legacy record', async () => {
   const deps = runDeps([]);
-  deps.published = async () => oldRecord('combined');
+  deps.published = async () => oldRecord('dormitory');
   deps.render = async value => {
     assert.equal(value.updatedOn, today);
     assert.match(value.caption, /재업로드된 식단표/);
     return { images: ['a', 'b'] };
   };
-  assert.equal((await runWeeklyAt(range, 'combined', false, true, deps))[0]!.status, 'published');
+  assert.equal((await runWeeklyAt(range, 'dormitory', false, true, deps))[0]!.status, 'published');
 });
-test('previously omitted restaurant includes latest past and future menus', () => {
-  const next = data();
-  next.pages[1]!.days.push({ date: '2026-09-25', sections: [{ key: 'lunch', label: 'Lunch', items: ['새 식단'] }] });
-  const old = [next.pages[0]!];
-  const prepared = prepareWeekly(next, old, '2026-09-23', true);
-  assert.deepEqual(prepared.pages[1]!.days[0]!.sections[0]!.items, ['비빔밥']);
-  assert.deepEqual(prepared.pages[1]!.days[1]!.sections[0]!.items, ['새 식단']);
-});
-test('replacement preserves past menus even when a restaurant is absent in the latest data', () => {
+test('replacement keeps past menus the school no longer returns, and drops its own old future menus', () => {
   const old = data();
-  old.pages[1]!.days.push({ date: '2026-09-25', sections: [{ key: 'lunch', label: 'Lunch', items: ['이전 미래 메뉴'] }] });
+  old.pages[0]!.days.push({ date: '2026-09-25', sections: [{ key: 'lunch', label: 'Lunch', items: ['이전 미래 메뉴'] }] });
   const next = structuredClone(old);
-  next.pages = [next.pages[0]!];
+  next.pages[0]!.days = [{ date: '2026-09-25', sections: [{ key: 'lunch', label: 'Lunch', items: [] }] }];
   const prepared = prepareWeekly(next, old.pages, '2026-09-23', true);
-  assert.deepEqual(prepared.pages[1]!.days[0], old.pages[1]!.days[0]);
-  assert.deepEqual(prepared.pages[1]!.days[1]!.sections[0]!.items, []);
+  assert.deepEqual(prepared.pages[0]!.days[0], old.pages[0]!.days[0]);
+  assert.deepEqual(prepared.pages[0]!.days[1]!.sections[0]!.items, []);
 });
 test('malformed stored snapshots fail before any automatic publication', async () => {
   const s = services();
-  s.records.set(`${range.week}/combined/success.json`, { ...oldRecord('combined'), menuSnapshot: [{ kind: 'snack', days: 'bad' }] });
-  await assert.rejects(publishedWeekly(s.storage, range.week, 'combined'), /올바르지/);
+  s.records.set(`${range.week}/dormitory/success.json`, { ...oldRecord('dormitory'), menuSnapshot: [{ kind: 'dormitory', days: 'bad' }] });
+  await assert.rejects(publishedWeekly(s.storage, range.week, 'dormitory'), /올바르지/);
 });
 
 test('republish captions contain only the change notice, delay notice and cafeteria hashtags', () => {
-  assert.equal(weeklyCaption('badaro', weeklyRange('2026-10-08').dates, undefined, '2026-10-08'),
+  assert.equal(weeklyCaption('badaro', '2026-10-08'),
     "10/8 (목)에 학교 측의 식단 업데이트로 인해 재업로드된 식단표입니다.\n\n학교 측에서 아직 식단을 올리지 않은 날은 '학교 업데이트 전'으로 표시됩니다. 식단이 올라오면 식단표를 다시 올립니다.\n\n#해양대학교 #해양대승선생활관");
 });
 
-test('first and republish caption formats for every cafeteria and the combined post', () => {
-  const dates = weeklyRange('2026-10-08').dates;
+test('first and republish caption formats for every restaurant', () => {
   const delay = "학교 측에서 아직 식단을 올리지 않은 날은 '학교 업데이트 전'으로 표시됩니다. 식단이 올라오면 식단표를 다시 올립니다.";
   const cases = [
-    { kind: 'dormitory', page: undefined, tags: '#해양대학교 #해양대기숙사' },
-    { kind: 'badaro', page: undefined, tags: '#해양대학교 #해양대승선생활관' },
-    { kind: 'combined', page: undefined, tags: '#해양대학교 #해양대학식 #해양대교직원식당' },
-    { kind: 'combined', page: 'snack', tags: '#해양대학교 #해양대학식' },
-    { kind: 'combined', page: 'teacher', tags: '#해양대학교 #해양대교직원식당' },
+    { kind: 'dormitory', tags: '#해양대학교 #해양대기숙사' },
+    { kind: 'badaro', tags: '#해양대학교 #해양대승선생활관' },
+    { kind: 'snack', tags: '#해양대학교 #해양대학식' },
+    { kind: 'teacher', tags: '#해양대학교 #해양대교직원식당' },
   ] as const;
   for (const scenario of cases) {
-    const selectedDates = scenario.kind === 'combined' ? dates.slice(0, 5) : dates;
-    const initial = weeklyCaption(scenario.kind, selectedDates, scenario.page);
+    const initial = weeklyCaption(scenario.kind);
     assert.equal(initial, `${delay}\n\n${scenario.tags}`);
     assert.doesNotMatch(initial, /20\d\d년|식단입니다\./);
     for (const [date, label] of [['2026-10-08', '10/8 (목)'], ['2026-10-11', '10/11 (일)'], ['2027-01-01', '1/1 (금)']] as const) {
-      const repost = weeklyCaption(scenario.kind, selectedDates, scenario.page, date);
+      const repost = weeklyCaption(scenario.kind, date);
       assert.equal(repost, `${label}에 학교 측의 식단 업데이트로 인해 재업로드된 식단표입니다.\n\n${delay}\n\n${scenario.tags}`);
       assert.equal(repost.split('\n\n').length, 3);
       assert.doesNotMatch(repost, /\n{3}|\r|^\s|\s$/);

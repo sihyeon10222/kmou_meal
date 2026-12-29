@@ -28,13 +28,15 @@ test('the semesters come from the academic calendar, cover every year of the dat
     { month: 3, day: 3, title: '제1학기 개강' }, { month: 6, day: 23, title: '여름방학 시작' },
     { month: 9, day: 1, title: '제2학기 개강' }, { month: 12, day: 22, title: '겨울방학 시작' },
   ] };
-  const { terms } = await holidaysFor(['2026-12-28', '2027-01-03'], noHolidays, async () => calendar);
+  const { terms, semester } = await holidaysFor(['2026-12-28', '2027-01-03'], noHolidays, async () => calendar);
   assert.deepEqual(terms!.slice(0, 2), [{ start: '2026-03-03', end: '2026-06-22' }, { start: '2026-09-01', end: '2026-12-21' }]);
   assert.equal(terms!.length, 4, 'the next year adds its estimated semesters');
+  assert.match(semester!, /^학기 2026-03-03~2026-06-22, 2026-09-01~2026-12-21 \(학사일정\) \/ 학기 2027-03-02~.*\(추정/, 'the summary can tell where the dates came from');
   const warn = console.warn;
   console.warn = () => undefined;
   try {
     const fallback = await holidaysFor(['2026-07-21'], noHolidays, async () => { throw new Error('HTTP 503'); });
     assert.equal(fallback.terms!.length, 2, 'an unreadable page still gives the estimated semesters');
+    assert.match(fallback.semester!, /추정/);
   } finally { console.warn = warn; }
 });

@@ -1,5 +1,6 @@
 import type { MenuSection } from './menu.js';
 import type { StoryArtMode } from './art.js';
+import type { RestaurantInfo } from './restaurant-info.js';
 
 export const STORY_MODES = [
   'today_badaro_breakfast', 'tomorrow_badaro_breakfast',
@@ -33,9 +34,15 @@ export interface StoryRenderData {
   request: StoryRequest; sections: MenuSection[];
   /** The restaurant is closed that day (a holiday, or a closure notice): this replaces every cell. */
   closure?: string;
+  /** The keys of blank cells the restaurant does not serve that day, by the operator's settings. */
+  unserved?: string[];
+  /** Place, serving hours and notes beside the meal labels. */
+  info?: RestaurantInfo;
 }
 export interface StoryOptions {
   mode: RunMode; baseDate: string; preview: boolean; art?: StoryArtMode;
-  /** Publish outside the semesters too. Scheduled runs never set it. */
-  ignoreSemester?: boolean;
+  /** Post again what an earlier run of that day posted. */
+  force?: boolean;
+  /** The operator asked for this very run in the bot, so the switches of the automatic posts do not hold it. */
+  manual?: boolean;
 }
