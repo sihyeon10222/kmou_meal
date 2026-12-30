@@ -199,7 +199,10 @@ test('a blank semester day still publishes its notice, and a preview renders a b
   };
   const [semester] = await runStories('today_badaro_full', '2026-12-21', false, deps);
   assert.deepEqual([semester!.status, semester!.emptyMenu], ['published', true]);
-  assert.equal((await runStories('today_badaro_full', '2026-12-28', true, deps))[0]!.status, 'preview');
+  const preview = async (date: string, menu: RunDependencies['fetchBadaro'] = deps.fetchBadaro) => { const [result] = await runStories('today_badaro_full', date, true, { ...deps, fetchBadaro: menu }); return [result!.status, result!.unposted, result!.vacation]; };
+  assert.deepEqual(await preview('2026-12-28'), ['preview', true, undefined], 'and says that a real run would not post it');
+  assert.deepEqual(await preview('2026-12-28', dormitoryLunch), ['preview', undefined, undefined]);
+  assert.deepEqual(await preview('2026-12-21'), ['preview', undefined, undefined]);
 });
 
 test('skips weekend snack bar Stories before fetching, rendering or publishing', async () => {

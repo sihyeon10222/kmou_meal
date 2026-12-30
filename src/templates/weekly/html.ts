@@ -7,7 +7,7 @@ import { RESTAURANT_NAMES } from '../../domain/restaurants.js';
 import { isPanorama, type WeeklyData, type WeeklyPage } from '../../domain/weekly.js';
 import { isWeeklyPageComplete } from '../../domain/weekly-completion.js';
 import { cellLines } from '../../domain/closure.js';
-import { emptyMenuNotice, UNSERVED_MENU_NOTICE } from '../../domain/menu.js';
+import { emptyMenuNotice } from '../../domain/menu.js';
 
 export interface WeeklyTemplateAssets { css: string; font: string; fallbackFont: string; design: string }
 
@@ -58,7 +58,7 @@ export function buildWeeklyHtml(data: WeeklyPage, assets: WeeklyTemplateAssets, 
     const weekday = englishWeekday(day.date);
     return `<article class="day${weekdayIndex === 0 || weekdayIndex === 6 ? ' weekend' : ''}"><div class="day-title"><span class="weekday">${weekday}</span></div>${day.sections.map(section => {
       const changed = updatedOn ? menuChanges?.find(change => change.kind === data.kind && change.date === day.date && change.section === section.key)?.indexes : undefined;
-      return `<section class="cell ${escapeHtml(section.key)}" aria-label="${escapeHtml(section.label)}">${index === 0 ? `<h2>${extendedLabel(`<span class="meal-label">${pillText(section.label)}</span>`, data.info?.sections[section.key])}</h2>` : ''}<div class="menu">${day.closure !== undefined ? itemsHtml([], day.closure) : itemsHtml(section.items, day.unserved?.includes(section.key) ? UNSERVED_MENU_NOTICE : emptyMenuNotice(day.sections, day.vacation), changed)}</div></section>`;
+      return `<section class="cell ${escapeHtml(section.key)}" aria-label="${escapeHtml(section.label)}">${index === 0 ? `<h2>${extendedLabel(`<span class="meal-label">${pillText(section.label)}</span>`, data.info?.sections[section.key])}</h2>` : ''}<div class="menu">${day.closure !== undefined ? itemsHtml([], day.closure) : itemsHtml(section.items, day.unserved?.[section.key] ?? emptyMenuNotice(day.sections, day.vacation), changed)}</div></section>`;
     }).join('')}</article>`;
   }).join('');
   const body = markBlankSyllables(`<main class="sheet ${data.kind} ${panorama ? 'panorama' : ''}" data-complete="${complete}" style="width:${panorama ? 2160 : 1080}px;--days:${data.days.length};--rows:${data.days[0]!.sections.length}"><div class="meal-surfaces" aria-hidden="true">${data.days[0]!.sections.map(section => `<div class="meal-surface ${escapeHtml(section.key)}">${waveSvg()}</div>`).join('')}</div><header><div class="heading-row"><h1>${title}</h1><div class="range">${shortDate(data.days[0]!.date)} ~ ${shortDate(data.days.at(-1)!.date)}</div></div></header>${restaurantLine(data.info, showStatus ? statusHtml(complete, updatedOn) : '')}<div class="calendar">${days}</div></main>`);

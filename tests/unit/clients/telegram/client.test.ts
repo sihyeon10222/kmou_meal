@@ -12,21 +12,26 @@ function client(respond: (method: string) => Response = () => Response.json({ ok
   }) };
 }
 
-test('images go out as files, ten to an album, with the caption below them all', async () => {
+test('images go out as files without a sound, ten to an album', async () => {
   const { requests, telegram } = client();
-  await telegram.sendFiles(1, [file('a.jpg')], '한 장');
-  await telegram.sendFiles(1, Array.from({ length: 11 }, (_, index) => file(`${index}.jpg`)), '여러 장');
+  await telegram.sendFiles(1, [file('a.jpg')]);
+  await telegram.sendFiles(1, Array.from({ length: 11 }, (_, index) => file(`${index}.jpg`)));
   assert.deepEqual(requests.map(request => request.method), ['sendDocument', 'sendMediaGroup', 'sendDocument']);
   const [single, album, rest] = requests.map(request => request.body as FormData);
-  assert.equal(single!.get('caption'), '한 장');
   assert.equal((single!.get('document') as File).name, 'a.jpg');
   const media = JSON.parse(String(album!.get('media')));
-  assert.equal(media.length, 10);
-  assert.equal((album!.get('file9') as File).name, '9.jpg');
-  assert.ok(media.every((item: { caption?: string }) => item.caption === undefined), 'the text waits for the last file');
-  assert.equal(rest!.get('caption'), '여러 장', 'an album of one is refused, so the eleventh is sent alone');
-  await telegram.sendFiles(1, ['a.jpg', 'b.jpg', 'c.jpg', 'd.jpg'].map(file), '네 장');
-  assert.deepEqual(JSON.parse(String((requests.at(-1)!.body as FormData).get('media'))).map((item: { caption?: string }) => item.caption), [undefined, undefined, undefined, '네 장']);
+  assert.deepEqual([media.length, (album!.get('file9') as File).name, (rest!.get('document') as File).name], [10, '9.jpg', '10.jpg'], 'an album of one is refused, so the eleventh is sent alone');
+  for (const body of [single, album, rest]) assert.equal(body!.get('disable_notification'), 'true', 'the message after them makes the sound');
+  assert.ok(media.every((item: { caption?: string }) => item.caption === undefined), 'a caption would stand between the images');
+});
+
+test('a picture is shown with its buttons, by address or as bytes', async () => {
+  const { requests, telegram } = client(), buttons = [[{ text: '다시 그리기', data: 'd:ask:g-1' }]];
+  await telegram.sendPhoto(1, 'https://example.com/a.webp', '순대전골', buttons);
+  await telegram.sendPhoto(1, file('a.webp'), '순대전골', buttons);
+  const [address, bytes] = requests.map(request => request.body) as [Record<string, unknown>, FormData], markup = { inline_keyboard: [[{ text: '다시 그리기', callback_data: 'd:ask:g-1' }]] };
+  assert.deepEqual([address.photo, address.caption, address.reply_markup], ['https://example.com/a.webp', '순대전골', markup]);
+  assert.deepEqual([(bytes.get('photo') as File).name, JSON.parse(String(bytes.get('reply_markup')))], ['a.webp', markup]);
 });
 
 test('only a silent message asks for no sound', async () => {

@@ -5,7 +5,7 @@ import type { WeeklyKind, WeeklyPage } from './weekly.js';
  * What a check after a real run found. `fresh` is news: the operator was just told on GitHub, or could not be. The
  * weekly or monthly limit of the GitHub notices therefore holds for Telegram too.
  */
-export interface Upkeep { line: string; fresh: boolean; /** The bot's screen where the operator acts on it. */ opens?: 'model' }
+export interface Upkeep { line: string; fresh: boolean; /** The bot's screen where the operator acts on it. */ opens?: 'model' | 'info' }
 
 export interface PostRecord {
   runId: string;

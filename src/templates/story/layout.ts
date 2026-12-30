@@ -69,7 +69,15 @@ export async function layoutStory(): Promise<string[]> {
   header.style.columnGap = `${headingGap + visibleLeftMargin - (ink(date).left - titleBounds.right)}px`;
   const headerBottom = Math.max(ink(title).bottom, ink(date).bottom);
   const firstLabel = sections[0]!.querySelector<HTMLElement>('h2')!;
+  const omitted: string[] = [];
   const line = story.querySelector<HTMLElement>('.restaurant-info');
+  const chipsRight = () => Math.max(...[...line!.children].map(chip => chip.getBoundingClientRect().right));
+  for (const step of ['tight', '.note-hours', '.meal-note']) {
+    if (!line || chipsRight() <= 1080 - 64 + tolerance) break;
+    if (step === 'tight') { line.classList.add(step); continue; }
+    const extra = line.querySelector(step);
+    if (extra) { omitted.push(extra.textContent!); extra.remove(); }
+  }
   if (line) line.style.top = `${headerBottom + lineAbove}px`;
   // Bands are full-bleed and touch each other; the first pill sits 40px under the header ink, or under the line there.
   const hangBands = () => {
@@ -81,7 +89,6 @@ export async function layoutStory(): Promise<string[]> {
   sections.forEach((section, index) => {
     section.style.left = snack && index % 2 ? '50%' : '0';
   });
-  const omitted: string[] = [];
   sections.forEach(section => {
     const heading = section.querySelector<HTMLElement>('.meal-heading')!;
     for (const part of ['.meal-note', '.meal-hours']) {

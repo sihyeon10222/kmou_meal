@@ -31,7 +31,7 @@ export function foodPhotoPrompt(dish: SelectedDish): string {
 /** "우동장국(국내산)" and "돈까스&소스" are filed under the dish itself. */
 export const baseName = (item: string) => (item.normalize('NFC').split(/[&*+/(]/u)[0] ?? item).trim();
 
-const seoulMonth = (date: Date) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit' }).format(date);
+export const seoulMonth = (date: Date) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit' }).format(date);
 
 export function createFoodPainter(client: FoodImageClient, store: FoodPictureStore, limits: PainterLimits,
   now: () => Date = () => new Date()): RunPainter {

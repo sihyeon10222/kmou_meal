@@ -180,6 +180,24 @@ test('removeTree walks nested folders and deletes their files in batches; listFo
   assert.ok(removed.flat().includes('2026-10-01/today_badaro_full/a.jpg'));
 });
 
+test('a posted Story leaves a marker the bot can find, and one that cannot be saved fails nothing', async t => {
+  const { storage } = await fixture(t);
+  const paths: string[] = [], warnings = t.mock.method(console, 'warn', () => undefined);
+  let refuse = false;
+  t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+    const path = new Request(input, init).url.split('/stories/')[1]!;
+    paths.push(path);
+    return refuse && path.endsWith('published.json') ? Response.json({ message: 'down' }, { status: 503 }) : Response.json({ Key: 'ok' });
+  });
+  const record = { runId: 'r1', date: '2026-12-30', mode: 'today_snack', status: 'posting', startedAt: '', imagePath: '' } as const;
+  await storage.writeRecord(record);
+  await storage.writeRecord({ ...record, status: 'published', mediaId: '1' });
+  assert.deepEqual(paths, ['r1', 'r1', 'published'].map(name => `_posts/2026-12-30/today_snack/${name}.json`));
+  refuse = true;
+  await storage.writeRecord({ ...record, status: 'published', mediaId: '1' });
+  assert.equal(warnings.mock.callCount(), 1);
+});
+
 test('a Story counts as posted when any run of that day recorded it so', async t => {
   const { sleeps, storage } = await fixture(t);
   let records: Record<string, unknown>[] = [], failures = 0;

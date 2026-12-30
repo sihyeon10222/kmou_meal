@@ -1,7 +1,7 @@
 name: KMOU Weekly Feed
 # The Telegram bot tells previews and its own runs apart by these marks. An input may arrive as a boolean or as text, and
 # text is always true.
-run-name: KMOU Weekly Feed${{ format('{0}', inputs.preview) == 'true' && ' (미리보기)' || format('{0}', inputs.manual) == 'true' && ' (직접)' || '' }}
+run-name: KMOU Weekly Feed${{ format('{0}', inputs.preview) == 'true' && ' (미리보기)' || format('{0}', inputs.manual) == 'true' && ' (직접)' || '' }}${{ inputs.week && format(' {0} {1}', inputs.week, inputs.restaurant) || '' }}
 
 on:
   workflow_dispatch:
@@ -27,6 +27,10 @@ on:
         default: false
       manual:
         description: '텔레그램 봇에서 직접 요청 (자동 게시 설정과 관계없이 올리고 결과를 항상 알림)'
+        type: boolean
+        default: false
+      unlock:
+        description: '올라갔는지 확인하지 못해 멈춘 게시물의 잠금을 풀고 올림 (식당과 week 필요, 계정에 없는 것을 먼저 확인)'
         type: boolean
         default: false
 
@@ -58,6 +62,7 @@ jobs:
           DATE: ${{ inputs.date }}
           PREVIEW: ${{ inputs.preview }}
           MANUAL: ${{ inputs.manual }}
+          UNLOCK: ${{ inputs.unlock }}
           RESTAURANT: ${{ inputs.restaurant }}
           WEEK: ${{ inputs.week }}
           FORCE: ${{ inputs.force }}
@@ -76,6 +81,7 @@ jobs:
           args+=(--restaurant "$RESTAURANT")
           if [ -n "$WEEK" ]; then args+=(--week "$WEEK"); fi
           if [ "$FORCE" = "true" ]; then args+=(--force); fi
+          if [ "$UNLOCK" = "true" ]; then args+=(--unlock); fi
           npm run feed -- "${args[@]}"
       # Also after the time limit, which GitHub counts as cancelled: then some posts may be out and others not.
       - name: Report to Telegram

@@ -112,6 +112,33 @@ test('every Story has room for the widest hours, with the place under the name a
   }))));
 });
 
+test('the snack bar line keeps the 1,000-won breakfast inside the margins, or gives up its hours first', async () => {
+  const info: RestaurantInfo = { place: '어울림관 3층', hours: '11:00~14:00', note: '천원의 아침밥', noteHours: '08:00~10:00', sections: {} };
+  const snack = weeklyDesignData('snack', 'normal').pages[0]!;
+  const feed = async (change: RestaurantInfo, updatedOn?: string) => {
+    const page = await (await openBrowser()).newPage({ viewport: { width: 1080, height: 1440 } });
+    await page.setContent(await weeklyHtml({ ...snack, info: change }, updatedOn));
+    await prepareForEvaluate(page);
+    const omitted = await page.evaluate(layoutWeekly), layout = await page.evaluate(measureLabels), chips = await page.locator('.restaurant-info .meal-chip').evaluateAll(all => all.map(chip => chip.getBoundingClientRect().right));
+    await page.close();
+    return { omitted, right: Math.max(...chips), text: layout.line!.text, layout };
+  };
+  for (const updatedOn of [undefined, '2026-12-28']) {
+    const shown = await feed(info, updatedOn);
+    assert.deepEqual([shown.omitted, shown.text[2]], [[], '천원의 아침밥08:00~10:00']);
+    assert.ok(shown.right <= 1041, `${shown.right}`);
+    centred(shown.layout);
+  }
+  const long = await feed({ ...info, place: '산학허브관 2층 별관', hours: '11:00~14:00 (평일)' });
+  assert.deepEqual([long.omitted, long.text[2]], [['08:00~10:00'], '천원의 아침밥']);
+  assert.ok(long.right <= 1041, `${long.right}`);
+  const { page, omitted } = await laidOutStory({ ...storyDesignData('snack'), info });
+  const story = await page.evaluate(measureLabels);
+  assert.deepEqual([omitted, story.line!.text], [[], ['어울림관 3층', '11:00~14:00', '천원의 아침밥08:00~10:00']]);
+  assert.ok(story.line!.right <= 1016);
+  await page.close();
+});
+
 test('text without room is left out, and the Story still renders', async () => {
   const teacher = storyDesignData('teacher');
   const cases: [RestaurantInfo['sections'][string], string[]][] = [

@@ -1,4 +1,4 @@
-import { englishWeekday, validateDate } from './dates.js';
+import { englishWeekday, mondayOf, validateDate } from './dates.js';
 import { DEFAULT_PICTURE_MODEL, isModelId } from './picture-model.js';
 import type { Restaurant } from './story.js';
 
@@ -23,7 +23,21 @@ export interface RestaurantSettings {
    * is judged by it: it reads `미운영` and no longer keeps the week from being complete.
    */
   vacationClosed: Record<string, boolean>;
+  /** The same for the whole year, such as the staff restaurant's breakfast once it is served elsewhere. */
+  closed: Record<string, boolean>;
 }
+
+/** The part of the settings the school changes: what it serves where and when. Only this can be set for a day to come. */
+export interface InfoSettings {
+  /** The government-subsidised 1,000-won breakfast. The snack bar keeps its hours as its breakfast. */
+  thousandWon: { restaurant: Restaurant; vacation: boolean };
+  restaurants: Record<Restaurant, RestaurantSettings>;
+}
+/**
+ * What changes for the menus of a day and after it, announced ahead of time. `until` ends it by itself; an empty string
+ * keeps it. `change` holds only what differs, so an edit made meanwhile to anything else still counts on that day.
+ */
+export interface DatedChange { from: string; until: string; change: Record<string, unknown> }
 
 export type Feed = 'story' | 'weekly';
 export type Weekday = 'sun' | 'mon' | 'tue' | 'wed' | 'thu' | 'fri' | 'sat';
@@ -33,7 +47,7 @@ export const weekdayOf = (date: string) => englishWeekday(date).toLowerCase() as
  * Everything the operator changes without a code change, stored as JSON in the GitHub Actions variable
  * `KMOU_SETTINGS`. The Telegram bot edits it, and so can GitHub's own settings page.
  */
-export interface Settings {
+export interface Settings extends InfoSettings {
   posting: {
     /** The master switch: off, scheduled runs post nothing and still finish green. */
     enabled: boolean;
@@ -47,6 +61,13 @@ export interface Settings {
     restaurants: Record<Restaurant, boolean | Feed>;
     /** By the day of the menu, which goes out the evening before. */
     storyDays: Record<Weekday, boolean>;
+    /** When the runs start every day, in Korea (`HH:MM`). cron-job.org holds the schedule itself, so only the bot changes these. */
+    storyTime: string;
+    weeklyTime: string;
+    /** Whose menu a Story run shows. `auto` follows its time (`postedMenu`); the others are the operator's own choice. */
+    storyMenu: 'auto' | 'today' | 'tomorrow';
+    /** The instant a time was last changed, so a run nobody had scheduled yet is not missed; an empty string after a while. */
+    timesSetAt: string;
     /** The day a week's posts go out; which week follows from it (`weeksOn`). The days after only keep them up to date. */
     weeklyDay: Weekday;
     /** Whose menus go out on that day. `auto` follows the day (`postedWeek`); the others are the operator's own choice. */
@@ -56,8 +77,8 @@ export interface Settings {
     replaceWeekly: boolean;
   };
   display: { place: boolean; hours: boolean; thousandWon: boolean; changedDots: boolean; completion: boolean };
-  /** The government-subsidised 1,000-won breakfast. */
-  thousandWon: { restaurant: Restaurant; vacation: boolean };
+  /** Oldest first. Whatever is shown for a menu's day goes through `settingsOn`. */
+  dated: DatedChange[];
   art: {
     food: 'generate' | 'library' | 'off';
     /** The most dishes shown beside a meal's main dish; any at all shows two equals in the snack bar's corners that serve several. */
@@ -69,7 +90,6 @@ export interface Settings {
     monthlyBudget: number | null;
   };
   notify: 'off' | 'failures' | 'all';
-  restaurants: Record<Restaurant, RestaurantSettings>;
 }
 
 export const SETTINGS_RESTAURANTS = ['teacher', 'snack', 'dormitory', 'badaro'] as const satisfies readonly Restaurant[];
@@ -80,6 +100,7 @@ const DEFAULT_MONTHLY_BUDGET = 3;
 
 const NO_HOURS: MealHours = { breakfast: '', lunch: '', dinner: '' };
 const ALL_SERVED = { breakfast: false, lunch: false, dinner: false };
+const ALL_CORNERS = { western: false, 'set-meal': false, ramen: false, snack: false };
 
 /**
  * Hours and places as the school announced them for the second semester of 2026 and the winter vacation after it.
@@ -93,27 +114,29 @@ export const DEFAULT_SETTINGS: Settings = {
     enabled: true, pausedOn: '', resumeOn: '', story: true, weekly: true,
     restaurants: { dormitory: true, badaro: true, snack: true, teacher: true },
     storyDays: { mon: true, tue: true, wed: true, thu: true, fri: true, sat: true, sun: true },
+    storyTime: '22:00', weeklyTime: '18:00', storyMenu: 'auto', timesSetAt: '',
     weeklyDay: 'sun', weeklyWeek: 'auto',
     vacation: true, replaceWeekly: true,
   },
   display: { place: true, hours: true, thousandWon: true, changedDots: true, completion: true },
   thousandWon: { restaurant: 'teacher', vacation: true },
+  dated: [],
   art: { food: 'generate', sides: 2, mascot: true, model: DEFAULT_PICTURE_MODEL, monthlyBudget: null },
   notify: 'failures',
   restaurants: {
     teacher: { place: '어울림관 5층', hours: {
       weekday: { breakfast: '08:00~10:00', lunch: '11:30~13:30', dinner: '17:00~18:30' }, weekend: { ...NO_HOURS }, vacation: null,
-    }, vacationClosed: { ...ALL_SERVED } },
+    }, vacationClosed: { ...ALL_SERVED }, closed: { ...ALL_SERVED } },
     snack: { place: '어울림관 3층', hours: { weekday: { ...NO_HOURS, lunch: '11:00~14:00' }, weekend: { ...NO_HOURS }, vacation: null },
-      vacationClosed: { western: false, 'set-meal': false, ramen: false, snack: false } },
+      vacationClosed: { ...ALL_CORNERS }, closed: { ...ALL_CORNERS } },
     dormitory: { place: '아라관 2층', hours: {
       weekday: { breakfast: '08:00~09:00', lunch: '11:40~13:30', dinner: '17:00~18:30' },
       weekend: { breakfast: '08:00~09:00', lunch: '12:00~13:00', dinner: '17:00~18:00' },
       vacation: { ...NO_HOURS, lunch: '12:00~13:00', dinner: '17:00~18:00' },
-    }, vacationClosed: { ...ALL_SERVED, breakfast: true } },
+    }, vacationClosed: { ...ALL_SERVED, breakfast: true }, closed: { ...ALL_SERVED } },
     badaro: { place: '승선생활관 1층', hours: {
       weekday: { breakfast: '07:40~09:00', lunch: '11:50~13:00', dinner: '17:30~19:00' }, weekend: { ...NO_HOURS }, vacation: { ...NO_HOURS },
-    }, vacationClosed: { ...ALL_SERVED } },
+    }, vacationClosed: { ...ALL_SERVED }, closed: { ...ALL_SERVED } },
   },
 };
 
@@ -147,15 +170,61 @@ export function heldBy(settings: Settings, feed: Feed, restaurant: Restaurant, s
  * that reads the stored settings passes them through here first.
  */
 export function asOf(settings: Settings, today: string): Settings {
-  const { enabled, resumeOn } = settings.posting;
-  if (!resumeOn || (!enabled && resumeOn > today)) return settings;
-  return { ...settings, posting: { ...settings.posting, enabled: true, pausedOn: '', resumeOn: '' } };
+  const { enabled, resumeOn, timesSetAt } = settings.posting;
+  settings = settled(settings, today);
+  const over = resumeOn !== '' && (enabled || resumeOn <= today), old = timesSetAt !== '' && Date.parse(today) - Date.parse(timesSetAt) > 2 * 86_400_000;
+  if (!over && !old) return settings;
+  return { ...settings, posting: { ...settings.posting, ...(over ? { enabled: true, pausedOn: '', resumeOn: '' } : {}), ...(old ? { timesSetAt: '' } : {}) } };
+}
+
+const infoOf = ({ thousandWon, restaurants }: InfoSettings): InfoSettings => ({ thousandWon, restaurants });
+/** `change` over `base`, as deep as both are objects. */
+function merged(base: unknown, change: unknown): unknown {
+  if (!isObject(base) || !isObject(change)) return change;
+  return { ...base, ...Object.fromEntries(Object.entries(change).map(([key, value]) => [key, merged(base[key], value)])) };
+}
+const changed = (settings: Settings, { change }: DatedChange): Settings => ({ ...settings, ...merged(infoOf(settings), change) as InfoSettings });
+/** The settings as they apply to the menu of a day: with every announced change that has begun by then and is not over. */
+export const settingsOn = (settings: Settings, date: string): Settings =>
+  settings.dated.filter(({ from, until }) => from <= date && (!until || date <= until)).reduce(changed, settings);
+
+/**
+ * The settings with what `edited` says from a day on, where `edited` is the view of that day (`settingsOn`) after the
+ * operator changed it. Without a difference nothing is left to wait for.
+ */
+export function withDated(settings: Settings, from: string, edited: InfoSettings, until = settings.dated.find(entry => entry.from === from)?.until ?? ''): Settings {
+  const others = settings.dated.filter(entry => entry.from !== from), before = settingsOn({ ...settings, dated: others }, from);
+  const change = difference(infoOf(edited), infoOf(before));
+  return { ...settings, dated: [...others, ...(isObject(change) ? [{ from, until, change }] : [])].sort((a, b) => a.from.localeCompare(b.from)) };
+}
+
+/**
+ * Changes no image will show the days before of any more become the settings themselves, and those that are over are
+ * dropped. A repost still draws its whole week, so both wait for the week to end.
+ */
+function settled(settings: Settings, today: string): Settings {
+  const monday = mondayOf(today), done = settings.dated.filter(({ from, until }) => until ? until < monday : from <= monday);
+  if (!done.length) return settings;
+  return { ...done.filter(({ until }) => !until).reduce(changed, settings), dated: settings.dated.filter(entry => !done.includes(entry)) };
 }
 
 /** The USD a month of drawing may cost. `variable` is what `GEMINI_MONTHLY_BUDGET_USD` holds, the choice before the bot. */
 export function drawingBudget({ art }: Settings, variable: string | undefined): number {
   const value = Number(variable);
   return art.monthlyBudget ?? (variable?.trim() && Number.isFinite(value) && value >= 0 ? value : DEFAULT_MONTHLY_BUDGET);
+}
+
+/** Runs start between these: a start delayed past midnight would show the menu of the wrong day. */
+const FIRST_TIME = '06:00', LAST_TIME = '23:00';
+/** `7시`, `오후 6시 30분`, `18:30` or `밤 10시` as `HH:MM`; undefined when it is no time of day a run may start at. */
+export function normalizeTime(text: string): string | undefined {
+  const match = /^(오전|아침|낮|오후|저녁|밤)?(\d{1,2})(?::(\d{2})|시(?:(\d{1,2})분|(반))?)$/u.exec(text.replace(/\s+/gu, ''));
+  // `밤 12시` and `오전 12시` are midnight, when no run may start.
+  if (!match || (match[2] === '12' && ['오전', '아침', '저녁', '밤'].includes(match[1] ?? ''))) return undefined;
+  const given = Number(match[2]), minute = match[5] ? 30 : Number(match[3] ?? match[4] ?? 0);
+  const later = match[1] !== undefined && !['오전', '아침'].includes(match[1]) && given < 12;
+  const time = `${String(given + (later ? 12 : 0)).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
+  return minute < 60 && time >= FIRST_TIME && time <= LAST_TIME ? time : undefined;
 }
 
 const MAX_PLACE = 12;
@@ -221,6 +290,34 @@ export function parseSettings(text: string | undefined): { settings: Settings; w
   const flag = (value: unknown) => typeof value === 'boolean' ? value : undefined;
   const oneOf = <T extends string>(...choices: readonly T[]) => (value: unknown) => choices.find(choice => choice === value);
 
+  /** The places, hours and meals of `source` over those of `base`. */
+  const readInfo = (source: Json, base: InfoSettings, prefix: string): InfoSettings => {
+    const info = structuredClone(infoOf(base));
+    const thousandWon = branch(source, 'thousandWon', `${prefix}thousandWon`);
+    info.thousandWon.restaurant = read(thousandWon, 'restaurant', `${prefix}thousandWon`, info.thousandWon.restaurant, oneOf<Restaurant>(...SETTINGS_RESTAURANTS));
+    info.thousandWon.vacation = read(thousandWon, 'vacation', `${prefix}thousandWon`, info.thousandWon.vacation, flag);
+    const restaurants = branch(source, 'restaurants', `${prefix}restaurants`);
+    for (const key of SETTINGS_RESTAURANTS) {
+      const path = `${prefix}restaurants.${key}`, target = info.restaurants[key];
+      const source = branch(restaurants, key, path);
+      target.place = read(source, 'place', path, target.place, value => typeof value === 'string' ? normalizePlace(value) : undefined);
+      const hours = branch(source, 'hours', `${path}.hours`);
+      const meals = (day: Json, name: string, base: MealHours): MealHours => Object.fromEntries(HOUR_MEALS.map(meal =>
+        [meal, read(day, meal, `${path}.hours.${name}`, base[meal], value => typeof value === 'string' ? normalizeHours(value) : undefined)])) as MealHours;
+      target.hours.weekday = meals(branch(hours, 'weekday', `${path}.hours.weekday`), 'weekday', target.hours.weekday);
+      target.hours.weekend = meals(branch(hours, 'weekend', `${path}.hours.weekend`), 'weekend', target.hours.weekend);
+      if (hours.vacation === null) target.hours.vacation = null;
+      else if (hours.vacation !== undefined) {
+        target.hours.vacation = meals(branch(hours, 'vacation', `${path}.hours.vacation`), 'vacation', target.hours.vacation ?? NO_HOURS);
+      }
+      for (const kind of ['vacationClosed', 'closed'] as const) {
+        const closed = branch(source, kind, `${path}.${kind}`);
+        for (const cell of Object.keys(target[kind])) target[kind][cell] = read(closed, cell, `${path}.${kind}`, target[kind][cell]!, flag);
+      }
+    }
+    return info;
+  };
+
   // A misspelled switch must not read as "still on": `enable`, `Posting` or `posting.enabled` as one key.
   const unknown = Object.keys(stored).find(key => !(key in DEFAULT_SETTINGS) && (/^posting/i.test(key) || key in DEFAULT_SETTINGS.posting));
   if (unknown !== undefined) throw new Error(`KMOU_SETTINGS에 알 수 없는 게시 항목이 있습니다: ${unknown}`);
@@ -244,6 +341,11 @@ export function parseSettings(text: string | undefined): { settings: Settings; w
   for (const day of weekdays) settings.posting.storyDays[day] = read(storyDays, day, 'posting.storyDays', settings.posting.storyDays[day], flag, true);
   settings.posting.weeklyDay = read(posting, 'weeklyDay', 'posting', settings.posting.weeklyDay, oneOf(...weekdays), true);
   settings.posting.weeklyWeek = read(posting, 'weeklyWeek', 'posting', settings.posting.weeklyWeek, oneOf('auto', 'this', 'next'), true);
+  const time = (value: unknown) => typeof value === 'string' && normalizeTime(value) === value ? value : undefined;
+  settings.posting.storyTime = read(posting, 'storyTime', 'posting', settings.posting.storyTime, time, true);
+  settings.posting.weeklyTime = read(posting, 'weeklyTime', 'posting', settings.posting.weeklyTime, time, true);
+  settings.posting.storyMenu = read(posting, 'storyMenu', 'posting', settings.posting.storyMenu, oneOf('auto', 'today', 'tomorrow'), true);
+  settings.posting.timesSetAt = read(posting, 'timesSetAt', 'posting', '', value => typeof value === 'string' && (value === '' || Number.isFinite(Date.parse(value))) ? value : undefined);
   settings.posting.resumeOn = read(posting, 'resumeOn', 'posting', '', value => value === '' || isDate(value) ? value : undefined, true);
   settings.posting.pausedOn = read(posting, 'pausedOn', 'posting', '', value => typeof value === 'string' && /^(\d{4}-\d{2}-\d{2})?$/.test(value) ? value : undefined);
 
@@ -251,9 +353,7 @@ export function parseSettings(text: string | undefined): { settings: Settings; w
   for (const key of ['place', 'hours', 'thousandWon', 'changedDots', 'completion'] as const) {
     settings.display[key] = read(display, key, 'display', settings.display[key], flag);
   }
-  const thousandWon = branch(stored, 'thousandWon', 'thousandWon');
-  settings.thousandWon.restaurant = read(thousandWon, 'restaurant', 'thousandWon', settings.thousandWon.restaurant, oneOf<Restaurant>(...SETTINGS_RESTAURANTS));
-  settings.thousandWon.vacation = read(thousandWon, 'vacation', 'thousandWon', settings.thousandWon.vacation, flag);
+  Object.assign(settings, readInfo(stored, settings, ''));
 
   const art = branch(stored, 'art', 'art');
   settings.art.food = read(art, 'food', 'art', settings.art.food, oneOf('generate', 'library', 'off'));
@@ -264,39 +364,34 @@ export function parseSettings(text: string | undefined): { settings: Settings; w
     value => value === null || (typeof value === 'number' && value >= 0 && value <= MAX_MONTHLY_BUDGET) ? value : undefined);
   settings.notify = read(stored, 'notify', 'settings', settings.notify, oneOf('off', 'failures', 'all'));
 
-  const restaurants = branch(stored, 'restaurants', 'restaurants');
-  for (const key of SETTINGS_RESTAURANTS) {
-    const path = `restaurants.${key}`, target = settings.restaurants[key];
-    const source = branch(restaurants, key, path);
-    target.place = read(source, 'place', path, target.place, value => typeof value === 'string' ? normalizePlace(value) : undefined);
-    const hours = branch(source, 'hours', `${path}.hours`);
-    const meals = (day: Json, name: string, base: MealHours): MealHours => Object.fromEntries(HOUR_MEALS.map(meal =>
-      [meal, read(day, meal, `${path}.hours.${name}`, base[meal], value => typeof value === 'string' ? normalizeHours(value) : undefined)])) as MealHours;
-    target.hours.weekday = meals(branch(hours, 'weekday', `${path}.hours.weekday`), 'weekday', target.hours.weekday);
-    target.hours.weekend = meals(branch(hours, 'weekend', `${path}.hours.weekend`), 'weekend', target.hours.weekend);
-    if (hours.vacation === null) target.hours.vacation = null;
-    else if (hours.vacation !== undefined) {
-      target.hours.vacation = meals(branch(hours, 'vacation', `${path}.hours.vacation`), 'vacation', target.hours.vacation ?? NO_HOURS);
-    }
-    const closed = branch(source, 'vacationClosed', `${path}.vacationClosed`);
-    for (const cell of Object.keys(target.vacationClosed)) {
-      target.vacationClosed[cell] = read(closed, cell, `${path}.vacationClosed`, target.vacationClosed[cell]!, flag);
-    }
+  if (stored.dated !== undefined && !Array.isArray(stored.dated)) warnings.push('dated');
+  for (const [index, entry] of (Array.isArray(stored.dated) ? stored.dated as unknown[] : []).entries()) {
+    const { from, until = '' } = isObject(entry) ? entry : {};
+    if (!isObject(entry) || !isDate(from) || !(until === '' || (isDate(until) && until >= from)) || settings.dated.some(known => known.from === from)) { warnings.push(`dated.${index}`); continue; }
+    settings.dated = withDated(settings, from, readInfo(entry, settingsOn(settings, from), `dated.${from}.`), until).dated;
   }
   return { settings, warnings };
 }
 
-/** Only what differs from the defaults, so the stored JSON stays short enough to edit by hand on GitHub. */
-export function serializeSettings(settings: Settings): string {
-  const difference = (value: unknown, base: unknown): unknown => {
-    if (!isObject(value)) return value === base ? undefined : value;
-    // Hours of its own where the default follows the weekday: every meal is kept, even a blank one.
-    if (!isObject(base)) return value;
-    const entries = Object.entries(value).flatMap(([key, child]) => {
-      const changed = difference(child, base[key]);
-      return changed === undefined ? [] : [[key, changed] as const];
-    });
-    return entries.length ? Object.fromEntries(entries) : undefined;
-  };
-  return JSON.stringify(difference(settings, DEFAULT_SETTINGS) ?? {});
+/** What of `value` is not as in `base`, as deep as both are objects; undefined when nothing is. */
+function difference(value: unknown, base: unknown): unknown {
+  if (!isObject(value)) return value === base ? undefined : value;
+  // Hours of its own where the default follows the weekday: every meal is kept, even a blank one.
+  if (!isObject(base)) return value;
+  const entries = Object.entries(value).flatMap(([key, child]) => {
+    const changed = difference(child, base[key]);
+    return changed === undefined ? [] : [[key, changed] as const];
+  });
+  return entries.length ? Object.fromEntries(entries) : undefined;
 }
+
+/** Only what differs from the defaults, so the stored JSON stays short enough to edit by hand on GitHub. */
+export function serializeSettings({ dated, ...settings }: Settings): string {
+  return JSON.stringify({ ...difference(settings, DEFAULT_SETTINGS) as Json | undefined,
+    ...(dated.length ? { dated: dated.map(({ from, until, change }) => ({ from, ...(until ? { until } : {}), ...change })) } : {}) });
+}
+/** The cells the restaurant does not serve on a day; `vacation` tells whether that day is one. */
+export const closedCells = (settings: Settings, restaurant: Restaurant, date: string, vacation: boolean): Record<string, boolean> => {
+  const { closed, vacationClosed } = settingsOn(settings, date).restaurants[restaurant];
+  return Object.fromEntries(Object.keys(closed).map(cell => [cell, closed[cell]! || (vacation && vacationClosed[cell]!)]));
+};

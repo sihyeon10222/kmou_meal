@@ -18,10 +18,11 @@ export function extendedLabel(label: string, info: SectionInfo | undefined): str
   return `<span class="meal-pill">${label}${hours}</span>${note}`;
 }
 
-/** The line under the title with what holds for the whole restaurant, and `status` markup after it, or nothing. */
+/** The line under the title with what holds for the whole restaurant, and `status` markup after it, or nothing. The layout narrows a line that is too long, then leaves out the note's hours and at last the note. */
 export function restaurantLine(info: RestaurantInfo | undefined, status = ''): string {
-  if (!info?.hours && !info?.place && !status) return '';
+  if (!info?.hours && !info?.place && !info?.note && !status) return '';
   const place = info?.place ? `<span class="meal-chip meal-place">${PIN}${pillText(info.place)}</span>` : '';
   const hours = info?.hours ? `<span class="meal-chip">${pillText(info.hours)}</span>` : '';
-  return `<div class="restaurant-info">${place}${hours}${status}</div>`;
+  const note = info?.note ? `<span class="meal-chip meal-note">${pillText(info.note)}${info.noteHours ? `<span class="note-hours">${pillText(info.noteHours)}</span>` : ''}</span>` : '';
+  return `<div class="restaurant-info">${place}${hours}${note}${status}</div>`;
 }

@@ -14,6 +14,10 @@ export interface WeeklyResult {
   images?: string[]; mediaId?: string; replacedMediaId?: string; replacedDeleted?: boolean; error?: string;
   /** Set when a real run skipped a vacation week without a menu to add: the semesters it was judged by. */
   vacation?: string;
+  /** Set in a preview when a real run would leave the restaurant out for that reason. */
+  unposted?: true;
+  /** What the post would say, for a preview. */
+  caption?: string;
   /** Set when a real run left the restaurant out because the operator switched it off: which switch. */
   held?: string;
   /** Set when holidays came from the offline computation instead of the holiday calendar. */
@@ -92,6 +96,7 @@ export async function runWeekly(range: WeeklyRange, kind: WeeklyKind | 'all', pr
         if (vacation) result.vacation = lookup.semester ?? '학기 밖';
         return { result };
       }
+      if (preview && vacation && !servesInWeek(menus, lookup.holidays)) result.unposted = true;
       const prepared = prepareWeekly(menus, existing?.menuSnapshot, today, !!existing);
       if (lookup?.note) result.holidayNote = lookup.note;
       const closed = lookup ? withClosures(prepared, lookup.holidays, lookup.terms, settings) : prepared;
@@ -101,6 +106,7 @@ export async function runWeekly(range: WeeklyRange, kind: WeeklyKind | 'all', pr
       result.images = (await deps.render(settings ? shown(data, settings) : data)).images;
       if (!preview) return { result, data };
       result.status = 'preview';
+      result.caption = data.caption;
     } catch (error) { result.error = safeError(error); }
     return { result };
   };

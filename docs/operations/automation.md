@@ -2,8 +2,8 @@
 
 | 시간 (Asia/Seoul) | Workflow | 순서 |
 | --- | --- | --- |
-| 매일 22:00 | `daily.yml` | 다음 날 기숙사 전체 → 승선생활관 전체 → 학식 → 교직원 전체 Story |
-| 매일 18:00 | `weekly.yml` | [주간 게시 요일](#운영-설정)(기본값 일요일)에 한 주 식단표를 올리고, 그 주 토요일까지 매일 확인합니다. 식당별 게시물 넷(교직원식당 → 학식 → 승선생활관 → 기숙사)을 확인해 아직 올리지 않은 식당은 식단이 비어 있어도 게시하고, 이미 올린 식당은 미래의 빈 끼니에 식단이 추가됐을 때만 재게시. 방학 주에는 식단이 있는 식당만 |
+| 매일 22:00(기본값) | `daily.yml` | 다음 날 기숙사 전체 → 승선생활관 전체 → 학식 → 교직원 전체 Story |
+| 매일 18:00(기본값) | `weekly.yml` | [주간 게시 요일](#운영-설정)(기본값 일요일)에 한 주 식단표를 올리고, 그 주 토요일까지 매일 확인합니다. 식당별 게시물 넷(교직원식당 → 학식 → 승선생활관 → 기숙사)을 확인해 아직 올리지 않은 식당은 식단이 비어 있어도 게시하고, 이미 올린 식당은 미래의 빈 끼니에 식단이 추가됐을 때만 재게시. 방학 주에는 식단이 있는 식당만 |
 
 **방학에는 식단이 있는 식당만 게시합니다.** 실행마다 [학교 학사일정](https://www.kmou.ac.kr/onestop/cm/cntnts/cntntsView.do?mi=74&cntntsId=1755)에서 학기(개강일~방학 시작 전날)를 읽습니다. 페이지를 읽지 못하거나 그해 일정이 아직 없으면 3/2·9/1 이후 첫 평일 개강, 16주로 추정합니다. 건너뛴 식당이 있으면 Actions Summary에 학기 날짜와 출처(`학사일정`/`추정`)가 남습니다. 해마다 고칠 날짜는 없습니다. ([ADR 0011](../adr/0011-vacation-publishing.md))
 
@@ -29,13 +29,15 @@ Story와 게시물은 독립적으로 실행됩니다. 주말 대상 학식·교
 | `posting.story`, `posting.weekly` | `true` | Story, 주간 피드 |
 | `posting.restaurants.<식당>` | `true` | 식당별 게시. `dormitory`, `badaro`, `snack`, `teacher`. `"story"`나 `"weekly"`로 적으면 그것만 올립니다 |
 | `posting.storyDays.<요일>` | `true` | Story로 올릴 식단의 요일. `mon`~`sun`. 하루 전 밤에 올라가므로 `mon`을 끄면 일요일 밤 Story가 빠집니다 |
+| `posting.storyTime`, `posting.weeklyTime` | `22:00`, `18:00` | 실행이 시작되는 시각 `HH:MM`(한국시간, 06:00~23:00). cron-job.org의 예약과 같아야 하므로 [봇에서만](telegram.md#올리는-시각) 바꿉니다 |
+| `posting.storyMenu` | `auto` | Story로 올리는 식단. `auto`는 시각을 따릅니다(낮 12시 전이면 그날, 뒤면 다음 날). `today`, `tomorrow`로 고정할 수 있습니다 |
 | `posting.weeklyDay` | `sun` | 한 주 식단표를 올리는 요일. 그 뒤로 그 주 토요일까지 빈칸이 채워졌는지, 못 올린 식당이 있는지 확인합니다 |
 | `posting.weeklyWeek` | `auto` | 그날 올리는 식단. `auto`는 요일을 따릅니다(`mon`~`wed`는 이번 주, `thu`~`sun`은 다음 주). `this`는 이번 주, `next`는 다음 주로 고정합니다. 봇에서 요일을 바꾸면 `auto`로 돌아갑니다 |
 | `posting.vacation` | `true` | 방학 게시 |
 | `posting.replaceWeekly` | `true` | 이미 올린 주에 새 메뉴가 생기면 다시 올리기 |
 | `display.place`, `display.hours`, `display.thousandWon` | `true` | 식당 위치, 배식 시간, 천원의 아침밥 |
 | `display.changedDots`, `display.completion` | `true` | 주간 이미지의 변경 메뉴 점, 식당 이름 아래의 완성·미완성 기호 |
-| `thousandWon.restaurant`, `thousandWon.vacation` | `teacher`, `true` | 천원의 아침밥을 파는 식당, 방학에도 표시 |
+| `thousandWon.restaurant`, `thousandWon.vacation` | `teacher`, `true` | 천원의 아침밥을 파는 식당, 방학에도 표시. `snack`이면 시간은 `restaurants.snack.hours`의 `breakfast`에 적습니다 |
 | `art.food` | `generate` | 음식 그림. `generate` 새로 그리기, `library` 보관함만, `off` 끄기 |
 | `art.sides` | `2` | 메인 메뉴 옆에 함께 놓는 [사이드](../architecture/story-art.md#사이드) 수. `0`, `1`, `2`. 새로 그리지 않아 비용이 들지 않습니다 |
 | `art.mascot` | `true` | 해양이 |
@@ -45,6 +47,8 @@ Story와 게시물은 독립적으로 실행됩니다. 주말 대상 학식·교
 | `restaurants.<식당>.place` | — | 위치. 12자까지, 빈 문자열이면 숨김 |
 | `restaurants.<식당>.hours.<weekday·weekend·vacation>.<breakfast·lunch·dinner>` | — | `HH:MM~HH:MM`, 빈 문자열이면 숨김. 학식은 `lunch`만 씁니다. `vacation`이 `null`이면 평일·주말 시간을 그대로 씁니다 |
 | `restaurants.<식당>.vacationClosed.<칸>` | 기숙사 `breakfast`만 `true` | 방학에 쉬는 끼니(`breakfast`·`lunch`·`dinner`)나 학식 코너(`western`·`set-meal`·`ramen`·`snack`). 방학의 빈칸을 `미운영`으로 표시하고 주간 완성 판정에서 등록된 칸으로 칩니다. 학교가 메뉴를 올리면 메뉴가 나옵니다 |
+| `restaurants.<식당>.closed.<칸>` | `false` | 방학이 아니어도 쉬는 끼니나 코너. 나머지는 `vacationClosed`와 같습니다 |
+| `dated` | `[]` | 날짜를 정한 변경의 목록. `{"from": "2027-01-04", "until": "2027-01-08", "thousandWon": {…}, "restaurants": {…}}`처럼 바뀌는 값만 적습니다. `from`부터의 식단에 적용하고, `until`(생략 가능)이 지나면 돌아갑니다. 틀린 항목은 그것만 빼고 경고합니다 ([식당 정보 바꾸기](telegram.md#식당-정보-바꾸기)) |
 
 - 식당별 기본 시간과 위치는 [`src/domain/settings.ts`](../../src/domain/settings.ts)의 `DEFAULT_SETTINGS`에 있습니다.
 - `posting`의 값이나 항목 이름, JSON이 잘못되면 실제 실행은 게시하지 않고 **실패**합니다. 다른 값이 잘못되면 기본값을 쓰고 로그에 경고합니다.
@@ -58,7 +62,7 @@ Story 실행 결과는 Actions Summary와 `.run.json`에 남습니다. 실패는
 
 음식 그림의 적용·생략·실패도 Actions Summary의 `음식 그림` 열과 `.run.json`의 `art`에 남습니다. 보관함에 그림이 없어 해양이로 채운 끼니는 표 아래 **보관함에 그림이 없는 끼니** 목록에 나오며, 다음에 만들 그림 목록으로 씁니다. 그림 실패 시 기본 식단 Story가 게시되면 결과를 경고로 표시하되 CLI 종료 코드는 바꾸지 않습니다. 이미 올라간 Story는 다시 실행해도 건너뛰므로, 그림을 넣어 다시 올리려면 `force`를 켭니다. `.art.json`에서 실패 사유와 호출/캐시 횟수를 확인하고, `generate` 모드에서 생긴 Cloudflare 오류는 `cloudflareError`의 단계·모델·HTTP 상태·오류 코드·`cf-ray` 요청 ID와 `responseBody` 원문으로 조사하세요. 원문은 비밀값을 가린 뒤 저장되며 Actions 실행 로그와 `.run.json`의 `art.cloudflareError`에서도 확인할 수 있습니다.
 
-cron-job.org에서 시간대를 **Asia/Seoul**, 메서드를 **POST**로 설정합니다. Daily 예약은 매일 22:00, Weekly 예약도 매일 18:00에 실행합니다. 어느 요일에 올릴지는 운영 설정이 정합니다. 확인할 주가 없는 날(예: 월요일에 올릴 때의 일요일)에도 실행은 시작되며, 아무것도 조회하지 않고 `쉬는 요일`로 끝납니다. Daily는 날짜를 비워 호출하면 한국시간 내일 식단을 게시하므로 예약 시각을 22:00으로 두어야 합니다. 기존 세 예약 작업은 비활성화하고 Daily·Weekly 두 작업만 사용합니다.
+cron-job.org에서 시간대를 **Asia/Seoul**, 메서드를 **POST**로 설정합니다. Daily 예약은 매일 22:00, Weekly 예약은 매일 18:00이 기본값이며, 시각은 [텔레그램 봇](telegram.md#올리는-시각)에서 바꿉니다. 어느 요일에 올릴지는 운영 설정이 정합니다. 확인할 주가 없는 날(예: 월요일에 올릴 때의 일요일)에도 실행은 시작되며, 아무것도 조회하지 않고 `쉬는 요일`로 끝납니다. Daily는 날짜를 비워 호출하면 운영 설정의 `posting.storyTime`과 `posting.storyMenu`로 그날 식단인지 다음 날 식단인지 정합니다. 기존 세 예약 작업은 비활성화하고 Daily·Weekly 두 작업만 사용합니다.
 
 공통 헤더:
 
@@ -107,17 +111,19 @@ https://api.github.com/repos/sihyeon10222/kmou_meal/actions/workflows/weekly.yml
 
 ### GitHub 수동 실행
 
-자동 운영에는 `daily.yml`, `weekly.yml`, `preview.yml`, `ci.yml`, `dependabot-auto-merge.yml` 다섯 workflow가 있습니다. 앞의 두 개가 실제 실행이고 `preview.yml`은 텔레그램 봇의 테스트 이미지, `ci.yml`은 코드 검증, 마지막은 Dependabot PR 자동 병합 전용입니다. **Actions → Daily KMOU Stories → Run workflow**에서 전체 또는 개별 Story를 실행할 수 있습니다.
+자동 운영에는 `daily.yml`, `weekly.yml`, `preview.yml`, `redraw.yml`, `ci.yml`, `dependabot-auto-merge.yml` 여섯 workflow가 있습니다. 앞의 두 개가 실제 실행이고 `preview.yml`은 텔레그램 봇의 테스트 이미지, `redraw.yml`은 봇에서 요청한 그림 다시 그리기, `ci.yml`은 코드 검증, 마지막은 Dependabot PR 자동 병합 전용입니다. **Actions → Daily KMOU Stories → Run workflow**에서 전체 또는 개별 Story를 실행할 수 있습니다.
 
-- **Daily KMOU Stories**: `restaurant`, `meal`, `date`, `preview`, `art`, `force`, `manual`. `date`를 비우면 한국시간 내일 식단을 대상으로 합니다(로컬 CLI의 기본값은 오늘). `restaurant=all`, `meal=all`이면 네 식당 전체를 실행합니다. `art` 기본값은 `auto`로, 게시할 때는 운영 설정의 `art.food`를 따르고(기본 `generate`) 미리보기에는 보관함 그림만 씁니다. 미리보기에서 새 그림까지 보려면 `generate`를 고르며 이때는 실제 비용이 듭니다. 반복 디자인 확인에는 `cache`, 장식 제외에는 `off`를 선택합니다.
-- **KMOU Weekly Feed**: `restaurant` (`all`, `badaro`, `snack`, `teacher`, `dormitory`), `date` 또는 `week`, `preview`, `force`, `manual`. `manual`은 텔레그램 봇이 직접 올릴 때 켭니다.
+- **Daily KMOU Stories**: `restaurant`, `meal`, `date`, `preview`, `art`, `force`, `manual`. `date`를 비우면 운영 설정의 시각에 맞는 날, 기본값으로는 한국시간 내일 식단을 대상으로 합니다(로컬 CLI의 기본값은 오늘). `restaurant=all`, `meal=all`이면 네 식당 전체를 실행합니다. `art` 기본값은 `auto`로, 게시할 때는 운영 설정의 `art.food`를 따르고(기본 `generate`) 미리보기에는 보관함 그림만 씁니다. 미리보기에서 새 그림까지 보려면 `generate`를 고르며 이때는 실제 비용이 듭니다. 반복 디자인 확인에는 `cache`, 장식 제외에는 `off`를 선택합니다.
+- **KMOU Weekly Feed**: `restaurant` (`all`, `badaro`, `snack`, `teacher`, `dormitory`), `date` 또는 `week`, `preview`, `force`, `manual`, `unlock`. `manual`은 텔레그램 봇이 직접 올릴 때, `unlock`은 봇에서 [멈춘 게시물](telegram.md#멈춘-주간-게시물)을 풀 때 켭니다.
 - **KMOU Preview**: `kind`(`story`, `weekly`), `restaurant`, `date` 또는 `week`. 이미지를 [텔레그램 봇](telegram.md)으로 보냅니다. Instagram 토큰이 없어 게시할 수 없고, 게시 workflow와 다른 대기열을 씁니다.
+- **KMOU Food Picture**(`redraw.yml`): `action`(`redraw`, `undo`), `id`. Gemini가 그린 그림 하나를 다시 그리거나(유료) 이전 그림으로 되돌리고 텔레그램으로 보냅니다.
 - **Validate KMOU**: 입력값 없이 **Run workflow**로 `typecheck → lint → test → build` 전체 검증을 실행합니다. `main` push와 pull request의 자동 검증도 유지합니다.
 - **Dependabot auto-merge**: 분기마다(1·4·7·10월 1일) 열리는 Dependabot PR 하나(npm과 Actions를 `multi-ecosystem-groups`로 묶음)에 자동 병합을 켭니다. main 브랜치 보호가 `validate` 검사(Validate KMOU)를 필수로 요구하므로 CI가 통과해야 병합됩니다. npm은 minor·patch만 열리고(major는 `dependabot.yml`에서 제외), Actions는 major도 병합합니다. npm major 보안 업데이트만 자동 병합하지 않고 남깁니다. 저장소 관리자의 main 직접 푸시는 보호 규칙을 우회합니다. 자동 병합 커밋은 `GITHUB_TOKEN`으로 만들어져 push CI가 돌지 않으므로, 다음 게시 실행의 사전 검증이 `typecheck → lint → test`를 직접 실행합니다. 자동 병합에는 검토가 없으므로 `cooldown`으로 공개 14일이 지난 버전만 받습니다.
 - **조용한 고장 감시**: 실제 Daily 실행은 방학에도 끝날 때 다음을 확인하고, 문제가 있으면 GitHub 이슈 댓글로 운영자를 멘션하고 같은 내용을 [텔레그램](telegram.md#받는-알림)으로도 보냅니다. 실행 결과(성공·실패)는 바꾸지 않습니다.
   - **빈 식단**: 학기 중 공휴일이 아닌 평일에 한 식당의 하루 식단이 통째로 비었고, 그 앞의 같은 조건 이틀도 비어 있으면 `KMOU 빈 식단 알림`에 남깁니다(식당별 주 1회). 앞선 이틀은 학교에 다시 조회해, 내일 식단이 아직 올라오지 않은 평소 상황과 구분합니다. 학교가 필드 이름이나 날짜 형식을 바꿔 응답이 `식단 없음`으로 읽히면 실패 없이 `학교 업데이트 전` Story만 나가므로, 이 알림이 유일한 신호입니다. 방학에는 닫은 식당이 비어 있는 것이 정상이므로, 방학 평일 사흘 연속 **게시하는(켜 둔) 식당이 모두** 비었을 때만 남깁니다(주 1회). 한두 식당만 켜 두면 평범한 방학 휴무에도 알림이 올 수 있습니다.
   - **음식 그림 AI**: 메뉴를 고르는 Workers AI나 그림을 그리는 Gemini가 실패해 그림이 빠지면 `KMOU 음식 그림 오류 알림`에 Story·오류와 바꿔야 할 Secret이나 모델을 남깁니다(인증 거절·모델 거절·설정 누락·그 밖의 오류별 주 1회). Story는 그림 없이 정상 게시되고 실행도 성공으로 끝납니다.
   - **텔레그램 봇**: 봇이 응답하지 않거나 봇의 GitHub 토큰이 거절되면 `KMOU 텔레그램 봇 알림`에 남깁니다(주 1회). [텔레그램 봇](telegram.md)을 설정하지 않았으면 확인하지 않습니다.
+  - **식당 공지**: 생협·학생생활관·승선생활관 게시판에 식당 운영에 관한 새 공지(14일 안)가 있으면 `KMOU 식당 공지 알림`에 남깁니다(공지별 한 번). 제목으로만 고르고 이미지의 정보는 바꾸지 않습니다. 게시판의 형식이 바뀌어 읽지 못하면 월 1회 알립니다.
   - **그림 모델**: Google 문서에서 새 그림 모델이나 지금 쓰는 모델의 종료 발표를 찾으면 `KMOU 그림 모델 알림`에 남깁니다(소식별 한 번, 종료는 14일 전에 한 번 더). 문서의 형식이 바뀌어 읽지 못하면 그것도 월 1회 알립니다. 모델은 저절로 바꾸지 않습니다([그림 모델](telegram.md#그림-모델)).
   - **의존성 업데이트**: Dependabot PR이 7일 넘게 열려 있거나(CI 실패 등. 90일이 지나면 GitHub가 Dependabot을 일시중지합니다) 마지막 병합이 200일을 넘으면(`dependabot.yml` 오류, 일시중지, 자동 병합 해제) `KMOU 의존성 업데이트 알림`에 남깁니다(문제별 월 1회).
   - **예약 실행**: 실행이 아예 시작되지 않으면 위의 점검도 돌지 않으므로, Supabase의 `pg_cron`이 매일 22:30에 텔레그램 봇을 불러 확인합니다. 따로 켜야 합니다. ([예약 실행 확인](telegram.md#예약-실행-확인))

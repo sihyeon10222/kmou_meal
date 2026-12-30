@@ -150,6 +150,18 @@ export class StoryStorage {
       contentType: 'application/json', upsert: true, cacheControl: '0',
     });
     if (error) throw new Error(`게시 기록 저장 실패: ${error.message}`);
+    if (record.status === 'published') await this.markPublished(record);
+  }
+
+  /**
+   * A second copy under a name the bot can guess, since it may not list the bucket. Only its status screen reads it,
+   * so a copy that could not be saved never fails a Story that is up.
+   */
+  private async markPublished(record: PostRecord): Promise<void> {
+    const { error } = await this.bucket.upload(`_posts/${record.date}/${record.mode}/published.json`, JSON.stringify(record, null, 2), {
+      contentType: 'application/json', upsert: true, cacheControl: '0',
+    }).catch((error: unknown) => ({ error: new Error(safeError(error)) }));
+    if (error) console.warn(`봇에 보여 줄 게시 기록을 저장하지 못했습니다: ${error.message}`);
   }
 
   /**

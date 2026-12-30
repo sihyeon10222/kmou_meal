@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { addDays } from '../../../src/domain/dates.js';
 import { mealSections, type MenuSection } from '../../../src/domain/menu.js';
-import { restaurantInfo } from '../../../src/domain/restaurant-info.js';
-import { DEFAULT_SETTINGS } from '../../../src/domain/settings.js';
+import { restaurantInfo, unservedNotices } from '../../../src/domain/restaurant-info.js';
+import { DEFAULT_SETTINGS, withDated } from '../../../src/domain/settings.js';
 
 const terms = [{ start: '2026-03-02', end: '2026-06-21' }, { start: '2026-09-01', end: '2026-12-21' }];
 const calendar = { holidays: new Map([['2026-10-09', '한글날']]), terms };
@@ -91,4 +91,37 @@ test('every piece can be switched off, and the breakfast can move or stop for th
   assert.equal(info(semesterOnly)?.sections.breakfast?.note, undefined);
   assert.equal(info(semesterOnly, '2026-12-10')?.sections.breakfast?.note, '천원의 아침밥');
   assert.equal(info(edited(({ thousandWon }) => { thousandWon.restaurant = 'dormitory'; }))?.sections.breakfast?.note, undefined);
+});
+
+/** As the cooperative announced it on 2026-12-30: from January 4, breakfast is served at the snack bar. */
+const moved = withDated(DEFAULT_SETTINGS, '2027-01-04', edited(({ thousandWon, restaurants }) => {
+  thousandWon.restaurant = 'snack'; restaurants.snack.hours.weekday.breakfast = '08:00~10:00'; restaurants.teacher.closed.breakfast = true;
+}));
+
+test('an announced move holds for the menus of its day and after it, whenever the image is drawn', () => {
+  const lunch = snack([], ['카레덮밥']);
+  assert.deepEqual(restaurantInfo('snack', [day('2027-01-04', lunch)], moved, calendar), { place: '어울림관 3층', hours: '11:00~14:00', note: '천원의 아침밥', noteHours: '08:00~10:00', sections: {} });
+  assert.deepEqual(restaurantInfo('snack', [day('2026-12-31', lunch)], moved, calendar), { place: '어울림관 3층', hours: '11:00~14:00', sections: {} });
+  assert.equal(restaurantInfo('teacher', [day('2026-12-31')], moved, calendar)?.sections.breakfast?.note, '천원의 아침밥');
+  assert.equal(restaurantInfo('snack', [day('2027-01-04', snack([]))], moved, calendar)?.note, undefined, 'not on a day without a menu');
+  assert.equal(restaurantInfo('snack', week('2027-01-04', 5, lunch), moved, calendar)?.note, '천원의 아침밥');
+  assert.equal(restaurantInfo('snack', week('2026-12-28', 5, lunch), moved, calendar)?.note, undefined);
+  const midweek = withDated(DEFAULT_SETTINGS, '2027-01-06', edited(({ thousandWon }) => { thousandWon.restaurant = 'snack'; }));
+  assert.equal(restaurantInfo('snack', week('2027-01-04', 5, lunch), midweek, calendar)?.note, undefined, 'one line cannot speak for Monday and Friday alike');
+  const hidden = structuredClone(moved); hidden.display.hours = false;
+  assert.deepEqual(restaurantInfo('snack', [day('2027-01-04', lunch)], hidden, calendar), { place: '어울림관 3층', note: '천원의 아침밥', sections: {} });
+});
+
+test('the breakfast that moved away says where to, blank or not', () => {
+  const blank = mealSections({ breakfast: [], lunch: ['제육볶음'], dinner: [] }), notices = (date: string, settings = moved, sections = blank) => unservedNotices('teacher', date, sections, settings, calendar);
+  assert.deepEqual(notices('2027-01-05'), { breakfast: '학식에서 운영' }, 'and the blank dinner is still waited for');
+  assert.equal(notices('2026-12-31'), undefined);
+  assert.equal(notices('2027-01-05', moved, full), undefined);
+  assert.equal(restaurantInfo('teacher', [day('2027-01-05')], moved, calendar)?.sections.breakfast?.note, '학식에서 운영', 'a menu the school still enters here is served there');
+  const closed = edited(({ restaurants }) => { restaurants.teacher.closed.breakfast = true; });
+  assert.deepEqual(notices('2026-12-10', closed), { breakfast: '미운영' }, 'in a semester as well');
+  const both = withDated(moved, '2027-01-04', edited(({ thousandWon }) => { thousandWon.restaurant = 'snack'; }));
+  assert.deepEqual(restaurantInfo('teacher', [day('2027-01-05')], both, calendar)?.sections.breakfast, { hours: '08:00~10:00' }, 'the operator says that breakfast is served here as well');
+  const plain = structuredClone(moved); plain.display.thousandWon = false;
+  assert.deepEqual(notices('2027-01-05', plain), { breakfast: '미운영' });
 });

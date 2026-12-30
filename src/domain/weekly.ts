@@ -32,7 +32,7 @@ export interface WeeklyPage {
    * not serve that day) are rendering-only, like `menuChanges`: derived from the date and the settings, and never
    * stored in menu snapshots.
    */
-  days: { date: string; sections: MenuSection[]; closure?: string; vacation?: true; unserved?: string[] }[];
+  days: { date: string; sections: MenuSection[]; closure?: string; vacation?: true; unserved?: Record<string, string> }[];
   /** Rendering-only as well: the place, serving hours and notes under the title and beside the meal labels. */
   info?: RestaurantInfo;
 }

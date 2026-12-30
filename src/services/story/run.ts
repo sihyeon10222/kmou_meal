@@ -7,8 +7,8 @@ import { dormitoryStory, coopStory } from './data.js';
 import { PublishedStoryError } from './post.js';
 import type { StoryArtReport } from '../../renderer/art/decorate.js';
 import type { HolidayLookup } from '../holidays.js';
-import { dayClosure, hasFood, unservedCells } from '../../domain/closure.js';
-import { restaurantInfo } from '../../domain/restaurant-info.js';
+import { dayClosure, hasFood } from '../../domain/closure.js';
+import { restaurantInfo, unservedNotices } from '../../domain/restaurant-info.js';
 import { ALREADY_UP, heldBy, switchedOff, type Settings } from '../../domain/settings.js';
 import { inTerm } from '../../domain/semester.js';
 
@@ -29,6 +29,8 @@ export interface RunResult {
   stage?: 'fetch' | 'render' | 'publish' | 'health';
   /** Set when a real run skipped a restaurant without a menu on a vacation day: the semesters it was judged by. */
   vacation?: string;
+  /** Set in a preview when a real run would leave the restaurant out for that reason. */
+  unposted?: true;
   /** Set when a real run left the restaurant out: the switch that is off, or that its Story is up already. */
   held?: string;
 }
@@ -173,7 +175,9 @@ export async function runStories(mode: RunMode, baseDate: string, preview: boole
       // Judged on the whole day, so a lunch-only Story of a closed day says the same as the full one.
       const closure = lookup && dayClosure(request.targetDate, storyData({ ...request, scope: 'full' }, fetched).sections, lookup.holidays);
       // During a vacation a restaurant without a menu is usually closed, sometimes for weeks: it is not posted.
-      if (!preview && vacationDay && (closure || !hasFood(data.sections))) {
+      const resting = vacationDay && (!!closure || !hasFood(data.sections));
+      if (resting && preview) result.unposted = true;
+      if (!preview && resting) {
         console.info(`${request.targetDate} ${request.restaurant}: 방학이고 올라온 식단이 없어 게시하지 않습니다.`);
         result.vacation = lookup.semester ?? '학기 밖';
         delete result.stage;
@@ -184,8 +188,8 @@ export async function runStories(mode: RunMode, baseDate: string, preview: boole
         data.sections = data.sections.map(section => ({ ...section, items: [] }));
         console.info(`${request.targetDate} ${request.restaurant}: 정상 조회, 쉬는 날이라 '${closure}' 안내를 생성합니다.`);
       }
-      const unserved = vacationDay && !closure && deps.settings ? unservedCells(data.sections, deps.settings.restaurants[request.restaurant].vacationClosed) : [];
-      if (unserved.length) data.unserved = unserved;
+      const unserved = !closure && deps.settings && unservedNotices(request.restaurant, request.targetDate, data.sections, deps.settings, lookup ?? { holidays: new Map() });
+      if (unserved) data.unserved = unserved;
       const info = deps.settings && restaurantInfo(request.restaurant,
         [{ date: request.targetDate, sections: data.sections, ...(closure ? { closure } : {}) }], deps.settings, lookup ?? { holidays: new Map() });
       if (info) data.info = info;

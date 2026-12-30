@@ -52,11 +52,11 @@ export function cellLines(items: readonly string[]): { lines: CellLine[]; notice
   return { lines: [], notice: shortNotice(lines.map(line => line.text)) };
 }
 
-/** The blank cells of a vacation day that the operator marked as not served. A cell the school wrote in shows what it wrote. */
-export function unservedCells(sections: readonly Pick<MenuSection, 'key' | 'items'>[], vacationClosed: Readonly<Record<string, boolean>>): string[] {
+/** The blank cells of a day that the operator marked as not served (`closedCells`). A cell the school wrote in shows what it wrote. */
+export function unservedCells(sections: readonly Pick<MenuSection, 'key' | 'items'>[], closed: Readonly<Record<string, boolean>>): string[] {
   return sections.flatMap(({ key, items }) => {
     const { lines, notice } = cellLines(items);
-    return vacationClosed[key] && !lines.length && !notice ? [key] : [];
+    return closed[key] && !lines.length && !notice ? [key] : [];
   });
 }
 

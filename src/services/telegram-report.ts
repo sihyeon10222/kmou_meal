@@ -1,19 +1,20 @@
 import { readdir, readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { clip, MAX_TEXT, type Attachment, type Button, type TelegramClient } from '../clients/telegram/client.js';
-import { shortDate, weekdayName, weeklyRange } from '../domain/dates.js';
+import { addDays, seoulDate, shortDate, weekdayName, weeklyRange } from '../domain/dates.js';
 import { toWon, wonText } from '../domain/drawing-cost.js';
-import { postButton, targetName, type PostTarget } from '../domain/post-request.js';
+import { datedName, parsePostRequest, postButton, serving, targetName, testButton, type PostRequest, type PostTarget } from '../domain/post-request.js';
 import type { Upkeep } from '../domain/publishing.js';
+import { weekLabel } from '../domain/schedule.js';
 import { RESTAURANT_NAMES } from '../domain/restaurants.js';
-import { ALREADY_UP, REST_DAY, type Settings } from '../domain/settings.js';
+import { ALREADY_UP, asOf, heldBy, REST_DAY, type Settings } from '../domain/settings.js';
 import type { Restaurant } from '../domain/story.js';
 import type { PainterSummary } from './story/food-painter.js';
 import type { RunResult } from './story/run.js';
 import type { WeeklyResult } from './weekly/run.js';
 
-/** The `.run.json` a Story or weekly run leaves in `output/`. `notices` are what its checks newly found, `opens` where the bot settles one, `gemini` what its pictures cost. */
-export type RunRecord = { preview: boolean } & ({ baseDate: string; results: RunResult[]; notices?: string[]; opens?: Upkeep['opens']; gemini?: PainterSummary } | { weeks: string[]; results: WeeklyResult[] });
+/** The `.run.json` a Story or weekly run leaves in `output/`. `notices` are what its checks newly found, `opens` where the bot settles them, `gemini` what its pictures cost. */
+export type RunRecord = { preview: boolean } & ({ baseDate: string; results: RunResult[]; notices?: string[]; opens?: NonNullable<Upkeep['opens']>[]; gemini?: PainterSummary } | { weeks: string[]; results: WeeklyResult[] });
 const isWeekly = (record: RunRecord): record is Extract<RunRecord, { weeks: unknown }> => 'weeks' in record;
 
 /** The newest record of the directory; undefined when the run failed before it could write one. */
@@ -24,8 +25,10 @@ export async function latestRun(directory = 'output'): Promise<RunRecord | undef
   return newest && JSON.parse(await readFile(join(directory, newest.name), 'utf8')) as RunRecord;
 }
 
+const SCREENS: Readonly<Record<NonNullable<Upkeep['opens']>, string>> = { model: '그림 모델 바꾸기', info: '식당 정보 바꾸기' };
 const storyName = (result: RunResult) => RESTAURANT_NAMES[result.mode.split('_')[1] as Restaurant] ?? result.mode;
 const day = (date: string) => `${shortDate(date)}(${weekdayName(date)})`;
+const mondayOfWeek = (week: string) => weeklyRange(undefined, week).monday;
 /** One line per outcome that occurred, so a normal run reads in a glance. */
 const lines = (entries: readonly (readonly [string, readonly string[]])[]) => entries.flatMap(([label, names]) => names.length ? [`${label}: ${names.join(', ')}`] : []);
 
@@ -56,7 +59,7 @@ function outcome(record: RunRecord): Outcome {
       const own = results.filter(result => result.week === week);
       const names = (status: WeeklyResult['status'], keep = (result: WeeklyResult) => !result.held) => own.filter(result => result.status === status && keep(result)).map(result => RESTAURANT_NAMES[result.kind]);
       const closed = (result: WeeklyResult) => !!result.vacation && !result.mediaId;
-      return [...(weeks.length > 1 ? [`\n${week}`] : []),
+      return [...(weeks.length > 1 ? [`\n${weekLabel(mondayOfWeek(week))}`] : []),
         ...lines([['새로 올림', names('published')], ['다시 올림', names('replaced')], ['바뀐 것 없음', names('skipped', result => !result.held && !closed(result))], ['방학에 식단 없음', names('skipped', closed)],
           [REST_DAY, names('skipped', ({ held }) => resting(held))], ['꺼 둠', names('skipped', ({ held }) => !!held && !resting(held))]]),
         ...own.flatMap(result => result.status === 'failed' ? [`실패: ${RESTAURANT_NAMES[result.kind]} (${brief(result.error)})`] : [])];
@@ -64,13 +67,15 @@ function outcome(record: RunRecord): Outcome {
     // The new post is up, so the run succeeded; only the operator can still remove the one it replaced.
     const left = results.filter(result => result.status === 'replaced' && !result.replacedDeleted).map(result => RESTAURANT_NAMES[result.kind]);
     return {
-      title: `주간 피드 ${weeks.join(', ')}`,
+      title: `주간 식단표 ${weeks.map(week => weekLabel(mondayOfWeek(week))).join(', ')}`,
       body: [...(left.length ? [`예전 게시물이 지워지지 않았습니다: ${left.join(', ')}. Instagram에 같은 주 게시물이 두 개 있으면 오래된 것을 지워 주세요.`] : []), ...weeks.flatMap(outcomes)],
       problem: results.some(result => result.status === 'failed'), attention: left.length > 0, news: false,
-      buttons: weeks.flatMap(week => retry({ feed: 'weekly', date: weeklyRange(undefined, week).monday }, results.filter(result => result.week === week && result.status === 'failed').map(result => result.kind))),
+      // A post nobody could confirm is locked, and no retry gets past that: the status screen takes the lock away.
+      buttons: [...weeks.flatMap(week => retry({ feed: 'weekly', date: mondayOfWeek(week) }, results.filter(result => result.week === week && result.status === 'failed').map(result => result.kind))),
+        ...(results.some(result => result.status === 'failed') ? [[{ text: '게시 현황 보기', data: 'm:posts' }]] : [])],
     };
   }
-  const { results, notices = [], opens, gemini } = record;
+  const { results, notices = [], opens = [], gemini } = record;
   const failed = results.filter(result => result.status === 'failed');
   // No Story was due that day, so nothing is missing yet and every result carries the same error.
   const accounts = failed.find(result => result.stage === 'health'), unposted = failed.filter(result => result.stage !== 'health');
@@ -93,7 +98,7 @@ function outcome(record: RunRecord): Outcome {
     problem: failed.length > 0 || results.some(result => result.warning), attention: notices.length > 0, news: !!gemini?.images || notFood.length > 0,
     // The credit itself stays off this run's public log, so the bot works it out when asked.
     buttons: [...(unposted[0] ? retry({ feed: 'story', date: unposted[0].targetDate }, unposted.map(result => result.mode.split('_')[1] as Restaurant)) : []),
-      ...(gemini?.images || gemini?.stopped ? [[{ text: '그림 비용과 잔고 보기', data: 'm:art' }]] : []), ...(opens ? [[{ text: '그림 모델 바꾸기', data: `m:${opens}` }]] : [])],
+      ...(gemini?.images || gemini?.stopped ? [[{ text: '그림 비용과 잔고 보기', data: 'm:art' }]] : []), ...opens.map(screen => [{ text: SCREENS[screen], data: `m:${screen}` }])],
   };
 }
 
@@ -117,26 +122,47 @@ export function runMessage(record: RunRecord | undefined, { settings, jobFailed,
 
 const attachment = async (path: string, name: string): Promise<Attachment> => ({ name, bytes: new Uint8Array(await readFile(path)) });
 
-/** The images of a preview run with a caption, or only the reason why there are none. */
-export async function previewMessage(record: RunRecord | undefined, { url, defaults }: ReportContext): Promise<{ files: Attachment[]; text: string }> {
-  if (!record) return { files: [], text: ['❌ 테스트 이미지를 만들지 못했습니다.', ...(url ? ['', url] : [])].join('\n') };
-  const files = isWeekly(record)
-    ? record.results.flatMap(result => (result.images ?? []).map((path, index, all) => ({ path, name: `${result.week} ${RESTAURANT_NAMES[result.kind]}${all.length > 1 ? ` ${index + 1}` : ''}.jpg` })))
+/** The images of a preview run and what to say below them, or only the reason why there are none. */
+export async function previewMessage(record: RunRecord | undefined, { settings: stored, url, defaults }: ReportContext, today: string): Promise<{ files: Attachment[]; text: string; buttons: Button[][] }> {
+  const settings = asOf(stored, today);
+  if (!record) return { files: [], text: ['❌ 테스트 이미지를 만들지 못했습니다.', ...(url ? ['', url] : [])].join('\n'), buttons: [[{ text: '← 테스트 이미지', data: 'm:test' }]] };
+  const weekly = isWeekly(record), { results } = record;
+  const target: PostTarget = weekly ? { feed: 'weekly', date: mondayOfWeek(record.weeks[0]!) } : { feed: 'story', date: record.results[0]?.targetDate ?? record.baseDate };
+  const restaurantOf = (result: RunResult | WeeklyResult) => 'kind' in result ? result.kind : result.mode.split('_')[1] as Restaurant;
+  const request: PostRequest = { ...target, restaurant: results.length === 1 ? restaurantOf(results[0]!) : 'all' };
+  const files = weekly
+    ? record.results.flatMap(result => (result.images ?? []).map((path, index, all) => ({ path, name: `${target.date}~${addDays(target.date, 6).slice(5)} ${RESTAURANT_NAMES[result.kind]}${all.length > 1 ? ` ${index + 1}` : ''}.jpg` })))
     : record.results.flatMap(result => result.imagePath ? [{ path: result.imagePath, name: `${result.targetDate} ${storyName(result)}.jpg` }] : []);
-  const { title, body } = outcome(record);
-  const failed = body.filter(line => /^(실패|주말 쉼)/.test(line));
-  const text = [`테스트 이미지: ${title}`, ...failed, ...(files.length ? [] : ['만든 이미지가 없습니다.']),
-    ...(defaults ? ['저장된 설정을 읽지 못해 기본값으로 만들었습니다.'] : []), '',
-    isWeekly(record) ? '이미 올린 주의 변경 점과 재게시 날짜는 여기에 나오지 않습니다.' : '보관함에 없는 음식은 그림이 빠질 수 있습니다. 게시할 때는 설정에 따라 새로 그립니다.',
-    ...(failed.length && url ? [url] : [])].join('\n');
-  return { files: await Promise.all(files.map(file => attachment(file.path, file.name))), text };
+  const failed = outcome(record).body.filter(line => line.startsWith('실패'));
+  // What an image cannot show: that the scheduled run would never post it. A day that is over is not posted anyway.
+  const ahead = (weekly ? addDays(target.date, 6) : target.date) >= today;
+  const left = ahead && !defaults ? results.filter(result => result.status === 'preview').flatMap(result => {
+    const why = result.unposted ? '방학에 식단 없음' : heldBy(settings, target.feed, restaurantOf(result), true, weekly ? undefined : target.date);
+    return why && settings.posting.enabled ? [`${RESTAURANT_NAMES[restaurantOf(result)]}(${why})`] : [];
+  }) : [];
+  const captions = weekly ? [...new Set(record.results.flatMap(result => result.caption?.split(/\n+#/u)[0] ?? []))] : [];
+  const closed = !weekly && serving(target).length < results.length ? ['학식과 교직원식당은 주말에 쉽니다.'] : [];
+  const text = [`테스트 이미지: ${datedName(target, today)}`, ...closed, ...failed, ...(files.length ? [] : ['만든 이미지가 없습니다.']),
+    ...(defaults ? ['저장된 설정을 읽지 못해 기본값으로 만들었습니다.'] : []),
+    ...(left.length ? ['', `실제로는 저절로 올라가지 않는 식당: ${left.join(', ')}`] : []),
+    ...(ahead && !settings.posting.enabled ? ['', '자동 게시를 꺼 두어 저절로 올라가지 않습니다.'] : []),
+    ...(captions.length ? ['', '게시글 문구', ...captions] : []),
+    ...(ahead && files.length ? ['', weekly ? '이미 올린 주의 변경 점과 다시 올린 날짜는 여기에 나오지 않습니다.' : '보관함에 없는 음식은 그림이 빠질 수 있습니다. 게시할 때는 설정에 따라 새로 그립니다.'] : []),
+    ...(failed.length && url ? ['', url] : [])].join('\n');
+  const postable = files.length > 0 && parsePostRequest(`${target.feed}:${target.date}`, today);
+  return {
+    text, buttons: [...(postable ? [[{ text: '📤 지금 올리기', data: postButton(request) }]] : []),
+      [{ text: '🔄 다시 만들기', data: testButton(request) }, { text: '다른 테스트', data: 'm:test' }], [{ text: '← 처음으로', data: 'm:home' }]],
+    files: await Promise.all(files.map(file => attachment(file.path, file.name))),
+  };
 }
 
 /** Sends the report of the run that just ended. */
-export async function reportRun(telegram: Pick<TelegramClient, 'send' | 'sendFiles'>, chat: number, record: RunRecord | undefined, preview: boolean, context: ReportContext): Promise<void> {
+export async function reportRun(telegram: Pick<TelegramClient, 'send' | 'sendFiles'>, chat: number, record: RunRecord | undefined, preview: boolean, context: ReportContext, today = seoulDate()): Promise<void> {
   if (preview) {
-    const { files, text } = await previewMessage(record, context);
-    return files.length ? telegram.sendFiles(chat, files, text) : telegram.send(chat, text);
+    const { files, text, buttons } = await previewMessage(record, context, today);
+    if (files.length) await telegram.sendFiles(chat, files);
+    return telegram.send(chat, text, buttons);
   }
   const message = runMessage(record, context);
   if (message) await telegram.send(chat, message.text, message.buttons, message.silent);

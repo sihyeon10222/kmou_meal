@@ -48,7 +48,7 @@ test('a weekly cell the school closed reads like a holiday closure, not like a d
 test('a meal that rests in the vacation reads like the school had written it, and the week can be complete', async () => {
   const browser = await openBrowser(), week = await browser.newPage({ viewport: { width: 2160, height: 1440 } });
   const data = weeklyDesignData('dormitory', 'normal').pages[0]!;
-  for (const day of data.days) { day.vacation = true; day.sections.forEach(section => { section.items = section.key === 'breakfast' ? [] : ['비빔밥']; }); day.unserved = ['breakfast']; }
+  for (const day of data.days) { day.vacation = true; day.sections.forEach(section => { section.items = section.key === 'breakfast' ? [] : ['비빔밥']; }); day.unserved = { breakfast: '미운영' }; }
   data.days[6]!.sections[1]!.items = [];
   const status = async () => { await week.setContent(await weeklyHtml(data)); await prepareForEvaluate(week); await week.evaluate(layoutWeekly); return week.locator('.status').textContent(); };
   assert.equal(await status(), 'Pending', 'a blank lunch is still waited for');
@@ -59,12 +59,12 @@ test('a meal that rests in the vacation reads like the school had written it, an
   await week.close();
   const page = await browser.newPage({ viewport: { width: 1080, height: 1920 } });
   const story = storyDesignData('dormitory');
-  story.sections[0]!.items = []; story.unserved = ['breakfast'];
+  story.sections[0]!.items = []; story.unserved = { breakfast: '학식에서 운영' };
   await page.setContent(await storyHtml(story));
   await prepareForEvaluate(page);
   await page.evaluate(layoutStory);
   const [breakfast] = await read(page, ['.breakfast .empty']);
-  assert.ok(breakfast!.text === '미운영' && breakfast!.color === GREY && breakfast!.inside, JSON.stringify(breakfast));
+  assert.ok(breakfast!.text === '학식에서 운영' && breakfast!.color === GREY && breakfast!.inside, JSON.stringify(breakfast));
   await page.close();
 });
 

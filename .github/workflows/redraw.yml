@@ -1,0 +1,47 @@
+name: KMOU Food Picture
+run-name: KMOU Food Picture ${{ inputs.action }}
+
+# Draws one of Gemini's pictures again, or takes the one before it back. Only the Telegram bot asks for it, after a
+# confirmation: a new picture is paid for. This workflow never gets the Instagram token.
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: 'redraw: 다시 그리기(유료) / undo: 이전 그림으로'
+        type: choice
+        options: [redraw, undo]
+        required: true
+      id:
+        description: '그림 id (g-로 시작)'
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: kmou-food-picture
+  cancel-in-progress: false
+
+jobs:
+  picture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      TZ: Asia/Seoul
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+      - name: Change the picture
+        env:
+          ACTION: ${{ inputs.action }}
+          ID: ${{ inputs.id }}
+          KMOU_SETTINGS: ${{ vars.KMOU_SETTINGS }}
+          GEMINI_MONTHLY_BUDGET_USD: ${{ vars.GEMINI_MONTHLY_BUDGET_USD }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+          SUPABASE_BUCKET: ${{ secrets.SUPABASE_BUCKET }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_OWNER_ID: ${{ secrets.TELEGRAM_OWNER_ID }}
+        run: npx --no-install tsx src/commands/redraw.ts "$ACTION" "$ID"

@@ -13,10 +13,15 @@ import { holidaysFor } from '../holidays.js';
 import { DEFAULT_SETTINGS, REST_DAY, serializeSettings, type Settings } from '../../domain/settings.js';
 import { settingsLine } from '../pause.js';
 
-export async function executeWeekly(range: WeeklyRange | undefined, kind: WeeklyKind | 'all', preview: boolean, force = false, settings: Settings = DEFAULT_SETTINGS, manual = false) {
+export async function executeWeekly(range: WeeklyRange | undefined, kind: WeeklyKind | 'all', preview: boolean, force = false, settings: Settings = DEFAULT_SETTINGS, manual = false, unlock = false) {
   const today = seoulDate();
   await mkdir('output', { recursive: true });
   const getServices = createPublishingServices();
+  if (unlock && range && kind !== 'all' && !preview) {
+    // The operator looked at the profile and says that the uncertain post is not there.
+    console.warn(`${range.week} ${kind}: 운영자 요청으로 주간 게시 잠금을 풉니다.`);
+    await (await getServices()).storage.removeWeeklyLock(`${range.week}/${kind}`);
+  }
   const renderer = createWeeklyRenderer();
   const results = await runWeeks(range, kind, preview, force, {
     fetch: createWeeklyFetcher(),

@@ -15,6 +15,10 @@ export interface FoodPictureStore {
   read(id: string): Promise<Buffer>;
   /** Stores the picture first, so the list never names a missing file. */
   add(food: StoredFood, picture: Buffer): Promise<void>;
+  /** Puts another picture of a listed dish in its place and keeps the one before, for `restore`. */
+  replace(id: string, picture: Buffer): Promise<void>;
+  /** Swaps the picture with the one before it, so a second time swaps them back; undefined when there is none. */
+  restore(id: string): Promise<Buffer | undefined>;
   spend(month: string): Promise<MonthlySpend>;
   addSpend(month: string, usd: number, images: number): Promise<MonthlySpend>;
 }
@@ -59,6 +63,18 @@ export function createFoodPictureStore(config: StorageConfig, prefix = '_food'):
       await upload(`${prefix}/${food.id}.webp`, picture, 'image/webp');
       const list = (await store.list()).filter(entry => entry.id !== food.id);
       await upload(`${prefix}/library.json`, JSON.stringify([...list, food], null, 2), 'application/json');
+    },
+    async replace(id, picture) {
+      // The list stays as it is: a scheduled run may be adding to it right now.
+      await upload(`${prefix}/previous/${id}.webp`, await store.read(id), 'image/webp');
+      await upload(`${prefix}/${id}.webp`, picture, 'image/webp');
+    },
+    async restore(id) {
+      const [previous, current] = [await download(`${prefix}/previous/${id}.webp`), await store.read(id)];
+      if (!previous) return undefined;
+      await upload(`${prefix}/previous/${id}.webp`, current, 'image/webp');
+      await upload(`${prefix}/${id}.webp`, previous, 'image/webp');
+      return previous;
     },
     spend: month => json<MonthlySpend>(`${prefix}/spend/${month}.json`, { month, usd: 0, images: 0 }),
     async addSpend(month, usd, images) {

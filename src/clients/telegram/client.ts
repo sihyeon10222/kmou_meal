@@ -1,7 +1,7 @@
 /** Web-standard code only: the bot runs it inside a Supabase Edge Function, the workflows inside Node.js. */
 const API_URL = 'https://api.telegram.org';
 const REQUEST_TIMEOUT_MS = 30_000;
-/** Telegram's limits for one message and for the caption of a file. */
+/** Telegram's limits for one message and for the caption of a picture. */
 export const MAX_TEXT = 4096;
 const MAX_CAPTION = 1024;
 
@@ -58,23 +58,36 @@ export class TelegramClient {
     await this.call('answerCallbackQuery', { callback_query_id: callback, ...(text ? { text: clip(text, 200), show_alert: alert } : {}) });
   }
 
+  /** Shows one picture in the chat, from an address Telegram fetches it from or as bytes. */
+  async sendPhoto(chat: number, photo: string | Attachment, caption: string, buttons: Button[][] = []): Promise<void> {
+    if (typeof photo === 'string') {
+      await this.call('sendPhoto', { chat_id: chat, photo, caption: clip(caption, MAX_CAPTION), reply_markup: keyboard(buttons) });
+      return;
+    }
+    const form = new FormData();
+    form.set('chat_id', String(chat));
+    form.set('photo', new Blob([photo.bytes]), photo.name);
+    form.set('caption', clip(caption, MAX_CAPTION));
+    form.set('reply_markup', JSON.stringify(keyboard(buttons)));
+    await this.call('sendPhoto', form);
+  }
+
   /**
-   * Sends images as files, which Telegram keeps at their original quality. It shows a caption right under the file
-   * that carries it, so the last one does: on any other the text would stand between the images.
+   * Sends images as files, which Telegram keeps at their original quality. An album takes no buttons and shows a text
+   * between its files, so what there is to say follows in a message of its own, and only that one makes a sound.
    */
-  async sendFiles(chat: number, files: readonly Attachment[], caption: string): Promise<void> {
+  async sendFiles(chat: number, files: readonly Attachment[]): Promise<void> {
     for (let start = 0; start < files.length; start += 10) {
-      const group = files.slice(start, start + 10), text = start + 10 >= files.length ? clip(caption, MAX_CAPTION) : '';
-      const form = new FormData();
+      const group = files.slice(start, start + 10), form = new FormData();
       form.set('chat_id', String(chat));
+      form.set('disable_notification', 'true');
       const blob = (file: Attachment) => new Blob([file.bytes], { type: 'image/jpeg' });
       if (group.length === 1) {
         form.set('document', blob(group[0]!), group[0]!.name);
-        if (text) form.set('caption', text);
         await this.call('sendDocument', form);
         continue;
       }
-      form.set('media', JSON.stringify(group.map((_, index) => ({ type: 'document', media: `attach://file${index}`, ...(index === group.length - 1 && text ? { caption: text } : {}) }))));
+      form.set('media', JSON.stringify(group.map((_, index) => ({ type: 'document', media: `attach://file${index}` }))));
       group.forEach((file, index) => form.set(`file${index}`, blob(file), file.name));
       await this.call('sendMediaGroup', form);
     }

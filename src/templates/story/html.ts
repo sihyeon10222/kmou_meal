@@ -5,7 +5,7 @@ import { waveSvg } from '../common/wave.js';
 import { englishWeekday, shortDate } from '../../domain/dates.js';
 import { RESTAURANT_NAMES } from '../../domain/restaurants.js';
 import { cellLines } from '../../domain/closure.js';
-import { emptyMenuNotice, UNSERVED_MENU_NOTICE, type MenuSection } from '../../domain/menu.js';
+import { emptyMenuNotice, type MenuSection } from '../../domain/menu.js';
 import type { StoryRenderData } from '../../domain/story.js';
 
 export interface StoryTemplateAssets { template: string; css: string; font: string; fallbackFont: string }
@@ -31,7 +31,7 @@ export function buildStoryHtml(data: StoryRenderData, assets: StoryTemplateAsset
     SECTIONS: markBlankSyllables(sections.map(section => {
       const label = (plain: string) => extendedLabel(plain, info?.sections[section.key]);
       return closure !== undefined ? sectionHtml({ ...section, items: [] }, closure, label)
-        : sectionHtml(section, unserved?.includes(section.key) ? UNSERVED_MENU_NOTICE : emptyMenuNotice(sections), label);
+        : sectionHtml(section, unserved?.[section.key] ?? emptyMenuNotice(sections), label);
     }).join('')),
   };
   const replacements: Record<string, string> = {

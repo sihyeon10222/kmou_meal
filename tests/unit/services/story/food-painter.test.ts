@@ -17,6 +17,7 @@ function fakeStore(spent = 0) {
     list: async () => foods,
     read: async id => pictures.get(id)!,
     add: async (food, picture) => { foods.push(food); pictures.set(food.id, picture); },
+    replace: async () => { throw new Error('a nightly run replaces nothing'); }, restore: async () => undefined,
     spend: async key => ({ ...month, month: key }),
     addSpend: async (key, usd, images) => (month = { month: key, usd: month.usd + usd, images: month.images + images }),
   };

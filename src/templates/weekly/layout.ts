@@ -55,7 +55,15 @@ export async function layoutWeekly(): Promise<string[]> {
     if (ink(element).right > headerRight + 1) throw new Error('주간 제목이 이미지 영역을 초과합니다.');
   }
   // The line under the title stands in the gap above the weekdays, a little closer to the title.
+  const omitted: string[] = [];
   const line = sheet.querySelector<HTMLElement>('.restaurant-info');
+  const chipsRight = () => Math.max(...[...line!.children].map(chip => chip.getBoundingClientRect().right));
+  for (const step of ['tight', '.note-hours', '.meal-note']) {
+    if (!line || chipsRight() <= headerRight + 1) break;
+    if (step === 'tight') { line.classList.add(step); continue; }
+    const extra = line.querySelector(step);
+    if (extra) { omitted.push(extra.textContent!); extra.remove(); }
+  }
   if (line) line.style.top = `${headerBottom + (headerGap - line.getBoundingClientRect().height) * .45}px`;
   calendar.style.top = `${headerBottom + headerGap}px`;
 
@@ -299,7 +307,6 @@ export async function layoutWeekly(): Promise<string[]> {
   const table = calendar.getBoundingClientRect();
   // A panorama is posted as two halves, so its labels stay clear of the cut.
   const labelLimit = sheet.classList.contains('panorama') ? sheet.clientWidth / 2 - 24 : table.right;
-  const omitted: string[] = [];
   for (const cells of rows) {
     const heading = cells[0]!.querySelector<HTMLElement>('h2')!;
     for (const part of ['.meal-note', '.meal-hours']) {

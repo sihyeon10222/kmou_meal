@@ -1,7 +1,7 @@
 name: Daily KMOU Stories
 # The Telegram bot tells previews and its own runs apart by these marks. An input may arrive as a boolean or as text, and
 # text is always true.
-run-name: Daily KMOU Stories${{ format('{0}', inputs.preview) == 'true' && ' (미리보기)' || format('{0}', inputs.manual) == 'true' && ' (직접)' || '' }}
+run-name: Daily KMOU Stories${{ format('{0}', inputs.preview) == 'true' && ' (미리보기)' || format('{0}', inputs.manual) == 'true' && ' (직접)' || '' }}${{ inputs.date && format(' {0} {1}', inputs.date, inputs.restaurant) || '' }}
 
 on:
   workflow_dispatch:
@@ -17,7 +17,7 @@ on:
         options: [all, full, breakfast, lunch, dinner]
         default: all
       date:
-        description: '식단 날짜 YYYY-MM-DD (비우면 한국시간 내일)'
+        description: '식단 날짜 YYYY-MM-DD (비우면 운영 설정대로, 보통 한국시간 내일)'
         type: string
       preview:
         description: '이미지만 생성'
@@ -97,8 +97,8 @@ jobs:
         run: |
           args=()
           if [ "$MEAL" = "all" ]; then MEAL=full; fi
-          if [ -z "$DATE" ]; then DATE=$(TZ=Asia/Seoul date -d tomorrow +%F); fi
-          args+=(--date "$DATE")
+          # Without a date the operator's posting time decides: an evening run is about the next day.
+          args+=(--date "${DATE:-auto}")
           if [ "$PREVIEW" = "true" ]; then args+=(--preview); fi
           if [ "$MANUAL" = "true" ]; then args+=(--manual); fi
           if [ "$FORCE" = "true" ]; then args+=(--force); fi

@@ -17,6 +17,9 @@ h2 { font-size: 36px; line-height: 54px; height: 54px; margin: 0; }
 .story .meal-hours { margin-left: 12px; font-size: 28px; }
 .story .meal-chip { height: 46px; padding: 0 18px; gap: 8px; font-size: 28px; line-height: 46px; }
 .story .meal-chip .pin { width: 18px; height: 23px; }
+/* Set by the layout when the line under the title would reach past the margin. */
+.story .restaurant-info.tight { gap: 8px; }
+.story .restaurant-info.tight .meal-chip { padding: 0 13px; gap: 6px; font-size: 26px; }
 .menu { position: absolute; left: 64px; right: 64px; top: 64px; display: flex; flex-direction: column; min-width: 0; font-size: 48px; font-weight: 500; line-height: 1.25; gap: 8px; letter-spacing: 0; }
 .dish { margin: 0; flex-shrink: 0; overflow-wrap: normal; word-break: keep-all; }
 .dish-part { white-space: nowrap; }

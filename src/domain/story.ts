@@ -34,8 +34,8 @@ export interface StoryRenderData {
   request: StoryRequest; sections: MenuSection[];
   /** The restaurant is closed that day (a holiday, or a closure notice): this replaces every cell. */
   closure?: string;
-  /** The keys of blank cells the restaurant does not serve that day, by the operator's settings. */
-  unserved?: string[];
+  /** What stands in the blank cells the restaurant does not serve that day, by section key (`unservedNotices`). */
+  unserved?: Record<string, string>;
   /** Place, serving hours and notes beside the meal labels. */
   info?: RestaurantInfo;
 }

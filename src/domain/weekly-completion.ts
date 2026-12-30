@@ -13,7 +13,7 @@ export function isWeeklyPageComplete(page: WeeklyPage, monday?: string): boolean
     const days = page.days.filter(day => day.date === date);
     return days.length === 1 && (days[0]!.closure !== undefined || keys.every(key => {
       const sections = days[0]!.sections.filter(section => section.key === key);
-      return sections.length === 1 && (sections[0]!.items.some(item => item.trim()) || days[0]!.unserved?.includes(key));
+      return sections.length === 1 && (sections[0]!.items.some(item => item.trim()) || days[0]!.unserved?.[key] !== undefined);
     }));
   });
 }

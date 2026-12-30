@@ -1,4 +1,5 @@
 name: KMOU Preview
+run-name: KMOU Preview ${{ inputs.date || inputs.week }} ${{ inputs.restaurant }}
 
 # Test images for the operator, asked for from the Telegram bot. This workflow never gets the Instagram token, so
 # nothing it does can publish.

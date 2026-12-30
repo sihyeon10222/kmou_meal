@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { looksAgain, nextRun, nextWeeklyPost, normalizeResumeDate, postedWeek, targetsOn, weeksOn } from '../../../src/domain/schedule.js';
+import { lastDue, looksAgain, nextRun, nextWeeklyPost, normalizeResumeDate, postedWeek, storyDayOn, targetsOn, timeLabel, weeksOn } from '../../../src/domain/schedule.js';
 import { DEFAULT_SETTINGS, type Settings, type Weekday } from '../../../src/domain/settings.js';
 
 const edited = (change: (posting: Settings['posting']) => void) => { const settings = structuredClone(DEFAULT_SETTINGS); change(settings.posting); return settings; };
@@ -67,6 +67,16 @@ test('Story days, switches and a pause that ends all move the next run', () => {
 test('a typed date is the next such day, never today, the past or a day far away', () => {
   const read = (text: string) => normalizeResumeDate(text, '2026-12-29');
   for (const text of ['1/5', '01/05', '1.5', '1월 5일', '2027-01-05', '2027년 1월 5일', ' 1 / 5 ']) assert.equal(read(text), '2027-01-05', text);
-  assert.deepEqual([read('12/30'), read('7/17')], ['2026-12-30', '2027-07-17']);
-  for (const text of ['12/29', '12/28', '2026-12-29', '2/30', '13/1', '7/18', '내일', '5', '', '1/5/3']) assert.equal(read(text), undefined, text);
+  assert.deepEqual([read('12/30'), read('7/17'), read('내일')], ['2026-12-30', '2027-07-17', '2026-12-30']);
+  for (const text of ['12/29', '12/28', '2026-12-29', '2/30', '13/1', '7/18', '오늘', '어제', 'constructor', '5', '', '1/5/3']) assert.equal(read(text), undefined, text);
+});
+
+test('the times and whose menu is shown are the operator\'s', () => {
+  assert.deepEqual(['07:00', '07:30', '12:00', '18:00', '19:05', '20:00', '22:00'].map(timeLabel), ['오전 7시', '오전 7시 30분', '낮 12시', '오후 6시', '오후 7시 5분', '밤 8시', '밤 10시']);
+  const morning = edited(posting => { posting.storyTime = '07:30'; }), noon = edited(posting => { posting.storyTime = '12:00'; }), chosen = edited(posting => { posting.storyTime = '07:30'; posting.storyMenu = 'tomorrow'; });
+  assert.deepEqual([DEFAULT_SETTINGS, morning, noon, chosen].map(settings => storyDayOn(settings, '2026-12-31')), ['2027-01-01', '2026-12-31', '2027-01-01', '2027-01-01']);
+  assert.deepEqual([nextRun(morning, 'story', at('07:29')), nextRun(morning, 'story', at('07:30'))], [{ date: '2026-12-29', targets: ['2026-12-29'] }, { date: '2026-12-30', targets: ['2026-12-30'] }]);
+  assert.deepEqual(nextRun(edited(posting => { posting.storyTime = '07:30'; posting.storyDays.wed = false; }), 'story', at('12:00')), { date: '2026-12-31', targets: ['2026-12-31'] }, 'a Story day stays the day of the menu');
+  assert.equal(nextWeeklyPost(edited(posting => { posting.weeklyTime = '09:00'; posting.weeklyDay = 'tue'; }), at('08:00'))!.date, '2026-12-29');
+  assert.deepEqual([lastDue(DEFAULT_SETTINGS, 'story', at('22:19')).date, lastDue(DEFAULT_SETTINGS, 'story', at('22:20')).date], ['2026-12-28', '2026-12-29'], 'GitHub gets some time to begin');
 });

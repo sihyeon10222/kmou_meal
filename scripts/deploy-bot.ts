@@ -6,8 +6,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
+import { CronJobs } from '../src/clients/cron-job/schedule.js';
 import { GitHubActions } from '../src/clients/github/actions.js';
 import { TelegramClient } from '../src/clients/telegram/client.js';
+import { parseSettings } from '../src/domain/settings.js';
 import { BOT_FUNCTION, botUrl } from '../src/services/bot-watch.js';
 import { safeError } from '../src/utils/safe-error.js';
 
@@ -19,7 +21,7 @@ import { safeError } from '../src/utils/safe-error.js';
 const root = fileURLToPath(new URL('..', import.meta.url));
 const watch = process.argv.includes('--watch');
 const repo = process.argv.slice(2).find(argument => argument !== '--watch') ?? 'sihyeon10222/kmou_meal';
-/** 22:30 in Korea, half an hour after the day's last run is due. pg_cron counts in UTC. */
+/** 22:30 in Korea, half an hour after the day's last run is due by default. The check itself knows when each run is. pg_cron counts in UTC. */
 const WATCH_AT = '30 13 * * *';
 
 const required = (name: string, how: string): string => {
@@ -75,6 +77,16 @@ $job$);
 `, file => run('supabase', ['db', 'query', `--remote=${project}`, '--file', file, ...WORKDIR, '--yes']));
 }
 
+/** The bot takes the times in the settings for the real ones, so both have to agree before it may move them. */
+async function checkSchedule(cron: CronJobs, stored: string): Promise<void> {
+  const { posting } = parseSettings(stored).settings;
+  for (const [workflow, time] of [['daily.yml', posting.storyTime], ['weekly.yml', posting.weeklyTime]] as const) {
+    const actual = await cron.daily(workflow);
+    if (actual !== time) throw new Error(`cron-job.org의 ${workflow} 시각(${actual})이 설정(${time})과 다릅니다. 사이트에서 ${time}으로 맞춘 뒤 다시 실행하고, 시각은 봇에서 바꾸세요.`);
+  }
+  console.log('cron-job.org 예약 확인 완료');
+}
+
 /** The one person who wrote to the new bot. Telegram only hands out updates while no webhook is set. */
 async function findOwner(telegram: TelegramClient): Promise<string> {
   await telegram.call('deleteWebhook', {});
@@ -104,10 +116,14 @@ try {
     throw new Error(`${safeError(error)} main에 preview.yml이 없어도 404가 납니다. 아직이면 먼저 푸시하세요.`);
   });
   // Writing back what is there proves the permission the bot needs without changing a setting.
-  await actions.writeVariable('KMOU_SETTINGS', await actions.readVariable('KMOU_SETTINGS') ?? '{}');
+  const stored = await actions.readVariable('KMOU_SETTINGS') ?? '{}';
+  await actions.writeVariable('KMOU_SETTINGS', stored);
   console.log('GitHub 토큰 확인 완료');
+  // An extra: without it the bot shows when the runs start but cannot move them.
+  const cronKey = process.env.CRON_JOB_ORG_API_KEY?.trim();
+  if (cronKey) await checkSchedule(new CronJobs(cronKey, repo), stored);
 
-  const owner = process.env.TELEGRAM_OWNER_ID?.trim() || await findOwner(telegram);
+  const known = process.env.TELEGRAM_OWNER_ID?.trim(), owner = known || await findOwner(telegram);
   if (!/^\d+$/.test(owner)) throw new Error('TELEGRAM_OWNER_ID는 숫자여야 합니다.');
   const secret = process.env.TELEGRAM_WEBHOOK_SECRET?.trim() || await remember('TELEGRAM_WEBHOOK_SECRET', randomBytes(32).toString('hex'));
 
@@ -122,12 +138,15 @@ try {
   await setSecrets(project, {
     TELEGRAM_BOT_TOKEN: token, TELEGRAM_OWNER_ID: owner, TELEGRAM_WEBHOOK_SECRET: secret, KMOU_GITHUB_TOKEN: github, KMOU_REPOSITORY: repo,
     // Supabase reserves names that begin with its own.
-    KMOU_BUCKET: bucket,
+    KMOU_BUCKET: bucket, ...(cronKey ? { CRON_JOB_ORG_API_KEY: cronKey } : {}),
   });
   run('supabase', ['functions', 'deploy', BOT_FUNCTION, `--remote=${project}`, ...WORKDIR, '--use-api', '--no-verify-jwt', '--yes']);
   console.log('Supabase Edge Function 배포 완료');
 
-  await telegram.call('setMyCommands', { commands: [{ command: 'menu', description: '설정과 테스트 이미지' }] });
+  await telegram.call('setMyCommands', { commands: [
+    { command: 'menu', description: '처음 화면' }, { command: 'status', description: '게시 현황' }, { command: 'test', description: '테스트 이미지' },
+    { command: 'post', description: '지금 올리기' }, { command: 'runs', description: '최근 실행' },
+  ] });
   for (const [name, value] of Object.entries({ TELEGRAM_BOT_TOKEN: token, TELEGRAM_OWNER_ID: owner, TELEGRAM_WEBHOOK_SECRET: secret })) {
     run('gh', ['secret', 'set', name, '--repo', repo], value);
   }
@@ -140,7 +159,8 @@ try {
     await registerWatch(project, url);
     console.log('예약 실행 확인 등록 완료: 매일 22:30');
   }
-  await telegram.send(Number(owner), 'KMOU 식단 봇이 연결됐습니다. /menu를 누르면 설정과 테스트 이미지를 볼 수 있습니다.');
+  // Only a new bot says so: on every later deployment the message would be noise.
+  if (!known) await telegram.send(Number(owner), 'KMOU 식단 봇이 연결됐습니다. /menu를 누르면 설정과 테스트 이미지를 볼 수 있습니다.');
   console.log(`완료: 텔레그램에서 @${username}에게 /menu를 보내세요.`);
 } catch (error) {
   console.error(safeError(error));

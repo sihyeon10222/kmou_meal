@@ -1,11 +1,25 @@
-import { addDays, mondayOf, seoulDate, shortDate, validateDate, weekdayName } from './dates.js';
+import { addDays, mondayOf, parseDay, seoulDate, shortDate, weekdayName } from './dates.js';
 import { asOf, heldBy, SETTINGS_RESTAURANTS, weekdayOf, type Feed, type Settings, type Weekday } from './settings.js';
 import type { Restaurant } from './story.js';
 import { isPanorama } from './weekly.js';
 
-/** When cron-job.org starts the two runs every day, in Korea. */
-const RUN_HOURS: Readonly<Record<Feed, number>> = { story: 22, weekly: 18 };
-const KOREA_OFFSET_MS = 9 * 3_600_000;
+/** When cron-job.org starts the run every day, in Korea. The bot keeps its schedule and this setting the same. */
+export const runTime = ({ posting }: Settings, feed: Feed) => feed === 'story' ? posting.storyTime : posting.weeklyTime;
+/** `밤 10시`, `오전 7시 30분`. */
+export function timeLabel(time: string): string {
+  const [hour, minute] = time.split(':').map(Number) as [number, number];
+  const part = hour < 12 ? '오전' : hour === 12 ? '낮' : hour < 20 ? '오후' : '밤';
+  return `${part} ${hour > 12 ? hour - 12 : hour}시${minute ? ` ${minute}분` : ''}`;
+}
+/** Whose menu a Story run at this time shows by itself: in the morning the day has not been served yet. */
+export const automaticMenu = (time: string): 'today' | 'tomorrow' => time < '12:00' ? 'today' : 'tomorrow';
+export const postedMenu = ({ posting: { storyTime, storyMenu } }: Settings) => storyMenu === 'auto' ? automaticMenu(storyTime) : storyMenu;
+/** The day whose menu the scheduled Story run of a day shows. */
+export const storyDayOn = (settings: Settings, date: string) => postedMenu(settings) === 'today' ? date : addDays(date, 1);
+/** `22:05`, the time in Korea. */
+export const seoulTime = (now: Date) => new Date(now.getTime() + 9 * 3_600_000).toISOString().slice(11, 16);
+const instant = (date: string, time: string) => new Date(`${date}T${time}:00+09:00`);
+
 /** The longest pause that ends by itself; `1/5` typed on January 6 is a mistake, not a year. */
 const MAX_PAUSE_DAYS = 200;
 
@@ -47,13 +61,13 @@ export function looksAgain(settings: Settings, restaurant: Restaurant, monday: s
 export function targetsOn(settings: Settings, feed: Feed, date: string): string[] {
   const current = asOf(settings, date), posts = (restaurant: Restaurant, menuDay?: string) => !heldBy(current, feed, restaurant, true, menuDay);
   if (feed === 'weekly') return SETTINGS_RESTAURANTS.some(restaurant => posts(restaurant)) ? weeksOn(current, date) : [];
-  const day = addDays(date, 1), weekend = ['sat', 'sun'].includes(weekdayOf(day));
+  const day = storyDayOn(current, date), weekend = ['sat', 'sun'].includes(weekdayOf(day));
   return SETTINGS_RESTAURANTS.some(restaurant => posts(restaurant, day) && (!weekend || isPanorama(restaurant))) ? [day] : [];
 }
 
 export interface Run { date: string; targets: string[] }
-function firstRun(feed: Feed, now: Date, targets: (date: string) => string[]): Run | undefined {
-  const today = seoulDate(now), over = new Date(now.getTime() + KOREA_OFFSET_MS).getUTCHours() >= RUN_HOURS[feed];
+function firstRun(time: string, now: Date, targets: (date: string) => string[]): Run | undefined {
+  const today = seoulDate(now), over = seoulTime(now) >= time;
   for (let ahead = over ? 1 : 0; ahead <= MAX_PAUSE_DAYS + 7; ahead++) {
     const date = addDays(today, ahead), found = targets(date);
     if (found.length) return { date, targets: found };
@@ -61,21 +75,20 @@ function firstRun(feed: Feed, now: Date, targets: (date: string) => string[]): R
   return undefined;
 }
 /** The next scheduled run that may post, and what. */
-export const nextRun = (settings: Settings, feed: Feed, now: Date) => firstRun(feed, now, date => targetsOn(settings, feed, date));
+export const nextRun = (settings: Settings, feed: Feed, now: Date) => firstRun(runTime(settings, feed), now, date => targetsOn(settings, feed, date));
 /** The next day a week goes out for the first time. */
 export const nextWeeklyPost = (settings: Settings, now: Date) =>
-  firstRun('weekly', now, date => targetsOn(settings, 'weekly', date).filter(monday => postDay(settings, monday) === date));
+  firstRun(runTime(settings, 'weekly'), now, date => targetsOn(settings, 'weekly', date).filter(monday => postDay(settings, monday) === date));
 
-/**
- * `1/5`, `1월 5일` or `2027-01-05` as a date the pause may end on; a day without a year is the next one to come. From
- * tomorrow on: an earlier day, such as an old message's button, would switch posting on at once.
- */
-export function normalizeResumeDate(text: string, today: string): string | undefined {
-  const match = /^(?:(\d{4})[-./년])?(\d{1,2})[-./월](\d{1,2})[.일]?$/u.exec(text.replace(/\s+/gu, ''));
-  if (!match) return undefined;
-  const on = (year: number) => {
-    try { return validateDate(`${year}-${match[2]!.padStart(2, '0')}-${match[3]!.padStart(2, '0')}`); } catch { return undefined; }
-  };
-  const year = Number(today.slice(0, 4));
-  return (match[1] ? [Number(match[1])] : [year, year + 1]).map(on).find(date => date !== undefined && date > today && date <= addDays(today, MAX_PAUSE_DAYS));
+/** How long after its time a run must have shown up on GitHub. */
+const START_MINUTES = 20;
+/** The latest scheduled run that must have begun by now: its day, and the moment it was due. */
+export function lastDue(settings: Settings, feed: Feed, now: Date): { date: string; at: Date } {
+  const today = seoulDate(now), time = runTime(settings, feed);
+  const date = instant(today, time).getTime() + START_MINUTES * 60_000 <= now.getTime() ? today : addDays(today, -1);
+  return { date, at: instant(date, time) };
 }
+
+/** A typed day the pause may end on. From tomorrow on: an earlier day, such as an old message's button, would switch posting on at once. */
+export const normalizeResumeDate = (text: string, today: string) => parseDay(text, today, ...resumeRange(today));
+export const resumeRange = (today: string): [from: string, to: string] => [addDays(today, 1), addDays(today, MAX_PAUSE_DAYS)];

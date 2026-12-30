@@ -116,7 +116,7 @@ test('a Story marks the blank meals that rest in the vacation, and only those', 
     await runStories('today_dormitory_full', date, false, deps);
     return rendered[0]!.unserved;
   };
-  assert.deepEqual(await story('2026-12-30', DEFAULT_SETTINGS), ['breakfast'], 'the blank lunch may still get a menu');
+  assert.deepEqual(await story('2026-12-30', DEFAULT_SETTINGS), { breakfast: '미운영' }, 'the blank lunch may still get a menu');
   assert.equal(await story('2026-12-30', DEFAULT_SETTINGS, ['북엇국']), undefined);
   assert.equal(await story('2026-12-30', edited(({ restaurants }) => { restaurants.dormitory.vacationClosed.breakfast = false; })), undefined);
   assert.equal(await story('2026-12-10', DEFAULT_SETTINGS), undefined, 'in a semester breakfast is served');

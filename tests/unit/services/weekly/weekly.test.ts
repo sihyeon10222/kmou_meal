@@ -241,6 +241,8 @@ test('a vacation week whose menus are already over is not posted for the first t
   assert.deepEqual(events, ['lookup:snack'], 'nothing is rendered or posted');
   const preview = await runWeeklyAt(vacationWeek, 'all', true, false, deps, '2027-01-05');
   assert.deepEqual(preview.map(result => result.status), Array(4).fill('preview'), 'a preview always renders, open or closed');
+  assert.deepEqual(preview.filter(result => !result.unposted).map(result => result.kind), ['snack'], 'and says what a real run would leave out');
+  assert.ok(preview.every(result => /방학 중 식단표/.test(result.caption!)));
 });
 test('a menu added after the vacation began replaces the last semester week', async () => {
   // 2026-12-24: the dormitory stayed open during the vacation and added menus to the week of 12/21.

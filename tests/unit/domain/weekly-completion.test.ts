@@ -48,7 +48,7 @@ test('a blank vacation day may still get a menu, so the week is not complete', (
 
 test('a cell that is not served does not keep the week open, but the other blank cells still do', () => {
   const page = fullPage('dormitory');
-  for (const day of page.days) { day.sections[0]!.items = []; day.unserved = ['breakfast']; }
+  for (const day of page.days) { day.sections[0]!.items = []; day.unserved = { breakfast: '미운영' }; }
   assert.equal(isWeeklyPageComplete(page), true);
   page.days[5]!.sections[1]!.items = [];
   assert.equal(isWeeklyPageComplete(page), false);

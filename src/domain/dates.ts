@@ -40,6 +40,22 @@ export function isoWeek(date: string): string {
 export function mondayOf(date: string): string {
   return addDays(date, 1 - (new Date(`${validateDate(date)}T12:00:00Z`).getUTCDay() || 7));
 }
+const DAY_WORDS: Readonly<Record<string, number>> = { 그저께: -2, 어제: -1, 오늘: 0, 내일: 1, 모레: 2 };
+/**
+ * A day as a person types it: `1/5`, `1월 5일`, `2027-01-05` or `내일`. Without a year it is the one closest to today.
+ * Undefined when it is no day, or not one from `from` to `to`.
+ */
+export function parseDay(text: string, today: string, from: string, to: string): string | undefined {
+  const compact = text.replace(/\s+/gu, ''), days = Object.hasOwn(DAY_WORDS, compact) ? DAY_WORDS[compact] : undefined;
+  const match = /^(?:(\d{4})[-./년])?(\d{1,2})[-./월](\d{1,2})[.일]?$/u.exec(compact);
+  if (days === undefined && !match) return undefined;
+  const on = (year: number) => {
+    try { return validateDate(`${year}-${match![2]!.padStart(2, '0')}-${match![3]!.padStart(2, '0')}`); } catch { return undefined; }
+  };
+  const year = Number(today.slice(0, 4)), distance = (date: string) => Math.abs(Date.parse(date) - Date.parse(today));
+  return (days !== undefined ? [addDays(today, days)] : match![1] ? [on(Number(match![1]))] : [year - 1, year, year + 1].map(on))
+    .filter(date => date !== undefined && date >= from && date <= to).sort((a, b) => distance(a!) - distance(b!))[0];
+}
 /** Monday–Saturday use their calendar week; Sunday uses the following week. Explicit YYYY-Www overrides it. */
 export function weeklyRange(baseDate = seoulDate(), targetWeek?: string): WeeklyRange {
   validateDate(baseDate);

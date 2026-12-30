@@ -11,7 +11,7 @@ import { storySummary } from './summary.js';
 import { artMode } from '../../domain/art.js';
 import { createStoryArt, type StoryArtOptions, type StoryArtReport } from '../../renderer/art/decorate.js';
 import { bundledFoodLibrary, extendFoodLibrary, type FoodLibrary } from '../../renderer/art/food-library.js';
-import { createGeminiFoodImage, geminiConfig } from '../../clients/google/food-image.js';
+import { createGeminiFoodImage, geminiConfig, type FoodImageClient } from '../../clients/google/food-image.js';
 import { fetchModelGuide, type ModelGuide } from '../../clients/google/picture-models.js';
 import { createFoodPictureStore } from '../../clients/supabase/food-store.js';
 import { storageConfig } from '../../config/publishing.js';
@@ -29,6 +29,7 @@ import type { Upkeep } from '../../domain/publishing.js';
 import { BUDGET_VARIABLE, DEFAULT_SETTINGS, drawingBudget, serializeSettings, type Settings } from '../../domain/settings.js';
 import { watchPause } from '../pause.js';
 import { watchPictureModels } from '../picture-models.js';
+import { watchSchoolNotices } from '../school-notices.js';
 import { watchBot } from '../bot-watch.js';
 
 export async function executeStories({ mode, baseDate, preview, art, force = false, manual = false }: StoryOptions, settings: Settings = DEFAULT_SETTINGS) {
@@ -89,16 +90,17 @@ export async function executeStories({ mode, baseDate, preview, art, force = fal
     prunePublishedImages(getServices),
     watchDependencyUpdates(),
     watchPictureModels(settings, readModelGuide),
+    watchSchoolNotices(),
   ])).filter(line => line !== undefined);
   if (process.env.GITHUB_STEP_SUMMARY) {
     await appendFile(process.env.GITHUB_STEP_SUMMARY, storySummary(results, gemini, settings) + upkeep.map(({ line }) => `\n${line}\n`).join(''));
   }
   const spent = gemini && await watchPainting(gemini, preview);
   const news = [...upkeep, ...(spent ? [spent] : [])].filter(({ fresh }) => fresh), notices = news.map(({ line }) => line);
-  const opens = news.find(({ opens }) => opens)?.opens;
+  const opens = [...new Set(news.flatMap(({ opens }) => opens ?? []))];
   // The Telegram report reads the record after this process ends. The first copy stands if a check above never returns.
   if (notices.length) {
-    await writeFile(recordPath, JSON.stringify({ ...record, notices, ...(opens ? { opens } : {}) }, null, 2)).catch(error => {
+    await writeFile(recordPath, JSON.stringify({ ...record, notices, ...(opens.length ? { opens } : {}) }, null, 2)).catch(error => {
       console.warn(`텔레그램으로 보낼 알림을 기록하지 못했습니다: ${safeError(error)}`);
     });
   }
@@ -210,20 +212,24 @@ function foodPictures(generate: boolean, monthlyBudget: number, model: string, r
   });
   const gemini = generate ? geminiConfig() : undefined;
   if (!store || !gemini) return { library: load };
-  // Read only on a night that draws. A page that cannot be read leaves the prices the code knows.
-  const listed = () => readGuide().then(guide => guide.models, () => undefined);
+  const { client, pictureUsd } = pictureClient(gemini.apiKey, model, readGuide);
   return {
     library: load,
-    painter: createFoodPainter(createGeminiFoodImage({ ...gemini, model: {
+    painter: createFoodPainter(client, store, { perRun: positive(process.env.GEMINI_IMAGES_PER_RUN, Number.POSITIVE_INFINITY), monthlyBudget, pictureUsd }),
+  };
+}
+
+/** Draws with the operator's model at Google's prices, read only when something is drawn. A page that cannot be read leaves the prices the code knows. */
+export function pictureClient(apiKey: string, model: string, readGuide: () => Promise<ModelGuide>): { client: FoodImageClient; pictureUsd: () => Promise<number> } {
+  const listed = () => readGuide().then(guide => guide.models, () => undefined);
+  return {
+    client: createGeminiFoodImage({ apiKey, model: {
       id: model,
       async rates(answered) {
         const models = await listed();
         return picturePrice(models?.some(({ id }) => id === answered) ? answered! : model, models).rates;
       },
-    } }), store, {
-      perRun: positive(process.env.GEMINI_IMAGES_PER_RUN, Number.POSITIVE_INFINITY),
-      monthlyBudget,
-      pictureUsd: async () => picturePrice(model, await listed()).usd,
-    }),
+    } }),
+    pictureUsd: async () => picturePrice(model, await listed()).usd,
   };
 }

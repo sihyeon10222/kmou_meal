@@ -1,10 +1,10 @@
 import { createHash } from 'node:crypto';
 import { weeklyCaption } from './caption.js';
 import type { WeeklyData, WeeklyPage } from '../../domain/weekly.js';
-import { dayClosure, hasFood, servesFood, unservedCells } from '../../domain/closure.js';
+import { dayClosure, hasFood, servesFood } from '../../domain/closure.js';
 import type { Holidays } from '../../domain/holidays.js';
 import { inTerm, type Term } from '../../domain/semester.js';
-import { restaurantInfo, type InfoCalendar } from '../../domain/restaurant-info.js';
+import { restaurantInfo, unservedNotices, type InfoCalendar } from '../../domain/restaurant-info.js';
 import type { Settings } from '../../domain/settings.js';
 
 /** Readers cannot see whitespace differences, so menu comparisons ignore them. */
@@ -15,14 +15,13 @@ export function servesInWeek(data: WeeklyData, holidays: Holidays): boolean {
   return data.pages.some(page => page.days.some(day => servesFood(day.date, day.sections, holidays)));
 }
 
-/** Marks the closed days, the vacation days and their unserved cells for rendering; the menus themselves stay as fetched. */
+/** Marks the closed days, the vacation days and the unserved cells for rendering; the menus themselves stay as fetched. */
 export function withClosures(data: WeeklyData, holidays: Holidays, terms?: readonly Term[], settings?: Settings): WeeklyData {
   return { ...data, pages: data.pages.map(page => ({ ...page, days: page.days.map(({ closure: _closure, vacation: _vacation, unserved: _unserved, ...day }) => {
     const closure = dayClosure(day.date, day.sections, holidays);
     if (closure) return { ...day, closure };
-    if (!terms?.length || inTerm(day.date, terms)) return day;
-    const unserved = settings ? unservedCells(day.sections, settings.restaurants[page.kind].vacationClosed) : [];
-    return { ...day, vacation: true as const, ...(unserved.length ? { unserved } : {}) };
+    const unserved = settings && unservedNotices(page.kind, day.date, day.sections, settings, { holidays, ...(terms ? { terms } : {}) });
+    return { ...day, ...(terms?.length && !inTerm(day.date, terms) ? { vacation: true as const } : {}), ...(unserved ? { unserved } : {}) };
   }) })) };
 }
 

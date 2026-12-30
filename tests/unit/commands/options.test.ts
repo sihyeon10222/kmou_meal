@@ -36,6 +36,16 @@ test('both commands take a request from the bot, and post again only when told t
   }
 });
 
+test('a scheduled Story run leaves its day to the operator\'s time, and only one named post can be unlocked', () => {
+  const due = parseCliOptions(['story', '--date', 'auto']);
+  assert.ok(due.command === 'story' && due.dueDate && /^\d{4}-\d{2}-\d{2}$/.test(due.baseDate));
+  assert.throws(() => parseCliOptions(['feed', '--date', 'auto']));
+  const unlock = parseCliOptions(['feed', '--restaurant', 'teacher', '--week', '2026-W53', '--manual', '--unlock']);
+  assert.ok(unlock.command === 'feed' && unlock.unlock);
+  for (const args of [['--week', '2026-W53'], ['--restaurant', 'teacher'], ['--restaurant', 'teacher', '--week', '2026-W53', '--preview']]) assert.throws(() => parseCliOptions(['feed', '--unlock', ...args]), /--unlock/);
+  assert.throws(() => parseCliOptions(['story', '--unlock']), /--unlock/);
+});
+
 test('Badaro Stories accept all meals or a single meal', () => {
   for (const meal of ['full', 'breakfast', 'lunch', 'dinner']) {
     const options = parseCliOptions(['story', '--restaurant', 'badaro', '--meal', meal, '--preview']);

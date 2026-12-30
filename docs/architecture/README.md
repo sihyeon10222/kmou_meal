@@ -22,11 +22,11 @@ commands/main.ts
 | `src/commands` | CLI 진입점과 옵션 파싱. `.env`는 여기서만 읽습니다. | 전체 |
 | `src/config` | 환경변수 검증, 게시 설정, 자산 경로 | `domain`, `utils` |
 | `src/services` | Story·주간 피드의 실행 정책(조회·skip·재게시·순서·기록) | `clients`, `renderer`, `domain`, `utils`, `config` |
-| `src/clients` | 외부 시스템 연동(학교, Instagram, Supabase, Cloudflare, Google Gemini, GitHub) | `domain`, `utils`, `config` |
+| `src/clients` | 외부 시스템 연동(학교, Instagram, Supabase, Cloudflare, Google Gemini, GitHub, cron-job.org) | `domain`, `utils`, `config` |
 | `src/renderer` | Playwright 브라우저 수명, 템플릿 주입, 스크린샷·Sharp 후처리 | `templates`, `domain`, `utils`, `config`, `clients/cloudflare` |
 | `src/templates` | HTML 문자열·CSS와 `page.evaluate`로 브라우저 안에서 실행하는 레이아웃 코드 | `templates`, `domain` |
 | `src/domain` | 데이터 계약과 순수 계산(날짜, 주간 완성 판정, 학기 판단, 빈 칸 문구, 운영 설정, 다음 예약 실행) | `domain` |
-| `src/bot` | 설정을 바꾸는 텔레그램 봇. 웹 표준 API만 쓰고 한 파일로 묶어 Supabase Edge Function에서 실행합니다. | `domain`, `clients/telegram`, `clients/github/actions`, `clients/google/picture-models`, `clients/supabase`의 `spend`·`weekly-posts` |
+| `src/bot` | 설정을 바꾸는 텔레그램 봇. 웹 표준 API만 쓰고 한 파일로 묶어 Supabase Edge Function에서 실행합니다. | `domain`, `clients/telegram`, `clients/github/actions`, `clients/google/picture-models`, `clients/cron-job`, `clients/supabase`의 `spend`·`posts`·`drawn-foods` |
 | `src/utils` | 비밀값을 가린 오류 문자열, HTTP 재시도 판정, 동시 작업 대기, HTML 읽기 등 범용 함수 | `utils` |
 | `src/assets` | 실행 폰트·캐릭터 이미지와 라이선스 | — |
 
@@ -40,19 +40,20 @@ commands/main.ts
 ```text
 kmou_meal/
 ├── src/
-│   ├── commands/            # main(story·feed) · options · check-setup · fetch-menu · report(실행 결과를 텔레그램으로)
-│   ├── bot/                 # 텔레그램 봇(Supabase Edge Function): main(진입점) · handler(웹훅·저장·테스트 요청·직접 올리기·예약 실행 확인) · menu(화면과 버튼) · post(직접 올리기 화면) · model(그림 모델 바꾸기 화면)
+│   ├── commands/            # main(story·feed) · options · check-setup · fetch-menu · report(실행 결과를 텔레그램으로) · redraw(그린 그림 다시 그리기)
+│   ├── bot/                 # 텔레그램 봇(Supabase Edge Function): main(진입점) · handler(웹훅·저장·테스트 요청·직접 올리기·예약 실행 확인) · menu(화면과 버튼) · post(직접 올리기 화면) · preview(테스트 이미지 화면) · info(식당 정보 화면과 날짜를 정한 변경) · calendar(날짜·주 고르는 달력) · status(게시 현황과 멈춘 게시물 풀기) · times(올리는 시각 화면) · pictures(새로 그린 그림 화면) · model(그림 모델 바꾸기 화면)
 │   ├── config/              # env · publishing · paths · settings(KMOU_SETTINGS 읽기)
-│   ├── services/            # holidays(공휴일 달력 + 계산 공휴일, 실패 시 계산만 · 학사일정의 학기, 실패 시 추정) · retention(30일 지난 게시 이미지 정리) · dependency-updates(멈춘 Dependabot 업데이트 알림) · pause(자동 게시를 꺼 둔 동안의 계정 점검·주간 알림) · telegram-report(실행 결과·감시 알림·테스트 이미지 전송) · bot-watch(봇 점검) · picture-models(새 그림 모델과 지금 모델의 종료 알림)
+│   ├── services/            # holidays(공휴일 달력 + 계산 공휴일, 실패 시 계산만 · 학사일정의 학기, 실패 시 추정) · retention(30일 지난 게시 이미지 정리) · dependency-updates(멈춘 Dependabot 업데이트 알림) · pause(자동 게시를 꺼 둔 동안의 계정 점검·주간 알림) · telegram-report(실행 결과·감시 알림·테스트 이미지 전송) · bot-watch(봇 점검) · picture-models(새 그림 모델과 지금 모델의 종료 알림) · food-redraw(그린 그림 다시 그리기·되돌리기) · school-notices(식당에 관한 학교의 새 공지 알림)
 │   │   ├── story/           # execute · run · modes · data · post · summary · food-painter(보관함에 없는 음식을 Gemini로 그려 저장·비용 상한) · notifications(Gemini 그림 비용·그림 AI 실패·빈 식단 이슈 알림) · empty-watch(며칠 연속 빈 식단 감지: 학기 중 식당별, 방학 중 켜 둔 식당 모두)
 │   │   └── weekly/          # execute · run · fetch · snapshot · caption · post · notifications
 │   ├── clients/
-│   │   ├── kmou/            # transport(재시도) · residence(기숙사·승선) · coop(학식·교직원) · academic-calendar(학사일정)
+│   │   ├── kmou/            # transport(재시도) · residence(기숙사·승선) · coop(학식·교직원) · academic-calendar(학사일정) · notices(생협·학생생활관·승선생활관 공지 목록)
 │   │   ├── instagram/       # Graph API 게시·검증·삭제
-│   │   ├── supabase/        # storage(이미지 업로드·게시 기록·잠금·폴더 정리) · food-store(Gemini로 그린 음식 그림·월 지출) · public-json(공개 주소로 기록 읽기) · spend(월 지출) · weekly-posts(주간 게시 기록), 뒤의 셋은 봇 전용
+│   │   ├── supabase/        # storage(이미지 업로드·게시 기록·잠금·폴더 정리) · food-store(Gemini로 그린 음식 그림·월 지출) · public-json(공개 주소로 기록 읽기) · spend(월 지출) · posts(Story·주간 게시 기록) · drawn-foods(그린 그림 목록), 뒤의 넷은 봇 전용
 │   │   ├── cloudflare/      # Workers AI 음식인지 가리기·메인 메뉴 선택·음식 설명
 │   │   ├── google/          # food-image(Gemini API 음식 사진 생성·토큰 비용 계산) · picture-models(Google 문서에서 그림 모델의 가격과 종료 일정 읽기, 봇과 함께 사용) · holidays(공휴일 ICS 조회·파싱)
 │   │   ├── github/          # 운영 알림용 Issues API · Dependabot PR 조회 · actions(설정 변수·workflow 실행, 봇 전용)
+│   │   ├── cron-job/        # cron-job.org 예약의 시각 바꾸기, 봇 전용
 │   │   ├── telegram/        # Bot API 메시지·버튼·파일 전송(봇과 workflow가 함께 사용)
 │   │   └── publishing.ts    # 게시 클라이언트 지연 조립
 │   ├── renderer/
@@ -80,7 +81,7 @@ kmou_meal/
 ├── scripts/                 # build · benchmark · sync-secrets · deploy-bot(봇 배포) · preview/ · illustrations/
 ├── config/                  # tsconfig.browser(templates·domain DOM 검사) · tsconfig.build(dist 컴파일)
 ├── docs/                    # development.md(실행·설정·개발 명령) · architecture · adr · operations · requirements · design-references · assets(README 이미지·계정 로고) · CHANGELOG
-└── .github/                 # workflows(ci·daily·weekly·preview·dependabot-auto-merge) · actions(setup·verify-commit) · SECURITY · 이슈·PR 템플릿
+└── .github/                 # workflows(ci·daily·weekly·preview·redraw·dependabot-auto-merge) · actions(setup·verify-commit) · SECURITY · 이슈·PR 템플릿
 ```
 
 루트에는 도구가 루트에서만 찾는 파일만 둡니다: `README.md`, `LICENSE`, `AGENTS.md`, `package.json`·`package-lock.json`, 에디터가 읽는 `tsconfig.json`·`eslint.config.js`와 점 파일. 루트 `config/`는 도구 설정이고, 실행 설정 코드는 `src/config`입니다.
