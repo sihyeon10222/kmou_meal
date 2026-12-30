@@ -3,8 +3,6 @@
  * won, and works out the prepaid credit, which no Google API tells: a balance read in AI Studio minus what was drawn since.
  */
 
-/** What one 1K picture usually costs (1,120 image tokens and a little thinking). */
-export const PICTURE_USD = 0.04;
 /**
  * Won that leave the credit for each computed USD, the 10% tax included, as AI Studio's balance showed on 2026-12-29.
  * When the exchange rate moves, only what was drawn after the last reading is off.
@@ -16,8 +14,8 @@ export const AUTO_RELOAD = { below: 1_000, add: 8_000 } as const;
 export const toWon = (usd: number): number => Math.round(usd * WON_PER_USD);
 export const toUsd = (won: number): number => Math.round(won / WON_PER_USD * 1e6) / 1e6;
 export const wonText = (won: number): string => `${won.toLocaleString('ko-KR')}원`;
-/** How many new pictures an amount pays for. */
-export const picturesFor = (won: number): number => Math.floor(won / toWon(PICTURE_USD));
+/** How many new pictures an amount pays for, at the USD one costs. */
+export const picturesFor = (won: number, pictureUsd: number): number => Math.floor(won / toWon(pictureUsd));
 
 /** `5,000원`, `₩5000` or `5000` as a number; undefined for anything else. */
 export function parseWon(text: string): number | undefined {

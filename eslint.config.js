@@ -30,11 +30,11 @@ export default tseslint.config(
   },
   {
     // The Telegram bot runs in a Supabase Edge Function: web-standard code, the domain and its own API clients only.
-    files: ['src/bot/**/*.ts', 'src/clients/telegram/**/*.ts', 'src/clients/github/actions.ts', 'src/clients/supabase/{public-json,spend,weekly-posts}.ts'],
+    files: ['src/bot/**/*.ts', 'src/clients/telegram/**/*.ts', 'src/clients/github/actions.ts', 'src/clients/google/picture-models.ts', 'src/clients/supabase/{public-json,spend,weekly-posts}.ts'],
     rules: {
       'no-restricted-imports': ['error', {
         patterns: [
-          { regex: '^(?!(\\./|\\.\\./domain/|\\.\\./clients/telegram/|\\.\\./clients/github/actions\\.js$|\\.\\./clients/supabase/(spend|weekly-posts)\\.js$))', message: 'The bot may only import the domain and its own Telegram, GitHub Actions and public record clients.' },
+          { regex: '^(?!(\\./|(\\.\\./)?\\.\\./domain/|\\.\\./clients/telegram/|\\.\\./clients/github/actions\\.js$|\\.\\./clients/google/picture-models\\.js$|\\.\\./clients/supabase/(spend|weekly-posts)\\.js$))', message: 'The bot may only import the domain and its own Telegram, GitHub Actions, model price and public record clients.' },
         ],
       }],
       'no-restricted-globals': ['error', ...nodeOnlyGlobals],

@@ -6,7 +6,9 @@ import { build } from 'esbuild';
 import { createBot } from '../../../src/bot/handler.js';
 import type { WorkflowRun } from '../../../src/clients/github/actions.js';
 import type { Button, Screen } from '../../../src/clients/telegram/client.js';
+import { KNOWN_PICTURE_MODELS, type ModelLifetime } from '../../../src/domain/picture-model.js';
 import { parseSettings } from '../../../src/domain/settings.js';
+import type { ModelList } from '../../../src/bot/model.js';
 
 const OWNER = 1001, SECRET = 'a-long-webhook-secret', WATCH = 'a-long-watch-secret';
 /** Telegram and GitHub as the bot sees them, with everything it did in `calls`. */
@@ -15,6 +17,7 @@ function world(stored?: string, now = '2026-12-29T03:00:00Z') {
     ({ name: workflow, title, status: 'completed', conclusion: workflow === 'weekly.yml' ? 'failure' : 'success', createdAt, url: `https://github.com/owner/repo/actions/runs/${workflow}` });
   const state = { variable: stored, credit: undefined as string | undefined, later: {} as Record<string, number>, fail: undefined as string | undefined, budget: '2.9' as string | undefined, spent: { usd: 1.2458, images: 24 } as { usd: number; images: number } | undefined,
     runs: ['daily.yml', 'weekly.yml', 'preview.yml'].map(workflow => run(workflow, '2026-12-28T13:00:35Z')),
+    list: { models: KNOWN_PICTURE_MODELS.slice(0, 5), lifetimes: new Map<string, ModelLifetime>([['gemini-3.1-flash-image', { shutdown: '2027-10-29' }], ['gemini-nano-banana-7', {}], ['gemini-4-neon', {}]]) } as ModelList | undefined,
     posts: {} as Record<string, { publishedAt?: string; replaced: number; locked: boolean } | undefined> };
   const calls: string[] = [], sent: Screen[] = [], edited: Screen[] = [], asked: { text: string; placeholder: string }[] = [], answers: (string | undefined)[] = [], alerts: string[] = [], dispatched: Record<string, string>[] = [], posted: [string, Record<string, string>][] = [];
   const reach = () => { if (state.fail) throw new Error(state.fail); };
@@ -25,6 +28,7 @@ function world(stored?: string, now = '2026-12-29T03:00:00Z') {
       if (!spent) throw new Error('HTTP 500');
       return spent;
     },
+    models: async () => { if (!state.list) throw new Error('HTTP 503'); return state.list; },
     weeklyPost: async (week, restaurant) => {
       assert.match(week, /^(2026-W53|2027-W01)$/);
       if (week === '2027-W01' || !(restaurant in state.posts)) return { replaced: 0, locked: false };
@@ -418,13 +422,28 @@ test('a preview is not mistaken for a real run, and both workflows carry the mar
   }
 });
 
+test('one choice sets how many side dishes a Story shows', async () => {
+  const w = world();
+  await w.press('m:art');
+  const chosen = () => w.edited.at(-1)!.buttons.flat().filter(button => button.text.startsWith('🔘') && 'data' in button && button.data.startsWith('c:sides:')).map(({ text }) => text);
+  assert.deepEqual(chosen(), ['🔘 2개까지']);
+  await w.press('c:sides:0');
+  assert.equal(w.settings().art.sides, 0);
+  assert.deepEqual(chosen(), ['🔘 사이드 없음']);
+  assert.deepEqual(JSON.parse(w.state.variable!), { art: { sides: 0 } }, 'stored as the number a run reads');
+  await w.press('m:home');
+  assert.match(w.edited.at(-1)!.text, /음식 그림: 새로 그리기, 사이드 꺼짐, 해양이 켜짐/);
+  await w.press('c:sides:3');
+  assert.equal(w.settings().art.sides, 0, 'an unknown count changes nothing');
+});
+
 test('the picture screen shows what the month cost, also right after a button changed it', async () => {
   const w = world();
   await w.press('m:art');
   assert.match(w.edited[0]!.text, /월 예산: 4,336원\n이번 달 쓴 돈: 1,862원 \(24장, 부가세 포함\), 남은 예산 2,474원/);
   await w.press('c:limit:1500');
-  assert.match(w.edited[1]!.text, /^월 예산\n\n한 달 동안[\s\S]*누른다고 결제되거나 충전되지 않습니다[\s\S]*지금 월 예산: 1,500원 \(약 25장\)\n이번 달 쓴 돈: 1,862원 \(24장, 부가세 포함\), 남은 예산 0원/);
-  assert.deepEqual(w.edited[1]!.buttons.flat().filter(({ text }) => text.startsWith('🔘')).map(({ text }) => text), ['🔘 1,500원 (약 25장)']);
+  assert.match(w.edited[1]!.text, /^월 예산\n\n한 달 동안[\s\S]*누른다고 결제되거나 충전되지 않습니다[\s\S]*지금 월 예산: 1,500원 \(약 26장\)\n이번 달 쓴 돈: 1,862원 \(24장, 부가세 포함\), 남은 예산 0원/);
+  assert.deepEqual(w.edited[1]!.buttons.flat().filter(({ text }) => text.startsWith('🔘')).map(({ text }) => text), ['🔘 1,500원 (약 26장)']);
   w.state.spent = undefined;
   await w.press('s:mascot:0');
   assert.match(w.edited[2]!.text, /이번 달 쓴 돈: 확인하지 못했습니다/, 'the switches still work');
@@ -444,7 +463,7 @@ test('any monthly budget in range can be typed, and it is what the next run may 
   for (const wrong of ['99', '30000', '많이', '-500', '3.5']) await w.say(wrong, w.asked[0]!.text);
   assert.deepEqual([w.asked.length, w.state.variable], [6, undefined], 'asked again, nothing saved');
   await w.say('₩4,000원', w.asked.at(-1)!.text);
-  assert.match(w.sent.at(-1)!.text, /^저장했습니다: 4,000원\n\n월 예산\n[\s\S]*지금 월 예산: 4,000원 \(약 66장\)/);
+  assert.match(w.sent.at(-1)!.text, /^저장했습니다: 4,000원\n\n월 예산\n[\s\S]*지금 월 예산: 4,000원 \(약 71장\)/);
   assert.ok(Math.abs(w.settings().art.monthlyBudget! - 2.6756) < 1e-4, 'stored in the USD the runs count in');
 });
 
@@ -457,7 +476,7 @@ test('the credit is the balance told last minus what was drawn since, and never 
   await w.say('6,000', w.asked[0]!.text);
   assert.deepEqual(JSON.parse(w.state.credit!), { won: 6000, on: '2026-12-29', usd: 1.2458 });
   assert.equal(w.state.variable, undefined, 'a balance is no setting, so the defaults never wipe it');
-  assert.match(w.sent.at(-1)!.text, /^저장했습니다: 6,000원[\s\S]*API 잔고: 약 6,000원 \(약 100장\)/, 'what was drawn before it is not taken off twice');
+  assert.match(w.sent.at(-1)!.text, /^저장했습니다: 6,000원[\s\S]*API 잔고: 약 6,000원 \(약 107장\)/, 'what was drawn before it is not taken off twice');
   w.state.spent = { usd: 1.4458, images: 29 };
   await w.press('m:art');
   assert.match(w.edited.at(-1)!.text, /API 잔고: 약 5,701원[\s\S]*12\/29\(화\)에 확인한 6,000원/);
@@ -474,6 +493,52 @@ test('the credit is the balance told last minus what was drawn since, and never 
   await w.say('5000', w.asked[0]!.text);
   assert.match(w.sent.at(-1)!.text, /잔고를 저장하지 않았습니다/);
   assert.equal(JSON.parse(w.state.credit!).won, 6000);
+});
+
+test('the picture model is picked or typed, and saved only after its price was shown', async () => {
+  const w = world();
+  await w.press('m:art');
+  assert.match(w.edited[0]!.text, /그림 모델: gemini-nano-banana-3 \(한 장 약 56원\)/);
+  await w.press('m:model');
+  assert.match(w.edited[1]!.text, /지금: gemini-nano-banana-3 \(한 장 약 56원\)[\s\S]*- gemini-3\.1-flash-image: 한 장 약 102원, 2027년 10월 29일 종료[\s\S]*- gemini-3-pro-image: 한 장 약 209원/);
+  assert.ok(w.edited[1]!.buttons.flat().some(({ text }) => text === '🔘 gemini-nano-banana-3'));
+  for (const screen of w.edited) for (const data of datas(screen)) assert.ok(Buffer.byteLength(data) <= 64, data);
+  await w.press('c:model:gemini-3-pro-image');
+  assert.match(w.edited[2]!.text, /^그림 모델을 바꿀까요\?[\s\S]*바꿀 모델: gemini-3-pro-image \(한 장 약 209원\)[\s\S]*월 예산 4,336원으로 한 달에 약 20장/);
+  assert.deepEqual([datas(w.edited[2]!), w.state.variable], [['x:model:gemini-3-pro-image', 'm:model'], undefined], 'nothing is saved yet');
+
+  await w.press('e:model');
+  assert.match(w.asked[0]!.text, /#model$/);
+  await w.say('나노바나나', w.asked[0]!.text);
+  await w.say('gemini-nano-banana-9', w.asked[0]!.text);
+  await w.say('gemini-nano-banana-3', w.asked[0]!.text);
+  assert.deepEqual(w.asked.slice(1).map(({ text }) => text.split('\n')[0]), ['모델명은 영문, 숫자, 하이픈(-), 점(.)으로 적어 주세요.', 'Google의 그림 모델 목록에 없는 이름입니다: gemini-nano-banana-9', '지금 쓰는 모델입니다: gemini-nano-banana-3']);
+  await w.say('gemini-4-neon', w.asked[0]!.text);
+  assert.match(w.asked.at(-1)!.text, /없는 이름입니다: gemini-4-neon/, 'it writes, it does not draw');
+  await w.say('gemini-nano-banana-7', w.asked[0]!.text);
+  assert.match(w.sent.at(-1)!.text, /gemini-nano-banana-7 \(가격 모름\)\n\n이 모델의 가격을 읽지 못했습니다\. .*한 장 약 209원/, 'a price in new words does not lock the operator out');
+  await w.say('Nano Banana 2.1', w.asked[0]!.text);
+  assert.deepEqual([datas(w.sent.at(-1)!)[0], w.state.variable], ['x:model:gemini-nano-banana-2.1', undefined]);
+  await w.press('x:model:gemini-nano-banana-2.1');
+  assert.equal(w.settings().art.model, 'gemini-nano-banana-2.1');
+  assert.match(w.edited.at(-1)!.text, /^그림\n[\s\S]*그림 모델: gemini-nano-banana-2\.1/);
+  await w.press('m:changes');
+  assert.match(w.edited.at(-1)!.text, /- 그림 모델: gemini-nano-banana-2\.1/);
+  await w.press('x:model:gemini-nano-banana-9');
+  await w.press('x:model:../files');
+  assert.deepEqual([w.settings().art.model, w.alerts.length], ['gemini-nano-banana-2.1', 2], 'an old button saves nothing Google no longer lists');
+});
+
+test('a model can still be typed while Google\'s price list cannot be read, with a warning', async () => {
+  const w = world();
+  w.state.list = undefined;
+  await w.press('m:model');
+  assert.match(w.edited[0]!.text, /지금: gemini-nano-banana-3 \(한 장 약 56원\)[\s\S]*가격표를 읽지 못했습니다/);
+  await w.press('e:model');
+  await w.say('gemini-nano-banana-4', w.asked[0]!.text);
+  assert.match(w.sent[0]!.text, /바꿀 모델: gemini-nano-banana-4 \(가격 모름\)[\s\S]*이름이 틀리면[\s\S]*가장 비싼 모델 값\(한 장 약 209원\)/);
+  await w.press('x:model:gemini-nano-banana-4');
+  assert.equal(w.settings().art.model, 'gemini-nano-banana-4');
 });
 
 test('a scheduled run that never began is told at night, and nothing else is', async () => {

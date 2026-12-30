@@ -6,7 +6,7 @@ const reading: CreditReading = { won: 6_000, on: '2026-12-29', usd: 1.2 };
 
 test('a typed amount survives the way to USD and back', () => {
   for (const won of [100, 1_500, 4_000, 29_900]) assert.equal(toWon(toUsd(won)), won);
-  assert.deepEqual([picturesFor(0), picturesFor(59), picturesFor(6_000)], [0, 0, 100]);
+  assert.deepEqual([picturesFor(0, 0.04), picturesFor(59, 0.04), picturesFor(6_000, 0.04), picturesFor(6_000, 0.14)], [0, 0, 100, 28]);
 });
 
 test('won are read as people write them', () => {

@@ -49,9 +49,14 @@ test('a restaurant serves food only when some line of an open day names a dish',
 test('notices among the dishes are told apart from food', () => {
   const notices = ['라면코너에서 이용해주세요.', '방학기간 백반 대신 덮밥코너로 운영됩니다.', '★11:30 ~ 선착순 300명', '★ 11시 ~ 12시',
     '이용에 불편을 드려 죄송합니다 ★', '*학생증 지참하여 분식코너에서 직접주문*', '급식 없음', '8/1~8/28 까지 급식이 없습니다.', '추석연휴(9/24~27)',
-    '임시공휴일', '개교기념일', '휴일', '방학', '* 7/21(화)에는 조식, 중식, 석식이 모두 제공되지 않습니다.', '*9/10(목) 중식은 취업박람회 행사로 인해 12:30까지 운영됩니다.'];
+    '임시공휴일', '개교기념일', '휴일', '방학', '* 7/21(화)에는 조식, 중식, 석식이 모두 제공되지 않습니다.', '*9/10(목) 중식은 취업박람회 행사로 인해 12:30까지 운영됩니다.',
+    // Food words inside a sentence, and events that take the place of a meal.
+    '★단체행사로 인해 금일 돈가스 영업은 12시50분 부터 시작됩니다★', '※ 떡볶이 소진 시 쫄면으로 대체하여 제공합니다.', '덮밥은 일시적으로 2층 학생식당에서 판매합니다',
+    '★영양밥에 대추씨 꼭 제거하고 드세요★', '★ 식사 전 손씻기! 손소독! ★', '25일 석식부터 29일 석식까지', '적도제', '적도제 행사', '해대인의 밤', '해대인의밤 행사',
+    '[승선실습사전교육]', '♡오픈하우스♡', '개척한마당', '치맥파티', '간식배부', '커피차', '학위수여식', '식사없음(퇴사)', '없음', '미급식', '추 석', '-추  석-', 'test'];
   for (const notice of notices) assert.equal(isNoticeLine(notice), true, notice);
-  for (const dish of ['묵은지참치덮밥', '오복지참기름무침', '왕새우튀김우동 무료제공★', '새해떡국', '부대찌개라면+공깃밥', '1/2 반반치킨']) assert.equal(isNoticeLine(dish), false, dish);
+  for (const dish of ['묵은지참치덮밥', '오복지참기름무침', '왕새우튀김우동 무료제공★', '새해떡국', '부대찌개라면+공깃밥', '1/2 반반치킨',
+    '맛밤', '방토카프레제', '스팸마요컵밥(한정판매)', '추석송편', '설날떡국', '[분식DAY]']) assert.equal(isNoticeLine(dish), false, dish);
 });
 
 test('a cell without a dish shows its notice in place of a menu, short enough for two lines', () => {
@@ -94,6 +99,8 @@ test('any real menu means the restaurant is open, and a blank ordinary day is no
 test('on an ordinary day only a closure notice spelled across cells is joined back', () => {
   assert.equal(dayClosure('2026-07-21', day({ western: [], ramen: ['미'], snack: ['운'], 'set-meal': ['영'] }), holidays), '미운영');
   assert.equal(dayClosure('2025-01-31', day({ western: ['미'], ramen: ['-'], snack: ['운'], 'set-meal': ['영'] }), holidays), '미운영', 'filler pieces are dropped');
+  assert.equal(dayClosure('2024-07-05', day({ western: ['직'], ramen: ['원'], snack: ['연'], 'set-meal': ['수'] }), holidays), '직원연수');
+  assert.equal(dayClosure('2019-06-22', staff(['퇴'], ['사'], ['일']), holidays), '퇴사일');
   assert.equal(dayClosure('2026-07-21', day({ western: ['생협 연수 휴무'], ramen: ['생협 연수 휴무'], snack: [], 'set-meal': [] }), holidays), undefined,
     'whole notices already read as written');
 });

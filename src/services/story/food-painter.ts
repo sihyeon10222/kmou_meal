@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { GeminiCreditError, GeminiImageError, GeminiSpendCapError, type FoodImageClient } from '../../clients/google/food-image.js';
 import type { FoodPictureStore, MonthlySpend, StoredFood } from '../../clients/supabase/food-store.js';
-import { PICTURE_USD } from '../../domain/drawing-cost.js';
+import { DEFAULT_PICTURE_MODEL, picturePrice } from '../../domain/picture-model.js';
 import type { FoodPainter, SelectedDish } from '../../renderer/art/decorate.js';
 import { menuKey } from '../../renderer/art/food-library.js';
 import { libraryPicture } from '../../renderer/art/image-processing.js';
@@ -11,6 +11,8 @@ export interface PainterLimits {
   perRun: number;
   /** Computed USD the month may spend; Google's own spend cap stops requests beyond the project limit too. */
   monthlyBudget: number;
+  /** What the next picture is expected to cost in USD; without it, what the default model takes. */
+  pictureUsd?: () => Promise<number>;
 }
 export interface PainterSummary {
   images: number; usd: number; month?: MonthlySpend; budget: number; stopped?: 'per-run' | 'monthly-budget' | 'spend-cap' | 'no-credit';
@@ -55,7 +57,7 @@ export function createFoodPainter(client: FoodImageClient, store: FoodPictureSto
     const key = seoulMonth(now());
     month ??= store.spend(key);
     const spent = await month;
-    if (spent.usd + PICTURE_USD > limits.monthlyBudget) {
+    if (spent.usd + (await limits.pictureUsd?.() ?? picturePrice(DEFAULT_PICTURE_MODEL).usd) > limits.monthlyBudget) {
       summary.month = spent; summary.stopped = 'monthly-budget';
       return { skipped: 'image-budget' as const };
     }

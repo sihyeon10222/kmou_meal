@@ -1,20 +1,19 @@
 import { assetUrl } from '../../config/paths.js';
 import { readOptional, save } from './cache.js';
-import { cutOutBackdrop } from './image-processing.js';
 import type { StoryArtMode } from '../../domain/art.js';
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { cleanCutout, plateAspect, renderPlate } from './plate-compositor.js';
-import { CloudflareAiError, cloudflareConfig, createFoodAi, FOOD_IMAGE_MODEL, FOOD_SELECTION_MODEL, type CloudflareAiFailure, type FoodAi } from '../../clients/cloudflare/food-ai.js';
+import { plateShape, renderPlate } from './plate-compositor.js';
+import { CloudflareAiError, cloudflareConfig, createFoodAi, FOOD_SELECTION_MODEL, type CloudflareAiFailure, type FoodAi } from '../../clients/cloudflare/food-ai.js';
 import { safeError } from '../../utils/safe-error.js';
 import { JPEG_OPTIONS } from '../jpeg.js';
 import type { Restaurant, StoryRenderData } from '../../domain/story.js';
-import { ART_SECTIONS, findArtPlacement, type ArtPlacement, type ArtSlot, type StoryArtLayout } from '../../templates/story/art-placement.js';
+import { ART_SECTIONS, findArtPlacement, type ArtPlacement, type ArtSlot, type PlateRequest, type StoryArtLayout } from '../../templates/story/art-placement.js';
 import { MASCOT_FRAME, mascotFor, type Mascot } from './mascot.js';
 import { renderWaveMascot, wavePicture, wavePoseFor, wavePoseOrder, type WavePicture, type WavePoseName } from './wave-mascot.js';
 import { findWaveSpot, type WaveSpot } from '../../templates/story/wave-placement.js';
-import type { FoodLibrary, FoodLibraryEntry } from './food-library.js';
+import { isPlainRice, type FoodLibrary, type FoodLibraryEntry } from './food-library.js';
 import { cellLines } from '../../domain/closure.js';
 
 import sharp, { type OverlayOptions } from 'sharp';
@@ -25,11 +24,15 @@ export interface SelectedDish {
   library?: string;
   /** Where the picture shown came from: `library:<id>` or `generated`. */
   source?: string;
+  /** The dishes shown beside it. */
+  sides?: { item: string; source: string }[];
 }
 /** A meal shown without a picture, so the next pictures to make can be read from the run. */
 export interface MissingDish {
   meal: ArtSlot; items: string[];
-  reason: 'not-in-library' | 'no-room' | 'selection-cache-miss' | 'image-cache-miss' | 'missing-cloudflare-config' | 'image-budget' | 'image-failed';
+  /** The dish shown instead, when a new main dish could not be drawn but the meal has another one with a picture. */
+  standIn?: string;
+  reason: 'not-in-library' | 'no-room' | 'selection-cache-miss' | 'missing-cloudflare-config' | 'image-budget' | 'image-failed';
 }
 /**
  * Draws a dish neither the library nor a model link covers, and keeps it, so each dish is paid for once.
@@ -40,7 +43,10 @@ export interface FoodPainter {
 }
 export interface StoryArtReport {
   status: 'applied' | 'skipped' | 'failed'; reason?: string;
-  selected?: SelectedDish[]; missing?: MissingDish[]; placement?: ArtPlacement; mascot?: Mascot;
+  selected?: SelectedDish[]; missing?: MissingDish[];
+  /** New names taken for something other than food, such as an event: no picture was looked for. */
+  notFood?: { meal: ArtSlot; items: string[] }[];
+  placement?: ArtPlacement; mascot?: Mascot;
   /** 해양이 in the water, when no meal band shows the mascot. */
   wave?: { pose: WavePoseName; flip: boolean; spot: WaveSpot };
   selectionCalls: number; imageCalls: number; cacheHits: number;
@@ -53,7 +59,7 @@ export interface StoryArtDecorator {
   decorate(data: StoryRenderData, layout: StoryArtLayout, base: Buffer): Promise<StoryArtResult>;
 }
 export interface StoryArtOptions {
-  mode: StoryArtMode; cacheDir?: string; size?: number; ai?: FoodAi;
+  mode: StoryArtMode; cacheDir?: string; ai?: FoodAi;
   /** Shows this variant on every Story instead of the one dealt for its date and restaurant. */
   mascot?: Mascot;
   /** Replaces the mascot artwork altogether. */
@@ -64,13 +70,15 @@ export interface StoryArtOptions {
   mascots?: boolean;
   /** False shows no dish, only 해양이, and reports no meal as missing its picture. */
   food?: boolean;
-  /** Pre-made pictures, used before anything is generated. */
+  /** The most dishes shown beside a meal's main dish; 2 by default. They only ever come from the library: a side dish is never drawn. */
+  sides?: number;
+  /** Pre-made pictures, used before anything is drawn. */
   library?: () => Promise<FoodLibrary>;
-  /** In `generate` mode, draws what the library lacks instead of Workers AI's image model. */
+  /** In `generate` mode, draws what the library lacks. Without it such a meal goes without its picture. */
   painter?: FoodPainter;
 }
-const STYLE_VERSION = 'food-only-v9-photo';
 const SELECTION_VERSION = 'main-dish-v3-item-described';
+const FOOD_CHECK_VERSION = 'food-check-v2-two-readers';
 const DEFAULT_CHARACTER = assetUrl('illustrations/haeyangi.png');
 const hash = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 
@@ -81,6 +89,10 @@ const ILLUSTRATED: Record<Restaurant, readonly ArtSlot[]> = {
   teacher: ['breakfast', 'lunch', 'dinner'],
   snack: ['western', 'set-meal', 'ramen', 'snack'],
 };
+/** The lines of these corners are versions of one dish, of which a guest buys one: a second picture would look served with it. */
+const ONE_DISH: readonly ArtSlot[] = ['western', 'ramen'];
+/** How much smaller plates with side dishes may get for 해양이 to find room on a wave. */
+const SQUEEZES = [1, .92, .84] as const;
 
 /** No meaningful food means no picture for that meal: notices are never drawn. Preserve all original menu text. */
 export function artMenus(data: StoryRenderData): Partial<Record<ArtSlot, string[]>> {
@@ -108,19 +120,29 @@ export function validateSelection(value: unknown, menus: Partial<Record<ArtSlot,
   });
 }
 
-export function foodPrompt(dish: SelectedDish): string {
-  const description = dish.description.replace(/\b(?:with a side of|alongside|accompanied by|served alongside)\b[\s\S]*$/i, '').trim().replace(/[.,;\s]+$/, '');
-  // Naming the dish first lets the image model use what it knows about it; the description fills in the rest.
-  const subject = dish.dish ? `${dish.dish.replace(/[.\s]+$/, '')}: ${description}` : description;
-  return `A photorealistic, appetizing studio food photograph of ${subject}. Show ONLY this ONE dish in one bowl or plate, seen from a 45-degree angle, with soft even lighting, sharp focus and natural colors. No separate rice bowl, side dishes, cutlery, table, hands, people, mascot, cloud, speech bubble, thought bubble, icons, text, letters, labels, writing or watermark. The entire dish and plate must be fully visible, centered with generous even margin on all sides. The dish fills about 70 percent of the square. Outside the dish and plate is perfectly flat solid vivid magenta #FF00FF filling all four canvas edges. No shadow, reflection or glow outside the plate.`;
-}
+/** `picture`: drawn just now, so the library cannot read it yet. */
+interface Plate { dish: SelectedDish; entry: FoodLibraryEntry; picture?: Buffer }
+interface WaveChoice { pose: WavePoseName; picture: WavePicture; spot: WaveSpot }
 
-interface Plate { dish: SelectedDish; entry?: FoodLibraryEntry | undefined; picture?: Buffer; raw?: Buffer; key?: string; path?: string }
+/**
+ * One 해양이 per Story: a wave pose only where no band already shows the mascot. Another pose on a wave comes before the
+ * dealt one in the header corner, which is only for the snack bar and for waves without room for any pose.
+ */
+async function waveChoice({ request }: StoryRenderData, layout: StoryArtLayout, { plates, sides = {} }: ArtPlacement): Promise<WaveChoice | undefined> {
+  const { seed } = wavePoseFor(request), snack = request.restaurant === 'snack';
+  const taken = [...Object.values(plates), ...Object.values(sides).flat()];
+  let found: WaveChoice | undefined;
+  for (const pose of wavePoseOrder(seed)) {
+    const picture = await wavePicture(pose);
+    const spot = findWaveSpot(layout, taken, picture.pose, seed, snack);
+    if (spot && (!found || spot.place === 'wave')) found = { pose, picture, spot };
+    if (spot && (snack || spot.place === 'wave')) break;
+  }
+  return found;
+}
 
 export function createStoryArt(options: StoryArtOptions): StoryArtDecorator {
   const cacheDir = resolve(options.cacheDir ?? '.cache/story-art');
-  const size = options.size ?? 1024;
-  if (![256, 512, 768, 1024].includes(size)) throw new Error('Story 음식 이미지 크기: 256 / 512 / 768 / 1024');
   const characters = new Map<string, Promise<Buffer>>();
   const usesAi = options.mode === 'generate' || options.mode === 'cache';
   return {
@@ -150,18 +172,48 @@ export function createStoryArt(options: StoryArtOptions): StoryArtDecorator {
         const pictures = await options.library?.();
         const plates: Plate[] = [];
         const open: Partial<Record<ArtSlot, string[]>> = {};
+        /** What a meal shows when its new main dish cannot be drawn. */
+        const standIns = new Map<ArtSlot, Plate>();
         for (const [meal, items] of (options.food === false ? [] : Object.entries(menus)) as [ArtSlot, string[]][]) {
           const pick = pictures?.pick(items);
-          if (pick) plates.push({ dish: { meal, item: pick.item, description: pick.entry.looks, source: `library:${pick.entry.id}` }, entry: pick.entry });
+          const plate: Plate | undefined = pick && { dish: { meal, item: pick.item, description: pick.entry.looks, source: `library:${pick.entry.id}` }, entry: pick.entry };
+          // A new dish that outranks everything with a picture is the main dish: the AI links or draws just that one.
+          const newcomer = usesAi ? pictures?.newcomer(items) : undefined;
+          if (newcomer !== undefined) {
+            open[meal] = [newcomer];
+            if (plate) standIns.set(meal, plate);
+          } else if (plate) plates.push(plate);
           else open[meal] = items;
         }
-        const lack = (meal: ArtSlot, reason: MissingDish['reason']) => { missing.push({ meal, items: menus[meal]!, reason }); };
+        const lack = (meal: ArtSlot, reason: MissingDish['reason']) => {
+          const standIn = reason === 'no-room' ? undefined : standIns.get(meal);
+          if (standIn) plates.push(standIn);
+          missing.push({ meal, items: standIn ? open[meal]! : menus[meal]!, reason, ...(standIn ? { standIn: standIn.dish.item } : {}) });
+        };
+        /** Leaves out of `open` what is no food; a meal of which nothing remains shows what it has a picture of, or nothing. */
+        const keepFood = async (isFood: (item: string) => Promise<boolean>) => {
+          const edible = async (lines: string[]) => {
+            const items = lines.filter(item => !isPlainRice(item)), food = await Promise.all(items.map(isFood));
+            return items.filter((_, index) => food[index]);
+          };
+          await Promise.all((Object.keys(open) as ArtSlot[]).map(async meal => {
+            const asked = open[meal]!, standIn = standIns.get(meal);
+            let food = await edible(asked);
+            // The name taken for a new main dish was none, but the other lines of the meal have not been asked about.
+            if (!food.length && !standIn) food = await edible(menus[meal]!.filter(item => !asked.some(name => item.includes(name))));
+            if (food.length) { open[meal] = food; return; }
+            delete open[meal];
+            const others = (standIn ? asked : menus[meal]!).filter(item => !isPlainRice(item));
+            if (others.length) (report.notFood ??= []).push({ meal, items: others });
+            if (standIn) plates.push(standIn);
+            else delete menus[meal];
+          }));
+        };
         if (!usesAi) for (const meal of Object.keys(open) as ArtSlot[]) lack(meal, 'not-in-library');
         else if (Object.keys(open).length) {
-          try { await drawWithAi(open, pictures, plates, report, lack); }
+          try { await drawWithAi(open, pictures, plates, report, lack, keepFood); }
           catch (error) {
-            // With a painter, the library plates still go out when the AI fails; only the open meals lose theirs.
-            if (!options.painter) throw error;
+            // The library plates still go out when the AI fails; only the open meals lose theirs.
             report.imageError = safeError(error);
             if (error instanceof CloudflareAiError) report.cloudflareError = error.failure;
             for (const meal of Object.keys(open) as ArtSlot[]) {
@@ -169,69 +221,80 @@ export function createStoryArt(options: StoryArtOptions): StoryArtDecorator {
             }
           }
         }
+        if (!Object.keys(menus).length) return skip('no-menu');
         // Placement goes band by band from the top, as the menu reads.
         plates.sort((a, b) => ART_SECTIONS.indexOf(a.dish.meal) - ART_SECTIONS.indexOf(b.dish.meal));
 
-        const foods = await Promise.all(plates.map(async plate => plate.picture ?? (plate.entry
-          ? pictures!.image(plate.entry.id) : cleanCutout(await cutOutBackdrop(plate.raw!)))));
-        const aspects = await Promise.all(foods.map(plateAspect));
-        const placement = findArtPlacement(layout, plates.map((plate, index) => ({ slot: plate.dish.meal, aspect: aspects[index]! })),
+        const foods = await Promise.all(plates.map(({ picture, entry }) => picture ?? pictures!.image(entry.id)));
+        const sides = plates.map(({ dish, entry }) => pictures && !ONE_DISH.includes(dish.meal)
+          ? pictures.sides(menus[dish.meal]!, { item: dish.item, entry }, options.sides ?? 2) : []);
+        const sideFoods = await Promise.all(sides.map(picks => Promise.all(picks.map(({ entry }) => pictures!.image(entry.id)))));
+        const requests: PlateRequest[] = await Promise.all(plates.map(async (plate, index) => ({
+          slot: plate.dish.meal, ...await plateShape(foods[index]!), sides: await Promise.all(sideFoods[index]!.map(plateShape)),
+        })));
+        const place = (squeeze: number) => findArtPlacement(layout, requests,
           // The mascot fills a meal the library has no picture for before a band that is never illustrated.
           options.mascots === false ? undefined
-            : { aspect: MASCOT_FRAME.height / MASCOT_FRAME.width, prefer: Object.keys(open) as ArtSlot[], bands: Object.keys(menus) as ArtSlot[] });
+            : { aspect: MASCOT_FRAME.height / MASCOT_FRAME.width, prefer: Object.keys(open) as ArtSlot[], bands: Object.keys(menus) as ArtSlot[] }, squeeze);
+        let placement = place(1), wave: WaveChoice | undefined;
+        if (placement && !placement.character && options.waveMascot !== false && options.mascots !== false) {
+          wave = await waveChoice(data, layout, placement);
+          // Side plates can crowd 해양이 off every wave: a little smaller, they usually leave it room.
+          if (placement.sides && data.request.restaurant !== 'snack') for (const squeeze of SQUEEZES.slice(1)) {
+            if (wave?.spot.place === 'wave') break;
+            const smaller = place(squeeze)!, found = await waveChoice(data, layout, smaller);
+            if (found?.spot.place === 'wave') { placement = smaller; wave = found; }
+          }
+        }
         const placed = plates.filter(plate => placement?.plates[plate.dish.meal]);
         for (const plate of plates) if (!placed.includes(plate)) lack(plate.dish.meal, 'no-room');
-        report.selected = placed.map(plate => plate.dish);
+        report.selected = placed.map(({ dish }) => {
+          const beside = sides[plates.findIndex(plate => plate.dish === dish)]!.slice(0, placement!.sides?.[dish.meal]?.length ?? 0);
+          return beside.length ? { ...dish, sides: beside.map(({ item, entry }) => ({ item, source: `library:${entry.id}` })) } : dish;
+        });
         if (missing.length) report.missing = missing;
         if (!placement) return skip('insufficient-space');
-        const composites: OverlayOptions[] = await Promise.all(placed.map(plate =>
-          renderPlate(foods[plates.indexOf(plate)]!, placement.plates[plate.dish.meal]!)));
+        const dishes = placed.flatMap(plate => {
+          const index = plates.indexOf(plate), slot = plate.dish.meal;
+          return [{ food: foods[index]!, box: placement.plates[slot]! },
+            ...(placement.sides?.[slot] ?? []).map((box, side) => ({ food: sideFoods[index]![side]!, box }))];
+          // The plate standing lower is the nearer one, so it lies over the other.
+        }).sort((a, b) => a.box.y + a.box.height - b.box.y - b.box.height);
+        const composites: OverlayOptions[] = await Promise.all(dishes.map(({ food, box }) => renderPlate(food, box)));
         const person = placement.character;
         if (person) {
           if (mascot) report.mascot = mascot;
           composites.push({ input: await sharp(characterImage).resize(person.width, person.height, { fit: 'contain', background: '#00000000' }).png().toBuffer(), left: person.x, top: person.y });
-        } else if (options.waveMascot !== false && options.mascots !== false) {
-          // One 해양이 per Story: the wave pose only where no band already shows the mascot.
-          const { flip, seed } = wavePoseFor(data.request);
-          const snack = data.request.restaurant === 'snack';
-          // Another pose on a wave comes before the dealt one in the header corner, which is only for the snack bar
-          // and for waves without room for any pose.
-          let found: { pose: WavePoseName; picture: WavePicture; spot: WaveSpot } | undefined;
-          for (const pose of wavePoseOrder(seed)) {
-            const picture = await wavePicture(pose);
-            const spot = findWaveSpot(layout, Object.values(placement.plates), picture.pose, seed, snack);
-            if (spot && (!found || spot.place === 'wave')) found = { pose, picture, spot };
-            if (spot && (snack || spot.place === 'wave')) break;
-          }
-          if (found) {
-            const { pose, picture, spot } = found;
-            const band = layout.meals[spot.slot]!;
-            // The band's own colour, read just inside the band, under the lowest trough of its wave.
-            const { data: sea } = await sharp(base).extract({ left: spot.pivot.x, top: Math.round(band.y + 8), width: 1, height: 1 }).raw().toBuffer({ resolveWithObject: true });
-            composites.push(...await renderWaveMascot(picture, spot, band, flip, `rgb(${sea[0]},${sea[1]},${sea[2]})`));
-            report.wave = { pose, flip, spot };
-          }
+        } else if (wave) {
+          const { pose, picture, spot } = wave, { flip } = wavePoseFor(data.request);
+          const band = layout.meals[spot.slot]!;
+          // The band's own colour, read just inside the band, under the lowest trough of its wave.
+          const { data: sea } = await sharp(base).extract({ left: spot.pivot.x, top: Math.round(band.y + 8), width: 1, height: 1 }).raw().toBuffer({ resolveWithObject: true });
+          composites.push(...await renderWaveMascot(picture, spot, band, flip, `rgb(${sea[0]},${sea[1]},${sea[2]})`));
+          report.wave = { pose, flip, spot };
         }
         const image = await sharp(base).composite(composites).jpeg(JPEG_OPTIONS).toBuffer();
         return { image, report: { ...report, status: 'applied', placement } };
       } catch (error) {
-        return { report: {
-          ...report, status: 'failed', reason: safeError(error),
-          ...(error instanceof CloudflareAiError ? { cloudflareError: error.failure } : {}),
-        } };
+        return { report: { ...report, status: 'failed', reason: safeError(error) } };
       }
     },
   };
 
   /**
-   * Kept for when the library covers too few meals: Workers AI chooses the main dish of each meal the
-   * library lacks, links it to a library picture when it is the same dish, and otherwise draws it.
+   * Workers AI chooses the main dish of each meal without a single picture, links it to a library picture when it is
+   * the same dish, and otherwise has it drawn. For a new main dish that the names already settled, only the last two.
+   * `keepFood` first leaves out what is no food: a name can even end like a dish, as 봉사활동 does like 규동.
    */
   async function drawWithAi(open: Partial<Record<ArtSlot, string[]>>, pictures: FoodLibrary | undefined, plates: Plate[],
-    report: StoryArtReport, lack: (meal: ArtSlot, reason: MissingDish['reason']) => void): Promise<void> {
-    const meals = Object.keys(open) as ArtSlot[];
+    report: StoryArtReport, lack: (meal: ArtSlot, reason: MissingDish['reason']) => void,
+    keepFood: (isFood: (item: string) => Promise<boolean>) => Promise<void>): Promise<void> {
     const config = options.mode === 'generate' && !options.ai ? cloudflareConfig() : undefined;
     const ai = options.ai ?? (config ? createFoodAi(config) : undefined);
+    // Without a library every dish of the day is open, and nearly all of them are plain food.
+    if (pictures) await keepFood(item => isFood(item, ai, report));
+    const meals = Object.keys(open) as ArtSlot[];
+    if (!meals.length) return;
     // A new picture changes the key, so earlier selections are linked to the library again.
     const selectionKey = hash({ model: FOOD_SELECTION_MODEL, version: SELECTION_VERSION, menus: open, ...(pictures ? { library: pictures.version } : {}) });
     const selectionPath = resolve(cacheDir, 'selections', `${selectionKey}.json`);
@@ -253,62 +316,40 @@ export function createStoryArt(options: StoryArtOptions): StoryArtDecorator {
       chosen = validateSelection(rawSelection, open);
       await save(selectionPath, JSON.stringify(rawSelection));
     }
-    const drawn: Plate[] = chosen.map(dish => {
+    const linked = chosen.map(dish => {
       // The model's link counts only when that picture really exists.
-      const entry = pictures?.match(dish.item) ?? (dish.library ? pictures?.find(dish.library) : undefined);
+      const entry = pictures?.match(dish.item) ?? pictures?.borrow(dish.item) ?? (dish.library ? pictures?.find(dish.library) : undefined);
       return { dish: { ...dish, source: entry ? `library:${entry.id}` : 'generated' }, entry };
     });
-    if (options.painter) {
-      await paint(options.painter, drawn, plates, report, lack);
-      return;
-    }
-    // Check every cached image before spending anything on generation.
-    const ready: Plate[] = [];
-    for (const plate of drawn) {
-      if (!plate.entry) {
-        // A different translation or menu context must not regenerate the same dish.
-        plate.key = hash({ model: FOOD_IMAGE_MODEL, version: STYLE_VERSION, size, item: plate.dish.item.normalize('NFC'), meal: plate.dish.meal });
-        plate.path = resolve(cacheDir, 'images', `${plate.key}.raw.png`);
-        const raw = await readOptional(plate.path);
-        if (raw) { plate.raw = raw; report.cacheHits++; }
-        else if (options.mode !== 'generate' || !ai) {
-          lack(plate.dish.meal, options.mode !== 'generate' ? 'image-cache-miss' : 'missing-cloudflare-config');
-          continue;
-        }
-      }
-      ready.push(plate);
-    }
-    // Generate missing dishes concurrently.
-    await Promise.all(ready.map(async plate => {
-      if (!plate.entry && !plate.raw) {
-        const prompt = foodPrompt(plate.dish);
-        report.imageCalls++;
-        const generated = await ai!.image(prompt, size, parseInt(plate.key!.slice(0, 8), 16) % 2147483647);
-        // Save raw results too: changing the matte/composition must never require generation again.
-        plate.raw = await sharp(generated, { limitInputPixels: 4_194_304 }).png().toBuffer();
-        await save(plate.path!, plate.raw);
-        await save(plate.path!.replace('.raw.png', '.json'), JSON.stringify({ model: FOOD_IMAGE_MODEL, size, prompt, dish: plate.dish }));
-      }
-    }));
-    plates.push(...ready);
-  }
-
-  /** One dish at a time, so a spending limit is checked before each picture. */
-  async function paint(painter: FoodPainter, drawn: Plate[], plates: Plate[], report: StoryArtReport,
-    lack: (meal: ArtSlot, reason: MissingDish['reason']) => void): Promise<void> {
-    for (const plate of drawn) {
-      if (plate.entry) { plates.push(plate); continue; }
+    // One dish at a time, so a spending limit is checked before each picture.
+    for (const { dish, entry } of linked) {
+      if (entry) { plates.push({ dish, entry }); continue; }
+      if (!options.painter) { lack(dish.meal, 'not-in-library'); continue; }
       try {
-        const result = await painter.paint(plate.dish);
-        if ('skipped' in result) { lack(plate.dish.meal, result.skipped); continue; }
+        const result = await options.painter.paint(dish);
+        if ('skipped' in result) { lack(dish.meal, result.skipped); continue; }
         report.imageCalls++;
         report.imageCost = (report.imageCost ?? 0) + result.cost;
-        plates.push({ ...plate, entry: result.entry, picture: result.picture, dish: { ...plate.dish, library: result.entry.id, source: 'generated' } });
+        plates.push({ dish: { ...dish, library: result.entry.id }, entry: result.entry, picture: result.picture });
       } catch (error) {
         // A failed picture costs the meal its plate, not the Story: the mascot fills it.
         report.imageError = safeError(error);
-        lack(plate.dish.meal, 'image-failed');
+        lack(dish.meal, 'image-failed');
       }
     }
+  }
+
+  /** Without an answer kept or to be had, a text passes for food: nothing is drawn then either. */
+  async function isFood(item: string, ai: FoodAi | undefined, report: StoryArtReport): Promise<boolean> {
+    const path = resolve(cacheDir, 'foods', `${hash({ model: FOOD_SELECTION_MODEL, version: FOOD_CHECK_VERSION, item: item.normalize('NFC') })}.json`);
+    const kept = (await readOptional(path))?.toString();
+    if (kept === 'true' || kept === 'false') {
+      report.cacheHits++;
+      return kept === 'true';
+    }
+    if (options.mode !== 'generate' || !ai) return true;
+    const food = await ai.isFood(item);
+    await save(path, String(food));
+    return food;
   }
 }

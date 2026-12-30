@@ -9,7 +9,7 @@ import { storyHtml } from '../../../src/renderer/story-renderer.js';
 import { weeklyHtml } from '../../../src/renderer/weekly-renderer.js';
 import { storyDesignData } from '../../fixtures/design/story-design.js';
 import { designKinds, weeklyDesignData } from '../../fixtures/design/weekly-design.js';
-import { blankSyllables, pageFontCss } from '../../../src/templates/common/fallback-font.js';
+import { blankSyllables, markBlankSyllables, pageFontCss } from '../../../src/templates/common/fallback-font.js';
 
 test('solid backgrounds and bundled fonts render offline from another working directory, including in Actions', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'kmou-offline-assets-'));
@@ -87,7 +87,15 @@ test('the characters that skip the fallback font are exactly the ones the NPS fo
   assert.deepEqual(blankSyllables('꿀호떡브릘레, 크림브륄레'), ['릘']);
 });
 
-test('a syllable the NPS fonts leave blank is drawn by the fallback font', async () => {
+test('blank syllables are marked in the text only, and a page without one stays as it is', () => {
+  const plain = '<p title="브륄레">돈까스</p>';
+  assert.equal(markBlankSyllables(plain), plain);
+  const marked = markBlankSyllables('<p title="릘">브릘레&amp;츕</p>');
+  assert.ok(marked.startsWith('<p title="릘">브<span class="blank">릘</span>레&amp;<span class="blank">츕</span></p><svg '));
+  assert.equal(marked.split('id="round-corners"').length, 2, 'one filter for all of them');
+});
+
+test('a syllable the NPS fonts leave blank is drawn by the fallback font, as large and heavy as its neighbours', async () => {
   const htmlWith = async (kind: 'story' | 'weekly', dish: string) => {
     const story = storyDesignData('dormitory'), page = weeklyDesignData('dormitory').pages[0]!;
     story.sections[1]!.items = [dish];
@@ -98,7 +106,8 @@ test('a syllable the NPS fonts leave blank is drawn by the fallback font', async
   try {
     for (const kind of ['story', 'weekly'] as const) {
       const html = await htmlWith(kind, '릘');
-      assert.match(html, /font-family: MealGap; unicode-range: U\+B998;/u);
+      assert.match(html, /font-family: MealGap; unicode-range: U\+B998; size-adjust: 110%;/u);
+      assert.match(html, /<span class="blank">릘<\/span>/u);
       const page = await browser.newPage();
       await page.setContent(html, { waitUntil: 'load' });
       const session = await page.context().newCDPSession(page);
@@ -108,6 +117,19 @@ test('a syllable the NPS fonts leave blank is drawn by the fallback font', async
       const { nodeIds } = await session.send('DOM.querySelectorAll', { nodeId: root.nodeId, selector: '.lunch .menu-end, .lunch .dish-part' });
       const { fonts } = await session.send('CSS.getPlatformFontsForNode', { nodeId: nodeIds[0]! });
       assert.deepEqual(fonts.map(face => face.familyName), ['Pretendard Variable'], kind);
+      // How much is painted of a letter of the menu font and of the one standing in for it. Drawn large, because at
+      // the size of a menu one pixel of hinting, different on each system, is already 2% of the height.
+      const [own, blank] = await page.evaluate(() => ['륄', '릘'].map(letter => {
+        const canvas = Object.assign(document.createElement('canvas'), { width: 320, height: 320 }), context = canvas.getContext('2d')!;
+        context.font = '500 216px MealGap, Meal';
+        context.fillText(letter, 40, 240);
+        const { data } = context.getImageData(0, 0, 320, 320), rows: number[] = [];
+        let ink = 0;
+        for (let i = 3; i < data.length; i += 4) if (data[i]! > 127) { ink++; rows.push(Math.floor(i / 1280)); }
+        return { ink, height: rows.at(-1)! - rows[0]! + 1 };
+      }));
+      assert.ok(Math.abs(blank!.height / own!.height - 1) < .02, `${kind}: as tall, ${blank!.height} and ${own!.height}px`);
+      assert.ok(Math.abs(blank!.ink / own!.ink - 1) < .1, `${kind}: as heavy, ${blank!.ink} and ${own!.ink}px`);
       await page.close();
     }
   } finally { await browser.close(); }

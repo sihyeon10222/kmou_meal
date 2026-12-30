@@ -5,5 +5,5 @@
     "lib": ["ES2023", "DOM", "DOM.Iterable"],
     "tsBuildInfoFile": "../node_modules/.cache/tsc/browser.tsbuildinfo"
   },
-  "include": ["../src/templates", "../src/domain", "../src/bot", "../src/clients/telegram", "../src/clients/github/actions.ts", "../src/clients/supabase/spend.ts"]
+  "include": ["../src/templates", "../src/domain", "../src/bot", "../src/clients/telegram", "../src/clients/github/actions.ts", "../src/clients/google/picture-models.ts", "../src/clients/supabase/spend.ts"]
 }

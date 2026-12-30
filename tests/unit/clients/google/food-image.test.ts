@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createGeminiFoodImage, geminiConfig, GeminiCreditError, GeminiImageError, GeminiSpendCapError, GEMINI_IMAGE_MODEL, usageCost } from '../../../../src/clients/google/food-image.js';
+import { createGeminiFoodImage, geminiConfig, GeminiCreditError, GeminiImageError, GeminiSpendCapError, usageCost } from '../../../../src/clients/google/food-image.js';
 
 const KEY = 'test-gemini-key';
 const picture = (usage: object) => ({
@@ -11,7 +11,7 @@ const picture = (usage: object) => ({
 test('a 1K picture with minimal thinking is requested and its cost computed from the reported tokens', async () => {
   const bodies: Record<string, unknown>[] = [];
   const client = createGeminiFoodImage({ apiKey: KEY }, async (url, init) => {
-    assert.equal(String(url), `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_IMAGE_MODEL}:generateContent`);
+    assert.equal(String(url), `https://generativelanguage.googleapis.com/v1beta/models/gemini-nano-banana-3:generateContent`);
     assert.equal((init!.headers as Record<string, string>)['x-goog-api-key'], KEY);
     bodies.push(JSON.parse(String(init!.body)) as Record<string, unknown>);
     return Response.json(picture({ promptTokenCount: 200, candidatesTokenCount: 1120, thoughtsTokenCount: 400, candidatesTokensDetails: [{ modality: 'IMAGE', tokenCount: 1120 }] }));
@@ -47,6 +47,19 @@ test('an unsupported thinking setting is dropped once; the spend cap and other f
   await assert.rejects(broken.draw('x'), (error: Error) => error instanceof GeminiImageError && !error.message.includes(KEY) && error.message.includes('[REDACTED]'));
   const empty = createGeminiFoodImage({ apiKey: KEY }, async () => Response.json({ candidates: [{ finishReason: 'SAFETY', content: { parts: [] } }] }));
   await assert.rejects(empty.draw('x'), /SAFETY/);
+});
+
+test('another model is asked by its name and paid at the price of the one that answered', async () => {
+  const rates = { input: 0, text: 0, image: 100 }, asked: (string | undefined)[] = [];
+  const model = { id: 'gemini-nano-banana-4', rates: async (answered?: string) => { asked.push(answered); return rates; } };
+  const client = createGeminiFoodImage({ apiKey: KEY, model }, async url => {
+    assert.match(String(url), /\/models\/gemini-nano-banana-4:generateContent$/);
+    return Response.json({ ...picture({ candidatesTokenCount: 1000, candidatesTokensDetails: [{ modality: 'IMAGE', tokenCount: 1000 }] }), modelVersion: 'gemini-nano-banana-5' });
+  });
+  assert.equal((await client.draw('x')).cost, 0.1);
+  assert.deepEqual(asked, ['gemini-nano-banana-5']);
+  const gone = createGeminiFoodImage({ apiKey: KEY, model }, async () => Response.json({ error: { message: 'models/gemini-nano-banana-4 is not found for API version v1beta' } }, { status: 404 }));
+  await assert.rejects(gone.draw('x'), /HTTP 404, gemini-nano-banana-4\)/);
 });
 
 test('the key is optional configuration', () => {

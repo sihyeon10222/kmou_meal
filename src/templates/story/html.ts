@@ -1,5 +1,5 @@
 import { escapeHtml } from '../common/escape-html.js';
-import { pageFontCss } from '../common/fallback-font.js';
+import { markBlankSyllables, pageFontCss } from '../common/fallback-font.js';
 import { extendedLabel, restaurantLine } from '../common/meal-label.js';
 import { waveSvg } from '../common/wave.js';
 import { englishWeekday, shortDate } from '../../domain/dates.js';
@@ -28,11 +28,11 @@ export function buildStoryHtml(data: StoryRenderData, assets: StoryTemplateAsset
     DATE: escapeHtml(`${shortDate(request.targetDate)}(${englishWeekday(request.targetDate)})`),
     TITLE: RESTAURANT_NAMES[request.restaurant],
     INFO: restaurantLine(info),
-    SECTIONS: sections.map(section => {
+    SECTIONS: markBlankSyllables(sections.map(section => {
       const label = (plain: string) => extendedLabel(plain, info?.sections[section.key]);
       return closure !== undefined ? sectionHtml({ ...section, items: [] }, closure, label)
         : sectionHtml(section, unserved?.includes(section.key) ? UNSERVED_MENU_NOTICE : emptyMenuNotice(sections), label);
-    }).join(''),
+    }).join('')),
   };
   const replacements: Record<string, string> = {
     ...text,

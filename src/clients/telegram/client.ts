@@ -58,10 +58,13 @@ export class TelegramClient {
     await this.call('answerCallbackQuery', { callback_query_id: callback, ...(text ? { text: clip(text, 200), show_alert: alert } : {}) });
   }
 
-  /** Sends images as files, which Telegram keeps at their original quality. The caption goes with the first one. */
+  /**
+   * Sends images as files, which Telegram keeps at their original quality. It shows a caption right under the file
+   * that carries it, so the last one does: on any other the text would stand between the images.
+   */
   async sendFiles(chat: number, files: readonly Attachment[], caption: string): Promise<void> {
     for (let start = 0; start < files.length; start += 10) {
-      const group = files.slice(start, start + 10), text = start === 0 ? clip(caption, MAX_CAPTION) : '';
+      const group = files.slice(start, start + 10), text = start + 10 >= files.length ? clip(caption, MAX_CAPTION) : '';
       const form = new FormData();
       form.set('chat_id', String(chat));
       const blob = (file: Attachment) => new Blob([file.bytes], { type: 'image/jpeg' });
@@ -71,7 +74,7 @@ export class TelegramClient {
         await this.call('sendDocument', form);
         continue;
       }
-      form.set('media', JSON.stringify(group.map((_, index) => ({ type: 'document', media: `attach://file${index}`, ...(index === 0 && text ? { caption: text } : {}) }))));
+      form.set('media', JSON.stringify(group.map((_, index) => ({ type: 'document', media: `attach://file${index}`, ...(index === group.length - 1 && text ? { caption: text } : {}) }))));
       group.forEach((file, index) => form.set(`file${index}`, blob(file), file.name));
       await this.call('sendMediaGroup', form);
     }

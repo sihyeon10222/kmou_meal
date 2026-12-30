@@ -43,3 +43,10 @@ test('the Actions summary lists the meals shown without a picture', () => {
   assert.match(summary, /applied \(보관함 1, 그림 없음 1\)/);
   assert.match(summary, /보관함에 그림이 없는 끼니\*\*\n- 2026-12-10 today_badaro_full 아침: 밥버거, 소시지 \(not-in-library\)/);
 });
+
+test('the Actions summary lists the cells taken for something other than food', () => {
+  const art = { status: 'applied' as const, selectionCalls: 0, imageCalls: 0, cacheHits: 0, selected: [], notFood: [{ meal: 'dinner' as const, items: ['개척한마당'] }] };
+  const summary = storySummary([{ mode: 'today_badaro_full', targetDate: '2026-12-10', status: 'published', mediaId: 'm1', art }]);
+  assert.match(summary, /음식이 아니라고 보고 그림을 넣지 않은 이름\*\*\n- 2026-12-10 today_badaro_full 저녁: 개척한마당/);
+  assert.doesNotMatch(summary, /그림 없음|보관함에 그림이 없는/, 'it is no gap in the library');
+});

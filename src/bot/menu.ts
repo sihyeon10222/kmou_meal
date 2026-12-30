@@ -1,10 +1,12 @@
 import type { Button, Screen } from '../clients/telegram/client.js';
 import { addDays, seoulDate } from '../domain/dates.js';
-import { AUTO_RELOAD, parseWon, picturesFor, PICTURE_USD, toUsd, toWon, wonText, type CreditReading } from '../domain/drawing-cost.js';
+import { AUTO_RELOAD, parseWon, picturesFor, toUsd, toWon, wonText, type CreditReading } from '../domain/drawing-cost.js';
+import { picturePrice } from '../domain/picture-model.js';
 import { RESTAURANT_NAMES } from '../domain/restaurants.js';
 import { automaticWeek, dayLabel, nextRun, nextWeeklyPost, normalizeResumeDate, postedWeek, weekLabel, type Run } from '../domain/schedule.js';
 import { DEFAULT_SETTINGS, MAX_MONTHLY_BUDGET, serializeSettings, SETTINGS_RESTAURANTS, type Feed, type HourMeal, type MealHours, type Settings, type Weekday } from '../domain/settings.js';
 import type { Restaurant } from '../domain/story.js';
+import { modelScreen, priceText, type ModelList } from './model.js';
 
 /**
  * The bot's screens and what their buttons mean. A button carries the value it sets (`s:story:0`), never "toggle",
@@ -59,50 +61,53 @@ export const SWITCHES: Readonly<Record<string, Switch>> = {
 };
 
 const FOOD: Record<Settings['art']['food'], string> = { generate: '새로 그리기', library: '보관함만', off: '끄기' };
+const SIDES: Record<Settings['art']['sides'], string> = { 0: '사이드 없음', 1: '1개까지', 2: '2개까지' };
 const NOTIFY: Record<Settings['notify'], string> = { off: '끄기', failures: '문제만', all: '모두' };
 /** Monthly budgets offered as buttons, in won; any other amount is typed. */
 export const BUDGETS = [1_500, 3_000, 5_000, 10_000];
 const MIN_BUDGET = 100, MAX_BUDGET = toWon(MAX_MONTHLY_BUDGET), MAX_CREDIT = 5_000_000;
 
 /**
- * The month's drawing budget and what it has paid for so far, in USD, and the prepaid credit in won. A part is missing
- * when it could not be read; `credit` is null until the operator tells the balance once.
+ * The month's drawing budget and what it has paid for so far, in USD, the prepaid credit in won, and the models with
+ * their prices. A part is missing when it could not be read; `credit` is null until the operator tells the balance once.
  */
-export interface Spending { budget?: number; spent?: { usd: number; images: number }; credit?: { left: number; reading: CreditReading } | null }
+export interface Spending { list?: ModelList | undefined; budget?: number; spent?: { usd: number; images: number }; credit?: { left: number; reading: CreditReading } | null }
 const UNREAD = '확인하지 못했습니다';
-const about = (won: number) => `약 ${picturesFor(won)}장`;
+const about = (won: number, { art }: Settings, { list }: Spending) => `약 ${picturesFor(won, picturePrice(art.model, list?.models).usd)}장`;
 const budgetText = ({ budget }: Spending) => budget === undefined ? UNREAD : wonText(toWon(budget));
 function spentText({ budget, spent }: Spending): string {
   if (!spent) return `이번 달 쓴 돈: ${UNREAD}`;
   const left = budget === undefined ? '' : `, 남은 예산 ${wonText(Math.max(0, toWon(budget) - toWon(spent.usd)))}`;
   return `이번 달 쓴 돈: ${wonText(toWon(spent.usd))} (${spent.images}장, 부가세 포함)${left}`;
 }
-function creditText({ credit }: Spending): { line: string; note?: string } {
+function creditText(settings: Settings, spending: Spending): { line: string; note?: string } {
+  const { credit } = spending;
   if (credit === undefined) return { line: `API 잔고: ${UNREAD}` };
   if (credit === null) return { line: 'API 잔고: 아직 모릅니다', note: "AI Studio에 보이는 잔고를 '잔고 맞추기'로 한 번 알려 주시면, 그 뒤로는 그린 만큼 빼서 보여 드립니다." };
   const { left, reading } = credit;
-  return { line: `API 잔고: 약 ${wonText(left)} (${about(left)})`,
+  return { line: `API 잔고: 약 ${wonText(left)} (${about(left, settings, spending)})`,
     note: `잔고는 ${dayLabel(reading.on)}에 확인한 ${wonText(reading.won)}에서 그 뒤에 그린 그림값을 뺀 계산값입니다. ${wonText(AUTO_RELOAD.below)} 아래로 내려가면 AI Studio가 ${wonText(AUTO_RELOAD.add)}을 자동 충전합니다. 실제와 다르면 '잔고 맞추기'로 고칩니다.` };
 }
 /** Google shows the prepaid credit, and lets the project's own monthly limit be changed, only on these pages. */
 const CREDIT_PAGE = 'https://aistudio.google.com/billing', LIMIT_PAGE = 'https://aistudio.google.com/spend';
 
 function artScreen(settings: Settings, spending: Spending): Screen {
-  const { line, note } = creditText(spending);
+  const { line, note } = creditText(settings, spending), { model } = settings.art;
   return {
-    text: [`그림\n\n새로 그리기는 보관함에 없는 음식만 Gemini로 그리며, 한 장에 약 ${wonText(toWon(PICTURE_USD))}이 듭니다.`,
-      `${line}\n월 예산: ${budgetText(spending)}\n${spentText(spending)}`, ...(note ? [note] : []), APPLIES].join('\n\n'),
-    buttons: [choice('food', settings.art.food, FOOD), [toggle('mascot', settings)], [{ text: '월 예산 바꾸기', data: 'm:budget' }],
+    text: ['그림\n\n새로 그리기는 보관함에 없는 음식만 Gemini로 그립니다.',
+      '사이드는 메인 메뉴 옆에 함께 놓는 다음 순위 메뉴입니다. 보관함 그림만 써서 돈이 들지 않습니다. 학식은 정식과 분식에만 두 메뉴를 같은 크기로 놓습니다.',
+      `그림 모델: ${model} (${priceText(model, spending.list)})\n${line}\n월 예산: ${budgetText(spending)}\n${spentText(spending)}`, ...(note ? [note] : []), APPLIES].join('\n\n'),
+    buttons: [choice('food', settings.art.food, FOOD), choice('sides', settings.art.sides, SIDES), [toggle('mascot', settings)], [{ text: '그림 모델 바꾸기', data: 'm:model' }, { text: '월 예산 바꾸기', data: 'm:budget' }],
       [{ text: '잔고 맞추기', data: `e:${CREDIT_FIELD}` }, { text: 'AI Studio 잔고 보기', url: CREDIT_PAGE }], back],
   };
 }
 /** Says what the amount means before it offers any: a bare price on a button reads like something to buy. */
-function budgetScreen(spending: Spending): Screen {
+function budgetScreen(settings: Settings, spending: Spending): Screen {
   const now = spending.budget === undefined ? undefined : toWon(spending.budget);
-  const offer = (won: number): Button => ({ text: `${won === now ? '🔘' : '⚪️'} ${wonText(won)} (${about(won)})`, data: `c:limit:${won}` });
+  const offer = (won: number): Button => ({ text: `${won === now ? '🔘' : '⚪️'} ${wonText(won)} (${about(won, settings, spending)})`, data: `c:limit:${won}` });
   return {
     text: ['월 예산', '한 달 동안 새 그림을 그리는 데 쓸 수 있는 최대 금액입니다. 누른다고 결제되거나 충전되지 않습니다. 다 쓰면 다음 달까지 새 메뉴는 그림 없이 나갑니다.',
-      `지금 월 예산: ${budgetText(spending)}${now === undefined ? '' : ` (${about(now)})`}\n${spentText(spending)}`,
+      `지금 월 예산: ${budgetText(spending)}${now === undefined ? '' : ` (${about(now, settings, spending)})`}\n${spentText(spending)}`,
       'AI Studio에도 월 지출 한도(부가세 제외)가 따로 있어, 둘 중 낮은 쪽에서 멈춥니다. 예산을 그보다 크게 잡으려면 AI Studio 한도도 올려야 합니다.', APPLIES].join('\n\n'),
     buttons: [BUDGETS.slice(0, 2).map(offer), BUDGETS.slice(2).map(offer), [{ text: '금액 직접 입력', data: `e:${BUDGET_FIELD}` }, { text: 'AI Studio 한도 보기', url: LIMIT_PAGE }],
       [{ text: '← 그림', data: 'm:art' }]],
@@ -115,8 +120,8 @@ const toggle = (key: string, settings: Settings): Button => {
   const item = SWITCHES[key]!, on = item.get(settings);
   return { text: `${on ? '✅' : '⬜️'} ${item.label}`, data: `s:${key}:${on ? 0 : 1}` };
 };
-const choice = <T extends string>(key: string, current: T, options: Record<T, string>): Button[] =>
-  (Object.entries(options) as [T, string][]).map(([value, label]) => ({ text: `${value === current ? '🔘' : '⚪️'} ${label}`, data: `c:${key}:${value}` }));
+const choice = <T extends string | number>(key: string, current: T, options: Record<T, string>): Button[] =>
+  (Object.entries(options) as [string, string][]).map(([value, label]) => ({ text: `${value === String(current) ? '🔘' : '⚪️'} ${label}`, data: `c:${key}:${value}` }));
 
 /** Days since the pause began, counted in Korea; undefined when it was switched off by hand without a date. */
 const pausedDays = ({ posting: { pausedOn } }: Settings, today: string) =>
@@ -157,7 +162,7 @@ export function homeScreen(settings: Settings, now: Date): Screen {
       posting.enabled ? '자동 게시: 켜짐' : pausedText(settings, seoulDate(now)),
       `Story ${mark(posting.story)}, 주간 피드 ${mark(posting.weekly)}, 방학 게시 ${mark(posting.vacation)}`,
       ...(off.length ? [`꺼 둔 식당: ${off.join(', ')}`] : []),
-      `음식 그림: ${FOOD[art.food]}, 해양이 ${mark(art.mascot)}`, '',
+      `음식 그림: ${FOOD[art.food]}${art.food === 'off' ? '' : `, 사이드 ${art.sides ? SIDES[art.sides] : '꺼짐'}`}, 해양이 ${mark(art.mascot)}`, '',
       `다음 Story: ${storyText(settings, now)}`, ...weeklyText(settings, now)].join('\n'),
     buttons: [
       // What decides over posts stands apart from the settings, and each of these is asked once more before it acts.
@@ -226,7 +231,8 @@ function changes(settings: Settings): string[] {
     ...differs(from => from.posting.weeklyDay, value => `주간 게시 요일: ${dayName(value)}`),
     ...differs(from => from.posting.weeklyWeek, value => `주간 게시 식단: ${value === 'auto' ? '자동' : WEEK_NAMES[value]}`),
     ...differs(from => from.thousandWon.restaurant, value => `천원의 아침밥 식당: ${RESTAURANT_NAMES[value]}`),
-    ...differs(from => from.art.food, value => `음식 그림: ${FOOD[value]}`), ...differs(from => from.art.monthlyBudget, value => `그림 월 예산: ${value === null ? '-' : wonText(toWon(value))}`),
+    ...differs(from => from.art.food, value => `음식 그림: ${FOOD[value]}`), ...differs(from => from.art.sides, value => `사이드 그림: ${SIDES[value]}`), ...differs(from => from.art.model, value => `그림 모델: ${value}`),
+    ...differs(from => from.art.monthlyBudget, value => `그림 월 예산: ${value === null ? '-' : wonText(toWon(value))}`),
     ...differs(from => from.notify, value => `알림: ${NOTIFY[value]}`),
     ...SETTINGS_RESTAURANTS.flatMap(restaurant => [
       ...differs(from => from.restaurants[restaurant].place, value => `${RESTAURANT_NAMES[restaurant]} 위치: ${value || '표시 안 함'}`),
@@ -323,7 +329,7 @@ function closedScreen(restaurant: Restaurant, settings: Settings): Screen {
 const asRestaurant = (value: string | undefined) => SETTINGS_RESTAURANTS.find(restaurant => restaurant === value);
 const asDay = (value: string | undefined) => (Object.keys(DAYS) as Day[]).find(day => day === value);
 
-/** The screen a `m:` button opens (`spending` is for the picture and budget screens only); anything unknown, such as a button of an older bot, opens the first one. */
+/** The screen a `m:` button opens (`spending` is for the picture screens only); anything unknown, such as a button of an older bot, opens the first one. */
 export function screen(name: string, settings: Settings, now: Date, spending: Spending = {}): Screen {
   const [kind, target, day] = name.split(':'), storyDays = WEEK.filter(([key]) => settings.posting.storyDays[key]).map(([, label]) => label);
   const restaurant = asRestaurant(target);
@@ -360,7 +366,8 @@ export function screen(name: string, settings: Settings, now: Date, spending: Sp
         [{ text: '← 표시', data: 'm:display' }]],
     };
     case 'art': return artScreen(settings, spending);
-    case 'budget': return budgetScreen(spending);
+    case 'budget': return budgetScreen(settings, spending);
+    case 'model': return modelScreen(settings.art.model, spending.list);
     case 'notify': return {
       text: '게시 실행이 끝나면 여기로 알림을 보냅니다.\n\n문제만: 실패했거나 직접 손볼 일이 생겼을 때 보냅니다. 돈을 내고 새 그림을 그린 날에는 소리 없이 비용을 알립니다.\n모두: 정상으로 끝난 실행도 소리 없이 알립니다.',
       buttons: [choice('notify', settings.notify, NOTIFY), back],
@@ -408,6 +415,7 @@ export function applyButton(data: string, current: Settings, today: string): { s
     return { settings, screen: 'weekday' };
   }
   if (key === 'food' && value in FOOD) { settings.art.food = value as Settings['art']['food']; return { settings, screen: 'art' }; }
+  if (key === 'sides' && value in SIDES) { settings.art.sides = Number(value) as Settings['art']['sides']; return { settings, screen: 'art' }; }
   if (key === 'notify' && value in NOTIFY) { settings.notify = value as Settings['notify']; return { settings, screen: 'notify' }; }
   if (key === 'limit' && BUDGETS.some(won => String(won) === value)) { settings.art.monthlyBudget = toUsd(Number(value)); return { settings, screen: 'budget' }; }
   const restaurant = asRestaurant(key.startsWith('vac-') ? key.slice(4) : value);

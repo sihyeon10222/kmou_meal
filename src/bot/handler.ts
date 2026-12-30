@@ -3,12 +3,14 @@ import type { Button, Screen, TelegramClient } from '../clients/telegram/client.
 import { addDays, isoWeek, mondayOf, seoulDate, weekdayName } from '../domain/dates.js';
 import { CREDIT_VARIABLE, creditLeft, monthsSince, parseCredit, toUsd, wonText, type CreditReading } from '../domain/drawing-cost.js';
 import { RESTAURANT_NAMES } from '../domain/restaurants.js';
+import { normalizeModel } from '../domain/picture-model.js';
 import { postButton, targetName, type PostRequest } from '../domain/post-request.js';
 import { dayLabel, normalizeResumeDate, targetsOn, weekLabel } from '../domain/schedule.js';
 import { asOf, BUDGET_VARIABLE, drawingBudget, normalizeHours, normalizePlace, parseSettings, serializeSettings, type Settings } from '../domain/settings.js';
 import type { Restaurant } from '../domain/story.js';
 import { WEEKLY_KINDS } from '../domain/weekly.js';
 import { amountQuestion, applyButton, asAmountField, fieldCode, isTest, parseField, question, readAmount, restoreDefaults, RESUME_FIELD, resumeQuestion, screen, testScreen, weeklyText, type Spending } from './menu.js';
+import { chosenModel, confirmScreen, MODEL_FIELD, modelQuestion, type ModelList } from './model.js';
 import { pickScreen, postedRestaurants, pressPost } from './post.js';
 
 const VARIABLE = 'KMOU_SETTINGS';
@@ -36,6 +38,8 @@ export interface BotOptions {
   repo: string;
   /** What a month's pictures cost; without it the picture screen says that it does not know. */
   spend?: (month: string) => Promise<{ usd: number; images: number }>;
+  /** The models that draw pictures and their prices, as Google's pages have them now. */
+  models?: () => Promise<ModelList>;
   /** What the public records say about one restaurant's week. */
   weeklyPost?: (week: string, restaurant: string) => Promise<{ publishedAt?: string; replaced: number; locked: boolean }>;
   /** Lets the nightly check of the schedule in, and only that. Unset, there is no such check. */
@@ -61,7 +65,7 @@ const describe = (error: unknown) => error instanceof Error ? error.message : '�
 class BrokenSettings extends Error {}
 
 /** The webhook: `POST` for Telegram's updates, `GET` for the Daily run's check of the bot and its token and, with its own secret, the check of the schedule. */
-export function createBot({ telegram, github, webhookSecret, owner, repo, spend, weeklyPost, watchSecret = '', now = () => new Date(), sleep = ms => new Promise(resolve => { setTimeout(resolve, ms); }) }: BotOptions): (request: Request) => Promise<Response> {
+export function createBot({ telegram, github, webhookSecret, owner, repo, spend, models, weeklyPost, watchSecret = '', now = () => new Date(), sleep = ms => new Promise(resolve => { setTimeout(resolve, ms); }) }: BotOptions): (request: Request) => Promise<Response> {
   const today = () => seoulDate(now());
 
   const readSettings = async (): Promise<Settings> => {
@@ -78,16 +82,30 @@ export function createBot({ telegram, github, webhookSecret, owner, repo, spend,
     const months = await Promise.all(monthsSince(reading, today()).map(month => spend(month)));
     return { left: creditLeft(reading, months.map(({ usd }) => usd)), reading };
   }
+  const modelList = async (): Promise<ModelList | undefined> => models?.().catch(() => undefined);
+  const monthlyBudget = async (settings: Settings): Promise<number | undefined> =>
+    settings.art.monthlyBudget ?? github.readVariable(BUDGET_VARIABLE).then(value => drawingBudget(settings, value), () => undefined);
   /** A figure that cannot be read says so on its line; the switches beside it still work. */
   async function spending(settings: Settings): Promise<Spending> {
-    const [budget, spent, left] = await Promise.all([
-      settings.art.monthlyBudget ?? github.readVariable(BUDGET_VARIABLE).then(value => drawingBudget(settings, value), () => undefined),
+    const [list, budget, spent, left] = await Promise.all([
+      modelList(),
+      monthlyBudget(settings),
       spend?.(today().slice(0, 7)).catch(() => undefined),
       credit().catch(() => undefined),
     ]);
-    return { ...(budget === undefined ? {} : { budget }), ...(spent ? { spent } : {}), ...(left === undefined ? {} : { credit: left }) };
+    return { list, ...(budget === undefined ? {} : { budget }), ...(spent ? { spent } : {}), ...(left === undefined ? {} : { credit: left }) };
   }
-  const show = async (name: string, settings: Settings): Promise<Screen> => screen(name, settings, now(), name === 'art' || name === 'budget' ? await spending(settings) : undefined);
+  const show = async (name: string, settings: Settings): Promise<Screen> => screen(name, settings, now(),
+    name === 'art' || name === 'budget' ? await spending(settings) : name === 'model' ? { list: await modelList() } : undefined);
+
+  /** The question before another model is saved, or why the name will not do. */
+  async function askModel(name: string, settings: Settings): Promise<{ id: string; screen: Screen } | { refused: string }> {
+    const [list, budget] = await Promise.all([modelList(), monthlyBudget(settings)]), id = normalizeModel(name);
+    const chosen = id === undefined ? { refused: '모델명은 영문, 숫자, 하이픈(-), 점(.)으로 적어 주세요.' } : chosenModel(id, list);
+    if ('refused' in chosen) return chosen;
+    if (chosen.id === settings.art.model) return { refused: `지금 쓰는 모델입니다: ${chosen.id}` };
+    return { id: chosen.id, screen: confirmScreen(chosen.id, settings.art.model, list, budget) };
+  }
 
   /**
    * Every other check rides on a run, so none of them notices that runs stopped starting: cron-job.org is down or its
@@ -238,6 +256,21 @@ export function createBot({ telegram, github, webhookSecret, owner, repo, spend,
       await telegram.ask(chat, text, placeholder);
       return {};
     }
+    const model = /^([cx]):model:(.+)$/.exec(data);
+    if (model) {
+      // Asked again before saving: an old message may offer what Google has taken off its list since.
+      const asked = await askModel(model[2]!, settings);
+      if ('refused' in asked) return { screen: await show('model', settings), note: asked.refused, alert: true };
+      if (model[1] === 'c') return { screen: asked.screen };
+      settings.art.model = asked.id;
+      await save(settings);
+      return { screen: await show('art', settings), note: '저장했습니다' };
+    }
+    if (data === `e:${MODEL_FIELD}`) {
+      const { text, placeholder } = modelQuestion(settings.art.model);
+      await telegram.ask(chat, text, placeholder);
+      return {};
+    }
     const amount = data.startsWith('e:') ? asAmountField(data.slice(2)) : undefined;
     if (amount) {
       const { text, placeholder } = amountQuestion(amount);
@@ -275,6 +308,12 @@ export function createBot({ telegram, github, webhookSecret, owner, repo, spend,
       await save(settings);
       const { text: shown, buttons } = screen('pause', settings, now());
       return telegram.send(chat, `저장했습니다: ${dayLabel(date)}\n\n${shown}`, buttons);
+    }
+    if (code === MODEL_FIELD && !text.startsWith('/')) {
+      const asked = await askModel(text, settings);
+      if ('screen' in asked) return telegram.send(chat, asked.screen.text, asked.screen.buttons);
+      const { text: again, placeholder } = modelQuestion(settings.art.model);
+      return telegram.ask(chat, `${asked.refused}\n\n${again}`, placeholder);
     }
     const amount = asAmountField(code);
     if (amount && !text.startsWith('/')) {

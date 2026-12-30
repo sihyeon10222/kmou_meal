@@ -136,11 +136,11 @@ test('the blank-menu watch judges the restaurants that are switched on', async (
 
 test('art follows the settings only when the run leaves it to them, and a preview never draws', () => {
   const settings = edited(({ art }) => { art.food = 'off'; });
-  assert.deepEqual(storyArtwork('auto', DEFAULT_SETTINGS, false), { mode: 'generate', food: true, mascots: true });
-  assert.deepEqual(storyArtwork('auto', DEFAULT_SETTINGS, true), { mode: 'library', food: true, mascots: true });
-  assert.deepEqual(storyArtwork('auto', settings, false), { mode: 'library', food: false, mascots: true });
+  assert.deepEqual(storyArtwork('auto', DEFAULT_SETTINGS, false), { mode: 'generate', food: true, sides: 2, mascots: true });
+  assert.deepEqual(storyArtwork('auto', DEFAULT_SETTINGS, true), { mode: 'library', food: true, sides: 2, mascots: true });
+  assert.deepEqual(storyArtwork('auto', settings, false), { mode: 'library', food: false, sides: 2, mascots: true });
   assert.deepEqual(storyArtwork('auto', edited(({ art }) => { art.food = 'off'; art.mascot = false; }), false), { mode: 'off' });
-  assert.deepEqual(storyArtwork('auto', edited(({ art }) => { art.food = 'library'; art.mascot = false; }), false), { mode: 'library', food: true, mascots: false });
+  assert.deepEqual(storyArtwork('auto', edited(({ art }) => { art.food = 'library'; art.mascot = false; }), false), { mode: 'library', food: true, sides: 2, mascots: false });
   assert.deepEqual(storyArtwork('generate', settings, false), { mode: 'generate' }, 'a chosen input wins');
   assert.deepEqual(storyArtwork(undefined, DEFAULT_SETTINGS, false), { mode: 'library' }, 'a local run without a choice never pays');
 });

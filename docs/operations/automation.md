@@ -37,7 +37,9 @@ Story와 게시물은 독립적으로 실행됩니다. 주말 대상 학식·교
 | `display.changedDots`, `display.completion` | `true` | 주간 이미지의 변경 메뉴 점, 식당 이름 아래의 완성·미완성 기호 |
 | `thousandWon.restaurant`, `thousandWon.vacation` | `teacher`, `true` | 천원의 아침밥을 파는 식당, 방학에도 표시 |
 | `art.food` | `generate` | 음식 그림. `generate` 새로 그리기, `library` 보관함만, `off` 끄기 |
+| `art.sides` | `2` | 메인 메뉴 옆에 함께 놓는 [사이드](../architecture/story-art.md#사이드) 수. `0`, `1`, `2`. 새로 그리지 않아 비용이 들지 않습니다 |
 | `art.mascot` | `true` | 해양이 |
+| `art.model` | `gemini-nano-banana-3` | 새 그림을 그리는 Gemini 모델의 API 이름([그림 모델](telegram.md#그림-모델)) |
 | `art.monthlyBudget` | `null` | Gemini 월 예산(USD, 0~20). 봇은 원화로 보여 주고 받습니다([그림 비용과 잔고](telegram.md#그림-비용과-잔고)). `null`이면 변수 `GEMINI_MONTHLY_BUDGET_USD` |
 | `notify` | `failures` | 텔레그램 실행 알림. `off`, `failures`(문제와 손볼 일, 유료 그림 비용), `all`. [받는 알림](telegram.md#받는-알림) |
 | `restaurants.<식당>.place` | — | 위치. 12자까지, 빈 문자열이면 숨김 |
@@ -114,8 +116,9 @@ https://api.github.com/repos/sihyeon10222/kmou_meal/actions/workflows/weekly.yml
 - **Dependabot auto-merge**: 분기마다(1·4·7·10월 1일) 열리는 Dependabot PR 하나(npm과 Actions를 `multi-ecosystem-groups`로 묶음)에 자동 병합을 켭니다. main 브랜치 보호가 `validate` 검사(Validate KMOU)를 필수로 요구하므로 CI가 통과해야 병합됩니다. npm은 minor·patch만 열리고(major는 `dependabot.yml`에서 제외), Actions는 major도 병합합니다. npm major 보안 업데이트만 자동 병합하지 않고 남깁니다. 저장소 관리자의 main 직접 푸시는 보호 규칙을 우회합니다. 자동 병합 커밋은 `GITHUB_TOKEN`으로 만들어져 push CI가 돌지 않으므로, 다음 게시 실행의 사전 검증이 `typecheck → lint → test`를 직접 실행합니다. 자동 병합에는 검토가 없으므로 `cooldown`으로 공개 14일이 지난 버전만 받습니다.
 - **조용한 고장 감시**: 실제 Daily 실행은 방학에도 끝날 때 다음을 확인하고, 문제가 있으면 GitHub 이슈 댓글로 운영자를 멘션하고 같은 내용을 [텔레그램](telegram.md#받는-알림)으로도 보냅니다. 실행 결과(성공·실패)는 바꾸지 않습니다.
   - **빈 식단**: 학기 중 공휴일이 아닌 평일에 한 식당의 하루 식단이 통째로 비었고, 그 앞의 같은 조건 이틀도 비어 있으면 `KMOU 빈 식단 알림`에 남깁니다(식당별 주 1회). 앞선 이틀은 학교에 다시 조회해, 내일 식단이 아직 올라오지 않은 평소 상황과 구분합니다. 학교가 필드 이름이나 날짜 형식을 바꿔 응답이 `식단 없음`으로 읽히면 실패 없이 `학교 업데이트 전` Story만 나가므로, 이 알림이 유일한 신호입니다. 방학에는 닫은 식당이 비어 있는 것이 정상이므로, 방학 평일 사흘 연속 **게시하는(켜 둔) 식당이 모두** 비었을 때만 남깁니다(주 1회). 한두 식당만 켜 두면 평범한 방학 휴무에도 알림이 올 수 있습니다.
-  - **음식 그림 AI**: 메뉴를 고르는 Workers AI나 그림을 그리는 Gemini가 실패해 그림이 빠지면 `KMOU 음식 그림 오류 알림`에 Story·오류와 바꿔야 할 Secret을 남깁니다(인증 거절·설정 누락·그 밖의 오류별 주 1회). Story는 그림 없이 정상 게시되고 실행도 성공으로 끝납니다.
+  - **음식 그림 AI**: 메뉴를 고르는 Workers AI나 그림을 그리는 Gemini가 실패해 그림이 빠지면 `KMOU 음식 그림 오류 알림`에 Story·오류와 바꿔야 할 Secret이나 모델을 남깁니다(인증 거절·모델 거절·설정 누락·그 밖의 오류별 주 1회). Story는 그림 없이 정상 게시되고 실행도 성공으로 끝납니다.
   - **텔레그램 봇**: 봇이 응답하지 않거나 봇의 GitHub 토큰이 거절되면 `KMOU 텔레그램 봇 알림`에 남깁니다(주 1회). [텔레그램 봇](telegram.md)을 설정하지 않았으면 확인하지 않습니다.
+  - **그림 모델**: Google 문서에서 새 그림 모델이나 지금 쓰는 모델의 종료 발표를 찾으면 `KMOU 그림 모델 알림`에 남깁니다(소식별 한 번, 종료는 14일 전에 한 번 더). 문서의 형식이 바뀌어 읽지 못하면 그것도 월 1회 알립니다. 모델은 저절로 바꾸지 않습니다([그림 모델](telegram.md#그림-모델)).
   - **의존성 업데이트**: Dependabot PR이 7일 넘게 열려 있거나(CI 실패 등. 90일이 지나면 GitHub가 Dependabot을 일시중지합니다) 마지막 병합이 200일을 넘으면(`dependabot.yml` 오류, 일시중지, 자동 병합 해제) `KMOU 의존성 업데이트 알림`에 남깁니다(문제별 월 1회).
   - **예약 실행**: 실행이 아예 시작되지 않으면 위의 점검도 돌지 않으므로, Supabase의 `pg_cron`이 매일 22:30에 텔레그램 봇을 불러 확인합니다. 따로 켜야 합니다. ([예약 실행 확인](telegram.md#예약-실행-확인))
 - 게시 workflow(Daily·Weekly)는 공용 액션 `.github/actions/verify-commit`으로 사전 검증을 처리합니다. 실행 커밋에 성공한 Validate KMOU 기록이 있으면 검증을 생략하고, 기록이 없거나(다른 브랜치, CI 진행 중·실패) 조회에 실패하면 `typecheck → lint → test`를 실행한 뒤 게시합니다. 게시는 `tsx`로 `src`를 직접 실행하므로 게시 workflow에서는 build를 하지 않습니다.

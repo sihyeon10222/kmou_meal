@@ -18,7 +18,7 @@ export function storySummary(results: RunResult[], painter?: PainterSummary, set
     // Dishes the library lacked are the next pictures to make.
     const drawn = art?.selected?.filter(dish => dish.source === 'generated').map(dish => dish.item) ?? [];
     const stocked = art?.selected?.filter(dish => dish.source?.startsWith('library:')).length ?? 0;
-    const lacking = art?.missing?.length ?? 0;
+    const lacking = art?.missing?.filter(dish => !dish.standIn).length ?? 0;
     const sources = art?.status === 'applied' && stocked + drawn.length + lacking
       ? ` (보관함 ${stocked}${drawn.length ? `, 새로 그림: ${drawn.join(', ')}` : ''}${lacking ? `, 그림 없음 ${lacking}` : ''})` : '';
     const artDetail = art ? `${art.status}${art.reason ? `: ${art.reason}` : ''}${sources}` : '-';
@@ -36,10 +36,14 @@ export function storySummary(results: RunResult[], painter?: PainterSummary, set
   if (results.some(result => result.art?.status === 'failed')) {
     lines.push('', '**음식 그림 실패**: 기본 식단 Story를 사용했습니다. 게시 성공 항목의 이미 올라간 Story는 다시 실행해도 건너뜁니다.');
   }
-  // These meals showed the mascot instead of a dish: the next pictures to add to the library.
+  // These meals showed the mascot, or a lesser dish, instead of their main dish: the next pictures to add to the library.
   const missing = results.flatMap(result => (result.art?.missing ?? [])
-    .map(dish => `- ${cell(result.targetDate)} ${cell(result.mode)} ${MEALS[dish.meal] ?? dish.meal}: ${cell(dish.items.join(', '))} (${dish.reason})`));
+    .map(dish => `- ${cell(result.targetDate)} ${cell(result.mode)} ${MEALS[dish.meal] ?? dish.meal}: ${cell(dish.items.join(', '))} (${dish.reason}${dish.standIn ? `, 대신 ${cell(dish.standIn)}` : ''})`));
   if (missing.length) lines.push('', '**보관함에 그림이 없는 끼니**', ...missing);
+  // The two models can still be wrong about a name, so the operator sees what was decided.
+  const events = results.flatMap(result => (result.art?.notFood ?? [])
+    .map(({ meal, items }) => `- ${cell(result.targetDate)} ${cell(result.mode)} ${MEALS[meal] ?? meal}: ${cell(items.join(', '))}`));
+  if (events.length) lines.push('', '**음식이 아니라고 보고 그림을 넣지 않은 이름**', ...events);
   if (painter) lines.push('', paintingLine(painter));
   lines.push('', '다시 실행하면 아직 올라가지 않은 Story만 올립니다. 올라간 것도 다시 올리려면 `force`를 켭니다.',
     'publish 단계에서 응답이 유실된 경우에는 기록에 성공으로 남지 않으므로, 재실행 전에 계정과 게시 영수증을 먼저 확인하세요.', '');

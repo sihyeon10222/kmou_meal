@@ -12,6 +12,7 @@ import { artMode } from '../../domain/art.js';
 import { createStoryArt, type StoryArtOptions, type StoryArtReport } from '../../renderer/art/decorate.js';
 import { bundledFoodLibrary, extendFoodLibrary, type FoodLibrary } from '../../renderer/art/food-library.js';
 import { createGeminiFoodImage, geminiConfig } from '../../clients/google/food-image.js';
+import { fetchModelGuide, type ModelGuide } from '../../clients/google/picture-models.js';
 import { createFoodPictureStore } from '../../clients/supabase/food-store.js';
 import { storageConfig } from '../../config/publishing.js';
 import { safeError } from '../../utils/safe-error.js';
@@ -23,9 +24,11 @@ import { holidaysFor, type HolidayLookup } from '../holidays.js';
 import { notifyDependencyUpdates } from '../dependency-updates.js';
 import { pruneOldImages } from '../retention.js';
 import { seoulDate } from '../../domain/dates.js';
+import { picturePrice } from '../../domain/picture-model.js';
 import type { Upkeep } from '../../domain/publishing.js';
 import { BUDGET_VARIABLE, DEFAULT_SETTINGS, drawingBudget, serializeSettings, type Settings } from '../../domain/settings.js';
 import { watchPause } from '../pause.js';
+import { watchPictureModels } from '../picture-models.js';
 import { watchBot } from '../bot-watch.js';
 
 export async function executeStories({ mode, baseDate, preview, art, force = false, manual = false }: StoryOptions, settings: Settings = DEFAULT_SETTINGS) {
@@ -34,7 +37,9 @@ export async function executeStories({ mode, baseDate, preview, art, force = fal
   const getServices = createPublishingServices();
   const artReports = new Map<StoryMode, StoryArtReport>();
   const artwork = storyArtwork(art ?? process.env.STORY_ART_MODE, settings, preview);
-  const pictures = foodPictures(artwork.mode === 'generate', drawingBudget(settings, process.env[BUDGET_VARIABLE]));
+  let modelGuide: Promise<ModelGuide> | undefined;
+  const readModelGuide = () => modelGuide ??= fetchModelGuide();
+  const pictures = foodPictures(artwork.mode === 'generate', drawingBudget(settings, process.env[BUDGET_VARIABLE]), settings.art.model, readModelGuide);
   const renderer = createStoryRenderer({ art: createStoryArt({
     ...artwork, library: pictures.library, ...(pictures.painter ? { painter: pictures.painter } : {}),
   }), onArtReport: (data, report) => { artReports.set(data.request.mode, report); } });
@@ -83,15 +88,17 @@ export async function executeStories({ mode, baseDate, preview, art, force = fal
     watchArtFailures(results),
     prunePublishedImages(getServices),
     watchDependencyUpdates(),
+    watchPictureModels(settings, readModelGuide),
   ])).filter(line => line !== undefined);
   if (process.env.GITHUB_STEP_SUMMARY) {
     await appendFile(process.env.GITHUB_STEP_SUMMARY, storySummary(results, gemini, settings) + upkeep.map(({ line }) => `\n${line}\n`).join(''));
   }
   const spent = gemini && await watchPainting(gemini, preview);
-  const notices = [...upkeep, ...(spent ? [spent] : [])].filter(({ fresh }) => fresh).map(({ line }) => line);
+  const news = [...upkeep, ...(spent ? [spent] : [])].filter(({ fresh }) => fresh), notices = news.map(({ line }) => line);
+  const opens = news.find(({ opens }) => opens)?.opens;
   // The Telegram report reads the record after this process ends. The first copy stands if a check above never returns.
   if (notices.length) {
-    await writeFile(recordPath, JSON.stringify({ ...record, notices }, null, 2)).catch(error => {
+    await writeFile(recordPath, JSON.stringify({ ...record, notices, ...(opens ? { opens } : {}) }, null, 2)).catch(error => {
       console.warn(`텔레그램으로 보낼 알림을 기록하지 못했습니다: ${safeError(error)}`);
     });
   }
@@ -102,10 +109,10 @@ export async function executeStories({ mode, baseDate, preview, art, force = fal
  * The art a run uses. A workflow input or `--art` names a mode; `auto`, what scheduled runs pass, follows the
  * settings, except that a preview never draws: it would spend money on, and write to, what the next real run keeps.
  */
-export function storyArtwork(requested: string | undefined, { art }: Settings, preview: boolean): Pick<StoryArtOptions, 'mode' | 'food' | 'mascots'> {
+export function storyArtwork(requested: string | undefined, { art }: Settings, preview: boolean): Pick<StoryArtOptions, 'mode' | 'food' | 'sides' | 'mascots'> {
   if (requested !== 'auto') return { mode: artMode(requested, 'library') };
   if (art.food === 'off' && !art.mascot) return { mode: 'off' };
-  return { mode: art.food === 'generate' && !preview ? 'generate' : 'library', food: art.food !== 'off', mascots: art.mascot };
+  return { mode: art.food === 'generate' && !preview ? 'generate' : 'library', food: art.food !== 'off', sides: art.sides, mascots: art.mascot };
 }
 
 /** Reports a restaurant whose menu stays blank for days: those Stories publish fine, so nothing else would. */
@@ -137,7 +144,7 @@ async function watchArtFailures(results: readonly RunResult[]): Promise<Upkeep |
     console.warn(`음식 그림 오류 알림을 보내지 못했습니다: ${safeError(error)}`);
     return true;
   });
-  return { line, fresh };
+  return { line, fresh, ...(failures.some(({ kind }) => kind === 'gemini-model') ? { opens: 'model' as const } : {}) };
 }
 
 /** Reports Dependabot updates that stopped merging, which no failed run would ever show. */
@@ -188,7 +195,7 @@ const positive = (value: string | undefined, fallback: number) => {
  * The bundled library, plus the pictures earlier runs drew and kept in Supabase. With `generate`, a
  * Gemini API key and Supabase configured, a dish still missing is drawn once and kept for good.
  */
-function foodPictures(generate: boolean, monthlyBudget: number): { library: () => Promise<FoodLibrary>; painter?: RunPainter } {
+function foodPictures(generate: boolean, monthlyBudget: number, model: string, readGuide: () => Promise<ModelGuide>): { library: () => Promise<FoodLibrary>; painter?: RunPainter } {
   const storage = storageConfig();
   const store = storage && createFoodPictureStore(storage);
   let library: Promise<FoodLibrary> | undefined;
@@ -203,11 +210,20 @@ function foodPictures(generate: boolean, monthlyBudget: number): { library: () =
   });
   const gemini = generate ? geminiConfig() : undefined;
   if (!store || !gemini) return { library: load };
+  // Read only on a night that draws. A page that cannot be read leaves the prices the code knows.
+  const listed = () => readGuide().then(guide => guide.models, () => undefined);
   return {
     library: load,
-    painter: createFoodPainter(createGeminiFoodImage(gemini), store, {
+    painter: createFoodPainter(createGeminiFoodImage({ ...gemini, model: {
+      id: model,
+      async rates(answered) {
+        const models = await listed();
+        return picturePrice(models?.some(({ id }) => id === answered) ? answered! : model, models).rates;
+      },
+    } }), store, {
       perRun: positive(process.env.GEMINI_IMAGES_PER_RUN, Number.POSITIVE_INFINITY),
       monthlyBudget,
+      pictureUsd: async () => picturePrice(model, await listed()).usd,
     }),
   };
 }

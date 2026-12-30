@@ -56,10 +56,12 @@ test('a run that cannot tell whether it may post must fail', () => {
 
 test('a wrong decoration value costs only its default, and unknown keys from another version are ignored', () => {
   const { settings, warnings } = parseSettings(JSON.stringify({
-    future: 1, display: { hours: 'yes', place: false }, art: { food: 'pro', monthlyBudget: 999 }, notify: 'loud',
+    future: 1, display: { hours: 'yes', place: false }, art: { food: 'pro', sides: 3, model: '../x', monthlyBudget: 999 }, notify: 'loud',
     thousandWon: { restaurant: 'cafe' }, restaurants: { teacher: { place: '<b>어울림관</b>', hours: { weekday: { lunch: '25:00~26:00', dinner: '17:30~19:00' } } }, dormitory: { vacationClosed: { breakfast: 'no', lunch: true, brunch: true } } },
   }));
-  assert.deepEqual(warnings.sort(), ['art.food', 'art.monthlyBudget', 'display.hours', 'restaurants.dormitory.vacationClosed.breakfast', 'restaurants.teacher.hours.weekday.lunch', 'restaurants.teacher.place', 'settings.notify', 'thousandWon.restaurant']);
+  assert.deepEqual(warnings.sort(), ['art.food', 'art.model', 'art.monthlyBudget', 'art.sides', 'display.hours', 'restaurants.dormitory.vacationClosed.breakfast', 'restaurants.teacher.hours.weekday.lunch', 'restaurants.teacher.place', 'settings.notify', 'thousandWon.restaurant']);
+  assert.equal(settings.art.sides, 2);
+  assert.equal(parseSettings('{"art":{"sides":0}}').settings.art.sides, 0);
   assert.equal(settings.display.place, false);
   assert.equal(settings.display.hours, true);
   assert.equal(settings.restaurants.teacher.hours.weekday.lunch, '11:30~13:30');

@@ -1,4 +1,5 @@
 import { englishWeekday, validateDate } from './dates.js';
+import { DEFAULT_PICTURE_MODEL, isModelId } from './picture-model.js';
 import type { Restaurant } from './story.js';
 
 /** Meals with serving hours of their own. The snack bar serves one session, kept as its lunch. */
@@ -59,7 +60,11 @@ export interface Settings {
   thousandWon: { restaurant: Restaurant; vacation: boolean };
   art: {
     food: 'generate' | 'library' | 'off';
+    /** The most dishes shown beside a meal's main dish; any at all shows two equals in the snack bar's corners that serve several. */
+    sides: 0 | 1 | 2;
     mascot: boolean;
+    /** The Gemini model that draws new dishes. Its price is read from Google when it is needed. */
+    model: string;
     /** Monthly Gemini budget in USD; null leaves it to `GEMINI_MONTHLY_BUDGET_USD`. */
     monthlyBudget: number | null;
   };
@@ -93,7 +98,7 @@ export const DEFAULT_SETTINGS: Settings = {
   },
   display: { place: true, hours: true, thousandWon: true, changedDots: true, completion: true },
   thousandWon: { restaurant: 'teacher', vacation: true },
-  art: { food: 'generate', mascot: true, monthlyBudget: null },
+  art: { food: 'generate', sides: 2, mascot: true, model: DEFAULT_PICTURE_MODEL, monthlyBudget: null },
   notify: 'failures',
   restaurants: {
     teacher: { place: '어울림관 5층', hours: {
@@ -252,7 +257,9 @@ export function parseSettings(text: string | undefined): { settings: Settings; w
 
   const art = branch(stored, 'art', 'art');
   settings.art.food = read(art, 'food', 'art', settings.art.food, oneOf('generate', 'library', 'off'));
+  settings.art.sides = read(art, 'sides', 'art', settings.art.sides, value => ([0, 1, 2] as const).find(count => count === value));
   settings.art.mascot = read(art, 'mascot', 'art', settings.art.mascot, flag);
+  settings.art.model = read(art, 'model', 'art', settings.art.model, value => typeof value === 'string' && isModelId(value) ? value : undefined);
   settings.art.monthlyBudget = read<number | null>(art, 'monthlyBudget', 'art', settings.art.monthlyBudget,
     value => value === null || (typeof value === 'number' && value >= 0 && value <= MAX_MONTHLY_BUDGET) ? value : undefined);
   settings.notify = read(stored, 'notify', 'settings', settings.notify, oneOf('off', 'failures', 'all'));

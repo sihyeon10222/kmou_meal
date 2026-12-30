@@ -66,6 +66,9 @@ test('the run limit, the monthly budget and Google\'s spend cap each stop drawin
   const budget = createFoodPainter(counting, fakeStore(2.98).store, { perRun: 4, monthlyBudget: 3 }, now);
   assert.deepEqual(await budget.paint(dish('짜장면')), { skipped: 'image-budget' });
   assert.equal(drawn, 0, 'nothing is requested once the month would go over budget');
+  const costly = createFoodPainter(counting, fakeStore(2.9).store, { perRun: 4, monthlyBudget: 3, pictureUsd: async () => 0.14 }, now);
+  assert.deepEqual(await costly.paint(dish('짜장면')), { skipped: 'image-budget' }, 'a costlier model reaches the budget sooner');
+  assert.equal(drawn, 0);
   assert.match(paintingLine(budget.summary()), /잔액 \$0\.0200\) — 월 예산을 넘지 않도록 멈췄습니다/);
 
   const capped = createFoodPainter({ draw: async () => { throw new GeminiSpendCapError('cap'); } }, fakeStore().store, { perRun: 4, monthlyBudget: 3 }, now);

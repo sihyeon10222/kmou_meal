@@ -103,13 +103,14 @@ export async function notifyEmptyMenus(streaks: readonly EmptyStreak[], env: Nod
 const ART_ISSUE_TITLE = 'KMOU 음식 그림 오류 알림';
 const ART_ISSUE_BODY = 'Daily 실행에서 메뉴를 고르거나 음식 그림을 그리는 AI가 실패하면 댓글로 알립니다. Story는 그 그림 없이 게시되고 실행도 성공으로 끝나므로, 이 알림이 없으면 알 수 없습니다. 알림을 받으려면 이 이슈를 구독하세요.';
 
-/** What the operator has to do about a failure: replace a rejected key, fill in the settings, or only watch. */
-type ArtFailureKind = 'cloudflare-auth' | 'gemini-auth' | 'config' | 'other';
+/** What the operator has to do about a failure: replace a rejected key, pick another model, fill in the settings, or only watch. */
+type ArtFailureKind = 'cloudflare-auth' | 'gemini-auth' | 'gemini-model' | 'config' | 'other';
 export interface ArtFailure { kind: ArtFailureKind; story: string; error: string }
 
 const ART_REMEDY: Record<ArtFailureKind, string> = {
   'cloudflare-auth': '**Cloudflare 토큰이 거절됐습니다.** Workers AI 권한이 있는 토큰을 새로 만들어 Secret `CLOUDFLARE_API_TOKEN`에 등록하세요. Cloudflare 계정을 바꿨다면 `CLOUDFLARE_ACCOUNT_ID`도 바꿉니다. 고칠 때까지 보관함에 없는 메뉴는 그림 없이 나갑니다.',
   'gemini-auth': '**Gemini API 키가 거절됐습니다.** AI Studio에서 키를 새로 만들어 Secret `GEMINI_API_KEY`에 등록하세요. 고칠 때까지 보관함에 없는 메뉴는 그림 없이 나갑니다.',
+  'gemini-model': '**지금 그림 모델이 요청을 받지 않습니다.** 종료됐거나, 이름이 틀렸거나, 이 방식으로 그림을 그리지 못하는 모델일 수 있습니다. 텔레그램 봇에서 그림 → 그림 모델 바꾸기로 다른 모델을 고르세요. 그때까지 보관함에 없는 메뉴는 그림 없이 나갑니다.',
   config: '**Cloudflare 설정이 비어 있거나 형식이 잘못됐습니다.** Secret `CLOUDFLARE_ACCOUNT_ID`와 `CLOUDFLARE_API_TOKEN`을 확인하세요. 고칠 때까지 보관함에 없는 메뉴는 그림 없이 나갑니다.',
   other: '일시적인 오류면 다음 실행에서 다시 시도하므로 할 일이 없습니다. 다음 주에도 이 알림이 오면 실행 기록의 오류를 확인하세요.',
 };
@@ -124,6 +125,7 @@ export function artFailures(results: readonly RunResult[]): ArtFailure[] {
     const kind: ArtFailureKind = [401, 403].includes(art.cloudflareError?.status ?? 0) ? 'cloudflare-auth'
       // Google answers an invalid key with HTTP 400, so its message decides.
       : /^Gemini .*(HTTP 40[13]\b|API key)/i.test(error) ? 'gemini-auth'
+      : /^Gemini .*HTTP 40[04]\b/.test(error) ? 'gemini-model'
       : unset || error.startsWith('CLOUDFLARE_') ? 'config' : 'other';
     return [{ kind, story: `${shortDate(targetDate)} ${resolveStoryRequest(mode, targetDate).title}`, error }];
   });

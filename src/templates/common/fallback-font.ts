@@ -20,15 +20,31 @@ export function blankSyllables(html: string): string[] {
   return [...new Set(html.match(/[\uAC00-\uD7A3]/gu) ?? [])].filter(syllable => !isDrawn(syllable));
 }
 
+/** Sharpens the blurred edge of a `.blank` syllable again, which leaves its corners round. `design.css` applies it. */
+const ROUND_CORNERS = '<svg width="0" height="0" style="position:absolute" aria-hidden="true"><filter id="round-corners" x="-20%" y="-20%" width="140%" height="140%" color-interpolation-filters="sRGB"><feComponentTransfer><feFuncA type="linear" slope="4" intercept="-1.5"/></feComponentTransfer></filter></svg>';
+
+/**
+ * Marks the blank syllables in the text of the page, so that the square-cut letters of the fallback font get the
+ * rounded stroke ends of their neighbours. Tags and their attributes stay as they are.
+ */
+export function markBlankSyllables(html: string): string {
+  if (!blankSyllables(html).length) return html;
+  return html.replace(/<[^>]*>|[\uAC00-\uD7A3]/gu, match =>
+    match.length > 1 || isDrawn(match) ? match : `<span class="blank">${match}</span>`) + ROUND_CORNERS;
+}
+
 /**
  * The `@font-face` rules a page needs. Pretendard weighs more than the other fonts together and is read
  * again by every page, so only a page with a character the NPS fonts do not draw embeds it. Every other
  * page renders identically without it. `MealGap` comes first in the font stack and holds only the page's
- * blank syllables, which the fallback at the end of the stack would never be asked for.
+ * blank syllables, which the fallback at the end of the stack would never be asked for. It is a little larger
+ * and never lighter than the menu text around it, because Pretendard draws smaller and thinner than the NPS fonts.
  */
 export function pageFontCss(html: string, { font, fallbackFont }: { font: string; fallbackFont: string }): string {
   const blanks = blankSyllables(html);
   if (!blanks.length) return COVERED.test(html) ? font : font + fallbackFont;
   const range = blanks.map(syllable => `U+${syllable.charCodeAt(0).toString(16).toUpperCase()}`).join(', ');
-  return font + fallbackFont + fallbackFont.replace('font-family: MealFallback;', `font-family: MealGap; unicode-range: ${range};`);
+  return font + fallbackFont + fallbackFont
+    .replace('font-family: MealFallback;', `font-family: MealGap; unicode-range: ${range}; size-adjust: 110%;`)
+    .replace('font-weight: 100 900;', 'font-weight: 520 900;');
 }

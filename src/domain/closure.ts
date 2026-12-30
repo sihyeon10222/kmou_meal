@@ -5,14 +5,23 @@ import type { Holidays } from './holidays.js';
 const SCHOOL_CLOSURES: Readonly<Record<string, string>> = { '11-05': '개교기념일' };
 
 /** A cell that says the restaurant is closed or has no menu, rather than naming food. */
-export const CLOSURE_NOTICE = /(등록된\s*식단\s*없음|메뉴\s*없음|미운영|미제공|운영\s*안\s*함|제공(?:되|하)지\s*않|휴무|휴일|휴관|휴업|식단\s*없음|급식\s*(?:이\s*)?없|연휴)/u;
+export const CLOSURE_NOTICE = /(등록된\s*식단\s*없음|메뉴\s*없음|미운영|미제공|운영\s*안\s*함|제공(?:되|하)지\s*않|휴무|휴일|휴관|휴업|(?:식단|식사)\s*없음|^\s*없음\s*$|급식\s*(?:이\s*)?없|미급식|연휴)/u;
 
-/** Announcements the school writes among the dishes: opening hours, events, how to order. */
-const ANNOUNCEMENT = /(운영|중단|지참하|선착순|예약|이용|죄송|안내|방학|공휴일|기념일)|\d{1,2}\s*(?::\s*\d{2}|시)\s*~|~\s*\d{1,2}\s*(?::\s*\d{2}|시)/u;
+/** Announcements the school writes among the dishes: opening hours, how to order, what to do before the meal. */
+const ANNOUNCEMENT = /(운영|영업|중단|지참하|신청하|선착순|예약|이용|죄송|안내|금일|입사|퇴사|방학|공휴일|기념일|손\s*씻기|손\s*소독)|\d{1,2}\s*(?::\s*\d{2}|시)\s*~|~\s*\d{1,2}\s*(?::\s*\d{2}|시)/u;
+/**
+ * What takes the place of a meal, often written as its name alone: `적도제`, `해대인의 밤`, `[승선실습사전교육]`. No menu
+ * line since 2008 holds one of these words. The AI judges the other names (`FoodAi.isFood`).
+ */
+const EVENT = /(행사|이벤트|축제|축전|적도제|대동제|한마당|오픈하우스|박람회|대회|교육|연수|의\s*밤|파티|나눔|배부|시식|체험|캠프|특강|훈련|견학|간담회|발표회|설명회|음악회|(?:졸업|입학|수여)식|푸드\s*트럭|커피차)/u;
+/** No dish is a sentence, whatever food it speaks of: `떡볶이 소진 시 쫄면으로 대체하여 제공합니다.` */
+const SENTENCE = /(니다|세요|십시오|까지)[^\p{L}\p{N}]*$/u;
+/** Whole lines that name only the day, and what the school leaves behind when it tries the form out. */
+const BARE_WORD = /^\P{L}*(추\s*석|설\s*날|test)\P{L}*$/iu;
 
 /** A menu line that is a notice rather than a dish, so it is never drawn as food. */
 export function isNoticeLine(item: string): boolean {
-  return CLOSURE_NOTICE.test(item) || ANNOUNCEMENT.test(item);
+  return [CLOSURE_NOTICE, ANNOUNCEMENT, EVENT, SENTENCE, BARE_WORD].some(notice => notice.test(item));
 }
 
 /** Whether any line names a dish. Notices such as `방학` and fillers such as `-` do not. */
@@ -71,7 +80,7 @@ export function shortHolidayName(name: string): string {
   return [...trimmed].length <= MAX_NAME && /^[가-힣 ]+$/u.test(trimmed) ? trimmed : '공휴일';
 }
 
-const CLOSED_WORDS = /(휴무|미운영|휴일|연휴|휴관|휴업|방학)/u;
+const CLOSED_WORDS = /(휴무|미운영|휴일|연휴|휴관|휴업|방학|연수|입사|퇴사)/u;
 /** One notice for every meal of the day, such as `조식, 중식, 석식이 모두 제공되지 않습니다`, written in a single cell. */
 const WHOLE_DAY = /(모두|전체|하루|종일|조식.*중식.*석식)/u;
 const HOLIDAY_WORDS = /(휴무|미운영|휴일|연휴|휴관|휴업|공휴|대체|선거|추석|설날|신정|기념일)/u;

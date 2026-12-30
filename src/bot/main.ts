@@ -1,4 +1,5 @@
 import { GitHubActions } from '../clients/github/actions.js';
+import { fetchModelGuide } from '../clients/google/picture-models.js';
 import { monthSpend } from '../clients/supabase/spend.js';
 import { weeklyPost } from '../clients/supabase/weekly-posts.js';
 import { TelegramClient } from '../clients/telegram/client.js';
@@ -22,6 +23,7 @@ Deno.serve(createBot({
   webhookSecret: required('TELEGRAM_WEBHOOK_SECRET'),
   owner: Number(required('TELEGRAM_OWNER_ID')),
   repo,
+  models: () => fetchModelGuide(),
   ...(supabaseUrl && bucket ? {
     spend: (month: string) => monthSpend({ supabaseUrl, bucket }, month),
     weeklyPost: (week: string, restaurant: string) => weeklyPost({ supabaseUrl, bucket }, week, restaurant),

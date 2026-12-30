@@ -552,7 +552,7 @@
   { "id": "jjajang-tteokbokki", "name": "짜장떡볶이", "looks": "검은 짜장 소스에 떡과 어묵·양배추를 버무린 떡볶이", "names": ["짜장떡볶이", "자장떡볶이", "짜장떡볶음"], "source": "gemini" },
   { "id": "miso-ramen", "name": "미소라멘", "looks": "황갈색 된장 국물에 면과 옥수수·차슈·반숙란을 올린 라멘", "names": ["미소라멘", "미소라면", "미소차슈라멘"], "source": "gemini" },
   { "id": "tomyum-noodle", "name": "똠얌쌀국수", "looks": "주황빛 똠얌 국물에 쌀국수와 새우·버섯·라임을 올린 국수", "names": ["똠얌쌀국수", "똠얌꿍", "똠양꿍", "똠양쌀국수", "똠얌꿍쌀국수", "똠양꿍쌀국수"], "source": "gemini" },
-  { "id": "yeongyang-bap", "name": "영양밥", "looks": "밤·대추·은행·버섯·콩을 넣어 지은 갈색 찰밥", "names": ["영양밥", "영양찰밥", "영양솥밥", "약밥"], "source": "gemini", "role": "side" },
+  { "id": "yeongyang-bap", "name": "영양밥", "looks": "밤·대추·은행·버섯·콩을 넣어 지은 갈색 찰밥", "names": ["영양밥", "영양찰밥", "영양솥밥", "약밥", "약식"], "source": "gemini", "role": "side" },
   { "id": "modum-chobap", "name": "모둠초밥", "looks": "연어·광어·새우·계란·유부초밥을 한 접시에 놓은 초밥", "names": ["모둠초밥", "모듬초밥", "연어초밥", "생선초밥", "초밥세트", "새우초밥"], "source": "gemini" },
   { "id": "saeujang-deopbap", "name": "새우장덮밥", "looks": "흰밥 위에 간장에 절인 새우와 계란 노른자·김가루를 올린 덮밥", "names": ["새우장덮밥", "간장새우덮밥", "새우장비빔밥", "간장새우비빔밥", "간장새우장덮밥"], "source": "gemini" },
   { "id": "cream-gnocchi", "name": "크림뇨끼", "looks": "하얀 크림소스에 감자 뇨끼와 베이컨·버섯을 담은 요리", "names": ["크림뇨끼", "뇨끼", "감자뇨끼", "감자크림뇨끼", "크림파타토뇨끼", "트러플크림뇨끼"], "source": "gemini" },

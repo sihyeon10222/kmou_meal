@@ -12,7 +12,7 @@ function client(respond: (method: string) => Response = () => Response.json({ ok
   }) };
 }
 
-test('images go out as files, ten to an album, with the caption on the first', async () => {
+test('images go out as files, ten to an album, with the caption below them all', async () => {
   const { requests, telegram } = client();
   await telegram.sendFiles(1, [file('a.jpg')], '한 장');
   await telegram.sendFiles(1, Array.from({ length: 11 }, (_, index) => file(`${index}.jpg`)), '여러 장');
@@ -22,8 +22,11 @@ test('images go out as files, ten to an album, with the caption on the first', a
   assert.equal((single!.get('document') as File).name, 'a.jpg');
   const media = JSON.parse(String(album!.get('media')));
   assert.equal(media.length, 10);
-  assert.deepEqual([media[0].caption, media[1].caption, (album!.get('file9') as File).name], ['여러 장', undefined, '9.jpg']);
-  assert.equal(rest!.get('caption'), null, 'an album of one is refused, so the eleventh is sent alone');
+  assert.equal((album!.get('file9') as File).name, '9.jpg');
+  assert.ok(media.every((item: { caption?: string }) => item.caption === undefined), 'the text waits for the last file');
+  assert.equal(rest!.get('caption'), '여러 장', 'an album of one is refused, so the eleventh is sent alone');
+  await telegram.sendFiles(1, ['a.jpg', 'b.jpg', 'c.jpg', 'd.jpg'].map(file), '네 장');
+  assert.deepEqual(JSON.parse(String((requests.at(-1)!.body as FormData).get('media'))).map((item: { caption?: string }) => item.caption), [undefined, undefined, undefined, '네 장']);
 });
 
 test('only a silent message asks for no sound', async () => {

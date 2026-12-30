@@ -49,7 +49,15 @@ test('money spent on pictures is told without a sound', () => {
   assert.deepEqual(runMessage({ ...fine, gemini } as RunRecord, context('failures')), { silent: true, buttons: [[{ text: '그림 비용과 잔고 보기', data: 'm:art' }]],
     text: '✅ Story 12/30(수)\n게시: 기숙사, 교직원식당\n방학에 식단 없음: 승선생활관\n꺼 둠: 학식\n새로 그린 그림: 순대전골 55원\n이번 달 그림 비용(계산값): 24장 1,862원 / 월 예산 4,336원' });
   assert.equal(runMessage({ ...fine, gemini } as RunRecord, context('off')), undefined);
+  const event = runMessage({ ...fine, results: fine.results.map(result => ({ ...result, art: { status: 'applied', notFood: [{ meal: 'dinner', items: ['해오름제'] }] } })) } as unknown as RunRecord, context('failures'))!;
+  assert.ok(event.silent && event.text.split('음식이 아니라고 보고 그림을 넣지 않은 이름: 해오름제').length === 2, 'told once and without a sound');
   assert.equal(runMessage({ ...fine, gemini: { ...gemini, images: 0, drawn: [] } } as RunRecord, context('failures')), undefined);
+});
+
+test('news about the picture models leads to the screen that changes the model', () => {
+  const message = runMessage({ ...fine, notices: ['🆕 새 그림 모델이 나왔습니다: `gemini-nano-banana-4`'], opens: 'model' } as RunRecord, context('failures'))!;
+  assert.deepEqual([message.silent, message.buttons], [false, [[{ text: '그림 모델 바꾸기', data: 'm:model' }]]]);
+  assert.match(message.text, /\n\n🆕 새 그림 모델이 나왔습니다: gemini-nano-banana-4/);
 });
 
 test('a failure says why, and what the operator can do from a phone', () => {

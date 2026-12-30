@@ -4,6 +4,7 @@ import { clip, MAX_TEXT, type Attachment, type Button, type TelegramClient } fro
 import { shortDate, weekdayName, weeklyRange } from '../domain/dates.js';
 import { toWon, wonText } from '../domain/drawing-cost.js';
 import { postButton, targetName, type PostTarget } from '../domain/post-request.js';
+import type { Upkeep } from '../domain/publishing.js';
 import { RESTAURANT_NAMES } from '../domain/restaurants.js';
 import { ALREADY_UP, REST_DAY, type Settings } from '../domain/settings.js';
 import type { Restaurant } from '../domain/story.js';
@@ -11,8 +12,8 @@ import type { PainterSummary } from './story/food-painter.js';
 import type { RunResult } from './story/run.js';
 import type { WeeklyResult } from './weekly/run.js';
 
-/** The `.run.json` a Story or weekly run leaves in `output/`. `notices` are what its checks newly found, `gemini` what its pictures cost. */
-export type RunRecord = { preview: boolean } & ({ baseDate: string; results: RunResult[]; notices?: string[]; gemini?: PainterSummary } | { weeks: string[]; results: WeeklyResult[] });
+/** The `.run.json` a Story or weekly run leaves in `output/`. `notices` are what its checks newly found, `opens` where the bot settles one, `gemini` what its pictures cost. */
+export type RunRecord = { preview: boolean } & ({ baseDate: string; results: RunResult[]; notices?: string[]; opens?: Upkeep['opens']; gemini?: PainterSummary } | { weeks: string[]; results: WeeklyResult[] });
 const isWeekly = (record: RunRecord): record is Extract<RunRecord, { weeks: unknown }> => 'weeks' in record;
 
 /** The newest record of the directory; undefined when the run failed before it could write one. */
@@ -42,8 +43,11 @@ const resting = (held: string | undefined) => held === REST_DAY;
 const retry = (target: PostTarget, failed: readonly Restaurant[]): Button[][] => failed.length
   ? [[{ text: `📤 ${targetName(target)} 다시 올리기`, data: postButton({ ...target, restaurant: failed.length === 1 ? failed[0]! : 'all' }) }]] : [];
 
-/** `problem`: something was not posted, or may not have been. `attention`: all is posted, but the operator has something to do. */
-interface Outcome { title: string; body: string[]; problem: boolean; attention: boolean; spent: boolean; buttons: Button[][] }
+/**
+ * `problem`: something was not posted, or may not have been. `attention`: all is posted, but the operator has something to
+ * do. `news`: nothing to do, but worth knowing: money spent, or a new name taken for something other than food.
+ */
+interface Outcome { title: string; body: string[]; problem: boolean; attention: boolean; news: boolean; buttons: Button[][] }
 
 function outcome(record: RunRecord): Outcome {
   if (isWeekly(record)) {
@@ -62,15 +66,16 @@ function outcome(record: RunRecord): Outcome {
     return {
       title: `주간 피드 ${weeks.join(', ')}`,
       body: [...(left.length ? [`예전 게시물이 지워지지 않았습니다: ${left.join(', ')}. Instagram에 같은 주 게시물이 두 개 있으면 오래된 것을 지워 주세요.`] : []), ...weeks.flatMap(outcomes)],
-      problem: results.some(result => result.status === 'failed'), attention: left.length > 0, spent: false,
+      problem: results.some(result => result.status === 'failed'), attention: left.length > 0, news: false,
       buttons: weeks.flatMap(week => retry({ feed: 'weekly', date: weeklyRange(undefined, week).monday }, results.filter(result => result.week === week && result.status === 'failed').map(result => result.kind))),
     };
   }
-  const { results, notices = [], gemini } = record;
+  const { results, notices = [], opens, gemini } = record;
   const failed = results.filter(result => result.status === 'failed');
   // No Story was due that day, so nothing is missing yet and every result carries the same error.
   const accounts = failed.find(result => result.stage === 'health'), unposted = failed.filter(result => result.stage !== 'health');
   const names = (keep: (result: RunResult) => boolean) => results.filter(keep).map(storyName);
+  const notFood = [...new Set(results.flatMap(({ art }) => (art?.notFood ?? []).flatMap(({ items }) => items)))];
   return {
     title: `Story ${results[0] ? day(results[0].targetDate) : day(record.baseDate)}`,
     body: [...lines([['게시', names(result => result.status === 'published' && !result.emptyMenu)], ['식단 없이 게시', names(result => result.status === 'published' && !!result.emptyMenu)], ['방학에 식단 없음', names(result => !!result.vacation && result.status === 'skipped')],
@@ -82,12 +87,13 @@ function outcome(record: RunRecord): Outcome {
     // Unlike the weekly feed, no later run makes up for a missing Story.
     ...(unposted.length && !record.preview ? ['아래 버튼으로 다시 올릴 수 있습니다. 게시 단계(publish)에서 실패했으면 이미 올라갔는지 계정부터 확인하세요.'] : []),
     ...(gemini ? paid(gemini) : []),
+    ...(notFood.length ? [`음식이 아니라고 보고 그림을 넣지 않은 이름: ${notFood.join(', ')}`] : []),
     // Written for GitHub, whose code and bold marks Telegram would show as they are.
     ...notices.map(notice => `\n${notice.replace(/`|\*\*/g, '')}`)],
-    problem: failed.length > 0 || results.some(result => result.warning), attention: notices.length > 0, spent: !!gemini?.images,
+    problem: failed.length > 0 || results.some(result => result.warning), attention: notices.length > 0, news: !!gemini?.images || notFood.length > 0,
     // The credit itself stays off this run's public log, so the bot works it out when asked.
     buttons: [...(unposted[0] ? retry({ feed: 'story', date: unposted[0].targetDate }, unposted.map(result => result.mode.split('_')[1] as Restaurant)) : []),
-      ...(gemini?.images || gemini?.stopped ? [[{ text: '그림 비용과 잔고 보기', data: 'm:art' }]] : [])],
+      ...(gemini?.images || gemini?.stopped ? [[{ text: '그림 비용과 잔고 보기', data: 'm:art' }]] : []), ...(opens ? [[{ text: '그림 모델 바꾸기', data: `m:${opens}` }]] : [])],
   };
 }
 
@@ -95,12 +101,12 @@ export interface ReportContext { settings: Settings; jobFailed: boolean; url?: s
 
 /**
  * What to say about a real run, or undefined when the operator does not want to hear of it. `failures` covers all
- * that needs doing, and money spent; what needs nothing done arrives without a sound. A run the operator asked for is
+ * that needs doing, money spent and names taken for no food; what needs nothing done arrives without a sound. A run the operator asked for is
  * always answered.
  */
 export function runMessage(record: RunRecord | undefined, { settings, jobFailed, url, reason, manual = false }: ReportContext): { text: string; silent: boolean; buttons: Button[][] } | undefined {
   const result = record && outcome(record), problem = jobFailed || !result || result.problem, act = problem || result.attention;
-  if (!manual && (settings.notify === 'off' || (settings.notify === 'failures' && !act && !result.spent))) return undefined;
+  if (!manual && (settings.notify === 'off' || (settings.notify === 'failures' && !act && !result.news))) return undefined;
   const title = result?.title ?? (reason ? '게시 실행이 아무것도 올리지 못했습니다.' : '게시 실행이 결과를 남기지 못하고 끝났습니다.');
   const link = act && url ? `\n\n${url}` : '';
   return { silent: !act && !manual, buttons: result?.buttons ?? [], text: clip([`${problem ? '❌' : act ? '⚠️' : '✅'} ${title}`, ...(result?.body ?? (reason ? [reason] : [])),

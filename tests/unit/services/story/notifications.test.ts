@@ -88,12 +88,13 @@ test('an AI failure is sorted by what the operator has to do; limits, missing pi
   assert.deepEqual(artFailures([rejected]).map(({ kind, story: name }) => [kind, name]), [['cloudflare-auth', '12/21 교직원 식당 식단']]);
   assert.deepEqual(kinds(
     story({ imageError: 'Gemini 그림 요청 실패 (HTTP 403): denied' }),
-    story({ imageError: 'Gemini 그림 요청 실패 (HTTP 400): API key not valid. Please pass a valid API key.' }),
+    story({ imageError: 'Gemini 그림 요청 실패 (HTTP 400, gemini-nano-banana-3): API key not valid. Please pass a valid API key.' }),
+    story({ imageError: 'Gemini 그림 요청 실패 (HTTP 404, gemini-nano-banana-3): models/gemini-nano-banana-3 is not found for API version v1beta' }),
     story({ missing: [{ meal: 'lunch', items: ['순대전골'], reason: 'missing-cloudflare-config' }] }),
     story({ imageError: 'CLOUDFLARE_ACCOUNT_ID 형식이 잘못되었습니다.' }),
     story({ imageError: 'Gemini 그림 요청 실패 (HTTP 503): overloaded' }),
     story({ status: 'failed', reason: '음식 그림의 배경 분리 또는 가장자리 검증에 실패했습니다.' }),
-  ), ['gemini-auth', 'gemini-auth', 'config', 'config', 'other', 'other']);
+  ), ['gemini-auth', 'gemini-auth', 'gemini-model', 'config', 'config', 'other', 'other']);
   assert.deepEqual(kinds(
     story({}), story({ status: 'skipped', reason: 'no-menu' }),
     story({ missing: [{ meal: 'lunch', items: ['순대전골'], reason: 'image-budget' }, { meal: 'dinner', items: ['탕'], reason: 'not-in-library' }] }),

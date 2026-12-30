@@ -1,5 +1,5 @@
 import { escapeHtml } from '../common/escape-html.js';
-import { pageFontCss } from '../common/fallback-font.js';
+import { markBlankSyllables, pageFontCss } from '../common/fallback-font.js';
 import { extendedLabel, pillText, restaurantLine } from '../common/meal-label.js';
 import { waveSvg } from '../common/wave.js';
 import { englishWeekday, shortDate } from '../../domain/dates.js';
@@ -61,6 +61,6 @@ export function buildWeeklyHtml(data: WeeklyPage, assets: WeeklyTemplateAssets, 
       return `<section class="cell ${escapeHtml(section.key)}" aria-label="${escapeHtml(section.label)}">${index === 0 ? `<h2>${extendedLabel(`<span class="meal-label">${pillText(section.label)}</span>`, data.info?.sections[section.key])}</h2>` : ''}<div class="menu">${day.closure !== undefined ? itemsHtml([], day.closure) : itemsHtml(section.items, day.unserved?.includes(section.key) ? UNSERVED_MENU_NOTICE : emptyMenuNotice(day.sections, day.vacation), changed)}</div></section>`;
     }).join('')}</article>`;
   }).join('');
-  const body = `<main class="sheet ${data.kind} ${panorama ? 'panorama' : ''}" data-complete="${complete}" style="width:${panorama ? 2160 : 1080}px;--days:${data.days.length};--rows:${data.days[0]!.sections.length}"><div class="meal-surfaces" aria-hidden="true">${data.days[0]!.sections.map(section => `<div class="meal-surface ${escapeHtml(section.key)}">${waveSvg()}</div>`).join('')}</div><header><div class="heading-row"><h1>${title}</h1><div class="range">${shortDate(data.days[0]!.date)} ~ ${shortDate(data.days.at(-1)!.date)}</div></div></header>${restaurantLine(data.info, showStatus ? statusHtml(complete, updatedOn) : '')}<div class="calendar">${days}</div></main>`;
+  const body = markBlankSyllables(`<main class="sheet ${data.kind} ${panorama ? 'panorama' : ''}" data-complete="${complete}" style="width:${panorama ? 2160 : 1080}px;--days:${data.days.length};--rows:${data.days[0]!.sections.length}"><div class="meal-surfaces" aria-hidden="true">${data.days[0]!.sections.map(section => `<div class="meal-surface ${escapeHtml(section.key)}">${waveSvg()}</div>`).join('')}</div><header><div class="heading-row"><h1>${title}</h1><div class="range">${shortDate(data.days[0]!.date)} ~ ${shortDate(data.days.at(-1)!.date)}</div></div></header>${restaurantLine(data.info, showStatus ? statusHtml(complete, updatedOn) : '')}<div class="calendar">${days}</div></main>`);
   return `<!doctype html><html lang="ko"><meta charset="utf-8"><style>${pageFontCss(body, assets)} ${assets.design}\n${assets.css}</style><body>${body}</body></html>`;
 }

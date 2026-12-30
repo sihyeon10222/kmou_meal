@@ -58,6 +58,12 @@ export function weeklyRange(baseDate = seoulDate(), targetWeek?: string): Weekly
   return { monday, week: isoWeek(monday), dates: Array.from({ length: 7 }, (_, index) => addDays(monday, index)) };
 }
 
+/** `2027년 3월 15일` */
+export function koreanDate(date: string): string {
+  const [year, month, day] = validateDate(date).split('-').map(Number);
+  return `${year}년 ${month}월 ${day}일`;
+}
+
 export function shortDate(date: string): string {
   validateDate(date);
   return `${Number(date.slice(5, 7))}/${Number(date.slice(8))}`;

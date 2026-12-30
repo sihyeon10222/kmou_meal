@@ -6,13 +6,19 @@ export function measureStoryArt(): StoryArtLayout {
   // The header's title, date and restaurant line, not its page-wide box: the corner right of them is free for 해양이.
   const obstacles = [...document.querySelectorAll('header h1, header .date, .restaurant-info, .meal-heading')]
     .map(element => rect(element.getBoundingClientRect()));
+  const context = document.createElement('canvas').getContext('2d')!;
   for (const menu of document.querySelectorAll('.menu')) {
     const walker = document.createTreeWalker(menu, NodeFilter.SHOW_TEXT);
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
       if (!node.textContent?.trim()) continue;
       const range = document.createRange();
       range.selectNodeContents(node);
-      for (const r of range.getClientRects()) obstacles.push(rect(r));
+      // The painted letters only: a line box adds empty space above and below them, a quarter of the font size in all.
+      const style = getComputedStyle(node.parentElement!);
+      context.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+      const ink = context.measureText(node.textContent);
+      const above = ink.fontBoundingBoxAscent - ink.actualBoundingBoxAscent, below = ink.fontBoundingBoxDescent - ink.actualBoundingBoxDescent;
+      for (const r of range.getClientRects()) obstacles.push({ x: r.left, y: r.top + above, width: r.width, height: r.height - above - below });
     }
   }
   const meals: StoryArtLayout['meals'] = {};

@@ -86,5 +86,11 @@ test('a Story shows notices the same way, and a long one no longer keeps it from
   // A real cell of 2025-01-08, wider than half a Story at the smallest type size.
   await show('snack', { 'set-meal': ['방학기간 백반 대신 덮밥코너로 운영됩니다.', '라면코너에서 이용해주세요.'], ramen: ['라면코너', '방학기간 백반 대신 덮밥코너로 운영됩니다.'] });
   for (const notice of await read(page, ['.set-meal .empty', '.ramen .notice'])) assert.ok(notice.lines > 1 && notice.inside, JSON.stringify(notice));
+  // The real corners of 2026-05-14: read as a dish, which never breaks, the notice was too wide for any Story.
+  await show('snack', {
+    western: ['★단체행사로 인해 금일 돈가스 영업은 12시50분 부터 시작됩니다★', '돈까스', '치킨치즈돈가스', '파채돈가스', '더블돈가스', '치킨치즈더블돈가스', '파채더블돈가스', '빅고구마치즈돈가스', '빅등심돈가스'],
+    ramen: ['★단체행사로 인해 라면 영업은 12시 50분 부터 시작됩니다★', '계란라면', '계란치즈라면', '부대찌개라면+공깃밥'],
+  });
+  for (const notice of await read(page, ['.western .notice', '.ramen .notice'])) assert.ok(notice.lines > 1 && notice.inside, JSON.stringify(notice));
   await page.close();
 });
