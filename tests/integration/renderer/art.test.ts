@@ -936,13 +936,14 @@ test('an event nobody listed gets neither a picture nor 해양이, and is asked 
     assert.equal(asked.length, 1, 'the answer is kept');
 
     const both = (await run(['해오름제', '빠에야'])).report;
-    assert.deepEqual([drawn, both.selected!.map(dish => dish.item), both.notFood], [['빠에야'], ['제육볶음', '빠에야'], undefined], 'a new dish beside an event is still drawn');
+    assert.deepEqual([drawn, both.selected!.map(dish => dish.item), both.notFood], [['빠에야'], ['제육볶음', '빠에야'], [{ meal: 'dinner', items: ['해오름제'] }]],
+      'a new dish beside an event is still drawn, and the name left out is reported');
     const only = (await run(['해오름제'], ['해오름제'])).report;
     assert.deepEqual([only.status, only.reason], ['skipped', 'no-menu'], 'a Story without any food stays plain');
     // 봉사활동 ends like 규동, so it is taken for the new main dish first.
     drawn.length = 0;
     const other = (await run(['봉사활동', '빠에야'])).report;
-    assert.deepEqual([drawn, other.selected!.at(-1)!.item], [['빠에야'], '빠에야'], 'the other lines get their turn');
+    assert.deepEqual([drawn, other.selected!.at(-1)!.item, other.notFood], [['빠에야'], '빠에야', [{ meal: 'dinner', items: ['봉사활동'] }]], 'the other lines get their turn');
     const beside = (await run(['봉사활동', '새우튀김'], undefined, { library: libraryOf(libraryEntry('jeyuk', '제육볶음'), libraryEntry('shrimp', '새우튀김')) })).report;
     assert.deepEqual([beside.selected!.at(-1)!.source, beside.missing, beside.notFood], ['library:shrimp', undefined, [{ meal: 'dinner', items: ['봉사활동'] }]], 'the dish with a picture is the main dish after all');
 

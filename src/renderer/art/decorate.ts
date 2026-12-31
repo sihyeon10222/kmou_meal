@@ -192,19 +192,20 @@ export function createStoryArt(options: StoryArtOptions): StoryArtDecorator {
         };
         /** Leaves out of `open` what is no food; a meal of which nothing remains shows what it has a picture of, or nothing. */
         const keepFood = async (isFood: (item: string) => Promise<boolean>) => {
-          const edible = async (lines: string[]) => {
-            const items = lines.filter(item => !isPlainRice(item)), food = await Promise.all(items.map(isFood));
-            return items.filter((_, index) => food[index]);
-          };
           await Promise.all((Object.keys(open) as ArtSlot[]).map(async meal => {
-            const asked = open[meal]!, standIn = standIns.get(meal);
+            const asked = open[meal]!, standIn = standIns.get(meal), others: string[] = [];
+            const edible = async (lines: string[]) => {
+              const items = lines.filter(item => !isPlainRice(item)), food = await Promise.all(items.map(isFood));
+              others.push(...items.filter((_, index) => !food[index]));
+              return items.filter((_, index) => food[index]);
+            };
             let food = await edible(asked);
             // The name taken for a new main dish was none, but the other lines of the meal have not been asked about.
             if (!food.length && !standIn) food = await edible(menus[meal]!.filter(item => !asked.some(name => item.includes(name))));
+            // Beside real food too: that report is the only sign of a dish the AI did not know.
+            if (others.length) (report.notFood ??= []).push({ meal, items: others });
             if (food.length) { open[meal] = food; return; }
             delete open[meal];
-            const others = (standIn ? asked : menus[meal]!).filter(item => !isPlainRice(item));
-            if (others.length) (report.notFood ??= []).push({ meal, items: others });
             if (standIn) plates.push(standIn);
             else delete menus[meal];
           }));

@@ -37,8 +37,9 @@ Say what the text names:
 - "other": an event, festival, ceremony, meeting, contest, activity, training, day, place, person, vehicle, notice or sentence, or a word that names no particular food (정식 메뉴, 간식). An occasion with food in its name is still an occasion (바자회 떡 판매, 삼겹살 먹는 날).
 - "unsure": you do not know the word and nothing in it tells.`;
 
-// The first reader knows dishes better, down to 궁보계정, but sees food in 분식차 too. The second never took an event for
-// food, but does not know every dish until the first says what it means. One text at a time: in a long list events slip through.
+// The first reader knows dishes better, down to 궁보계정, but sees food in 분식차 too. The second overrules most of that, but
+// does not know every dish until the first says what it means. One text at a time: in a long list events slip through.
+// Before changing a word, measure it on names neither has seen: docs/architecture/story-art.md, "음식인지 가리기".
 const FOOD_MEANING_PROMPT = `${FOOD_CHECK_PROMPT}
 
 First write "meaning": the original word or words and what they are, in at most 20 English words ("fish-flavoured shredded pork, 魚香肉絲", "a festival of the university"). Then "kind", which must follow from that meaning. Return only JSON shaped as {"text":{"meaning":"...","kind":"food"}}.`;
