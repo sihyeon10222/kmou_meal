@@ -38,6 +38,8 @@ export interface StoryRenderData {
   unserved?: Record<string, string>;
   /** Place, serving hours and notes beside the meal labels. */
   info?: RestaurantInfo;
+  /** The operator's own name for the restaurant. */
+  title?: string;
 }
 export interface StoryOptions {
   mode: RunMode; baseDate: string; preview: boolean; art?: StoryArtMode;

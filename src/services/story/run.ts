@@ -8,9 +8,11 @@ import { PublishedStoryError } from './post.js';
 import type { StoryArtReport } from '../../renderer/art/decorate.js';
 import type { HolidayLookup } from '../holidays.js';
 import { dayClosure, hasFood } from '../../domain/closure.js';
-import { restaurantInfo, unservedNotices } from '../../domain/restaurant-info.js';
+import { restaurantInfo, titleOn, unservedNotices } from '../../domain/restaurant-info.js';
 import { ALREADY_UP, heldBy, switchedOff, type Settings } from '../../domain/settings.js';
 import { inTerm } from '../../domain/semester.js';
+import { coversDay, editSections, type MenuEdits } from '../../domain/menu-edits.js';
+import type { MenuNote } from '../../domain/menu.js';
 
 export interface RunResult {
   mode: StoryMode;
@@ -26,6 +28,10 @@ export interface RunResult {
   /** Set when holidays came from the offline computation instead of the holiday calendar. */
   holidayNote?: string;
   art?: StoryArtReport;
+  /** The operator's own text stands in some of its cells. */
+  edited?: true;
+  /** What to look at although the menu could be read. */
+  notes?: MenuNote[];
   stage?: 'fetch' | 'render' | 'publish' | 'health';
   /** Set when a real run skipped a restaurant without a menu on a vacation day: the semesters it was judged by. */
   vacation?: string;
@@ -58,6 +64,8 @@ export interface RunDependencies {
   healthCheck?: () => Promise<void>;
   /** What the operator changed. Omitted, everything is posted and images carry no restaurant information. */
   settings?: Settings;
+  /** Menus the operator typed, which come before the school's. */
+  edits?: MenuEdits;
 }
 
 export type Menu = Awaited<ReturnType<typeof fetchDailyMenu>> | Awaited<ReturnType<typeof fetchCoopDailyMenu>>;
@@ -78,8 +86,10 @@ function prefetchMenus(requests: StoryRequest[], deps: RunDependencies) {
     pending.set(key(request), promise);
     return promise;
   };
-  for (const request of requests) if (!request.skip && !pending.has(key(request))) start(request);
+  const typed = (request: StoryRequest) => coversDay(deps.edits, request.restaurant, request.targetDate);
+  for (const request of requests) if (!request.skip && !typed(request) && !pending.has(key(request))) start(request);
   return async (request: StoryRequest): Promise<Menu> => {
+    if (typed(request)) return blankMenu(request);
     const promise = pending.get(key(request)) ?? start(request);
     try {
       return await promise;
@@ -89,6 +99,10 @@ function prefetchMenus(requests: StoryRequest[], deps: RunDependencies) {
     }
   };
 }
+
+/** What the operator's own menu is put into when the school's is not needed. */
+const blankMenu = ({ restaurant, targetDate: date }: StoryRequest): Menu => restaurant === 'dormitory' || restaurant === 'badaro' ? null
+  : { date, snackCorner: { western: [], ramen: [], snack: [], setMeal: [] }, staffRestaurant: { breakfast: [], lunch: [], dinner: [] } };
 
 export function storyData(request: StoryRequest, menu: Menu): StoryRenderData {
   return request.restaurant === 'dormitory' || request.restaurant === 'badaro'
@@ -170,10 +184,17 @@ export async function runStories(mode: RunMode, baseDate: string, preview: boole
         return undefined;
       }
       const fetched = await menu(request);
-      const data = storyData(request, fetched);
+      const read = (of: StoryRequest) => {
+        const data = storyData(of, fetched), { sections, edited } = editSections(data.sections, deps.edits, request.restaurant, request.targetDate);
+        if (edited.length) result.edited = true;
+        return { ...data, sections };
+      };
+      const data = read(request);
+      const notes = fetched && 'notes' in fetched ? fetched.notes?.filter(({ key }) => !key.startsWith('twice:') || key.endsWith(`:${request.restaurant}`)) : undefined;
+      if (notes?.length) result.notes = notes;
       if (lookup?.note) result.holidayNote = lookup.note;
       // Judged on the whole day, so a lunch-only Story of a closed day says the same as the full one.
-      const closure = lookup && dayClosure(request.targetDate, storyData({ ...request, scope: 'full' }, fetched).sections, lookup.holidays);
+      const closure = lookup && dayClosure(request.targetDate, read({ ...request, scope: 'full' }).sections, lookup.holidays);
       // During a vacation a restaurant without a menu is usually closed, sometimes for weeks: it is not posted.
       const resting = vacationDay && (!!closure || !hasFood(data.sections));
       if (resting && preview) result.unposted = true;
@@ -193,6 +214,8 @@ export async function runStories(mode: RunMode, baseDate: string, preview: boole
       const info = deps.settings && restaurantInfo(request.restaurant,
         [{ date: request.targetDate, sections: data.sections, ...(closure ? { closure } : {}) }], deps.settings, lookup ?? { holidays: new Map() });
       if (info) data.info = info;
+      const title = deps.settings && titleOn(deps.settings, request.restaurant, request.targetDate);
+      if (title) data.title = title;
       result.emptyMenu = !closure && data.sections.every(section => section.items.length === 0);
       if (result.emptyMenu) {
         console.info(`${request.targetDate} ${request.restaurant}: 정상 조회, 학교가 아직 식단을 올리지 않아 업데이트 전 안내를 생성합니다.`);

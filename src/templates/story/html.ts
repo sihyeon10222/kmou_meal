@@ -26,7 +26,7 @@ export function buildStoryHtml(data: StoryRenderData, assets: StoryTemplateAsset
   const text: Record<string, string> = {
     CLASSES: `${request.restaurant === 'badaro' ? 'badaro dormitory' : request.restaurant} ${request.scope}`,
     DATE: escapeHtml(`${shortDate(request.targetDate)}(${englishWeekday(request.targetDate)})`),
-    TITLE: RESTAURANT_NAMES[request.restaurant],
+    TITLE: escapeHtml(data.title ?? RESTAURANT_NAMES[request.restaurant]),
     INFO: restaurantLine(info),
     SECTIONS: markBlankSyllables(sections.map(section => {
       const label = (plain: string) => extendedLabel(plain, info?.sections[section.key]);

@@ -77,9 +77,9 @@ test('a failure says why, and what the operator can do from a phone', () => {
 test('a failed Story comes with a button that asks for it again, and leads to a confirmation', () => {
   const failed = (...modes: string[]) => ({ ...fine, results: [{ mode: 'today_teacher_full', targetDate: '2026-12-30', status: 'published' }, ...modes.map(mode => ({ mode, targetDate: '2026-12-30', status: 'failed', stage: 'fetch', error: '학교 응답 없음' }))] }) as RunRecord;
   const buttons = (record: RunRecord) => runMessage(record, context('failures'))!.buttons.flat().map(button => 'data' in button && button.data);
-  assert.deepEqual(buttons(failed('today_snack')), ['n:story:2026-12-30:snack']);
-  assert.deepEqual(buttons(failed('today_snack', 'today_dormitory_full')), ['n:story:2026-12-30:all'], 'the ones that are up are skipped');
-  for (const button of buttons(failed('today_snack'))) assert.deepEqual(parsePostRequest(String(button).slice(2), '2026-12-29'), { feed: 'story', date: '2026-12-30', restaurant: 'snack' });
+  assert.deepEqual(buttons(failed('today_snack')), ['n:story:2026-12-30:snack', 'm:meals'], 'a menu that could not be read can be typed');
+  assert.deepEqual(buttons(failed('today_snack', 'today_dormitory_full')), ['n:story:2026-12-30:all', 'm:meals'], 'the ones that are up are skipped');
+  for (const button of buttons(failed('today_snack')).slice(0, 1)) assert.deepEqual(parsePostRequest(String(button).slice(2), '2026-12-29'), { feed: 'story', date: '2026-12-30', restaurant: 'snack' });
 });
 
 test('a run the operator asked for is always answered, and says what was not posted and why', () => {

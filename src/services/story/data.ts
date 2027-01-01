@@ -1,19 +1,15 @@
-import { mealSections, type DailyMenu, type CoopDailyMenu } from '../../domain/menu.js';
+import { coopSections, mealSections, type DailyMenu, type CoopDailyMenu } from '../../domain/menu.js';
 import type { StoryRenderData, StoryRequest } from '../../domain/story.js';
 
 export function dormitoryStory(request: StoryRequest, menu: DailyMenu | null): StoryRenderData {
   return { request, sections: mealSections(menu).filter(section => request.scope === 'full' || section.key === request.scope) };
 }
 
+/** The snack bar's Story reads in another order than the school's page. */
+const STORY_CORNERS = ['western', 'set-meal', 'ramen', 'snack'];
+
 export function coopStory(request: StoryRequest, menu: CoopDailyMenu): StoryRenderData {
-  if (request.restaurant === 'snack') {
-    const { western, ramen, snack, setMeal } = menu.snackCorner;
-    return { request, sections: [
-      { key: 'western', label: '양식코너', items: western },
-      { key: 'set-meal', label: '정식', items: setMeal },
-      { key: 'ramen', label: '라면코너', items: ramen },
-      { key: 'snack', label: '분식코너', items: snack },
-    ] };
-  }
-  return { request, sections: mealSections(menu.staffRestaurant).filter(section => request.scope === 'full' || section.key === request.scope) };
+  const sections = coopSections(menu, request.restaurant === 'snack' ? 'snack' : 'teacher');
+  return { request, sections: request.restaurant === 'snack' ? STORY_CORNERS.map(key => sections.find(section => section.key === key)!)
+    : sections.filter(section => request.scope === 'full' || section.key === request.scope) };
 }

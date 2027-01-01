@@ -67,10 +67,10 @@ export async function watchPictureModels(settings: Settings, readGuide: () => Pr
   if (trouble) console.warn(`그림 모델 소식을 확인하지 못했습니다: ${safeError(trouble, env)}`);
   // A page that is only down answers again tomorrow; one that changed would keep every later model a secret.
   if (trouble instanceof ModelPageError && trouble.changed) {
-    news.push({ key: `page:${today.slice(0, 7)}`, line: `⚠️ 새 그림 모델과 종료 일정을 확인하지 못하고 있습니다. ${trouble.message}. 고칠 때까지 ${LIFETIME_PAGE} 에서 직접 확인하세요. 읽는 코드는 \`src/clients/google/picture-models.ts\`입니다.` });
+    news.push({ key: `page:${today.slice(0, 7)}`, line: `⚠️ 새 그림 모델과 종료 일정을 확인하지 못하고 있습니다. ${trouble.message}. 그동안은 ${LIFETIME_PAGE} 에서 직접 확인하세요. 이 알림은 봇의 알림 화면에서 끌 수 있습니다.` });
   }
   if (!news.length) return undefined;
   try { news = await tellOnce(news, repo, token); }
   catch (error) { console.warn(`그림 모델 알림을 보내지 못했습니다: ${safeError(error, env)}`); }
-  return news.length ? { line: news.map(({ line }) => line).join('\n\n'), fresh: true, opens: 'model' } : undefined;
+  return news.length ? { line: news.map(({ line }) => line).join('\n\n'), fresh: true, opens: 'model', topic: 'model' } : undefined;
 }

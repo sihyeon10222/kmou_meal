@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { plateShape, renderPlate } from './plate-compositor.js';
-import { CloudflareAiError, cloudflareConfig, createFoodAi, FOOD_SELECTION_MODEL, type CloudflareAiFailure, type FoodAi } from '../../clients/cloudflare/food-ai.js';
+import { CloudflareAiError, cloudflareConfig, createFoodAi, type CloudflareAiFailure, type FoodAi } from '../../clients/cloudflare/food-ai.js';
 import { safeError } from '../../utils/safe-error.js';
 import { JPEG_OPTIONS } from '../jpeg.js';
 import type { Restaurant, StoryRenderData } from '../../domain/story.js';
@@ -15,6 +15,8 @@ import { renderWaveMascot, wavePicture, wavePoseFor, wavePoseOrder, type WavePic
 import { findWaveSpot, type WaveSpot } from '../../templates/story/wave-placement.js';
 import { isPlainRice, type FoodLibrary, type FoodLibraryEntry } from './food-library.js';
 import { cellLines } from '../../domain/closure.js';
+import { applyDishRules, type DishRules } from '../../domain/dish-rules.js';
+import { DEFAULT_READERS, type ReaderModels } from '../../domain/reader-model.js';
 
 import sharp, { type OverlayOptions } from 'sharp';
 
@@ -74,11 +76,17 @@ export interface StoryArtOptions {
   sides?: number;
   /** Pre-made pictures, used before anything is drawn. */
   library?: () => Promise<FoodLibrary>;
+  /** What the operator decided about single dishes. */
+  dishes?: DishRules;
+  /** The models that read the names of dishes, where they are not the usual ones. */
+  readers?: ReaderModels;
   /** In `generate` mode, draws what the library lacks. Without it such a meal goes without its picture. */
   painter?: FoodPainter;
 }
 const SELECTION_VERSION = 'main-dish-v3-item-described';
 const FOOD_CHECK_VERSION = 'food-check-v2-two-readers';
+/** The kept answers stay good when another model reads the next names, so their keys always hold the usual one. */
+const KEPT_BY = DEFAULT_READERS.reader;
 const DEFAULT_CHARACTER = assetUrl('illustrations/haeyangi.png');
 const hash = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 
@@ -151,7 +159,10 @@ export function createStoryArt(options: StoryArtOptions): StoryArtDecorator {
       const skip = (reason: string): StoryArtResult => ({ report: { ...report, reason } });
       if (options.mode === 'off') return skip('disabled');
       // Only meals whose band is on this Story; a scoped Story shows one band.
-      const menus = Object.fromEntries(Object.entries(artMenus(data)).filter(([slot]) => layout.meals[slot as ArtSlot]));
+      const ruled = Object.entries(artMenus(data)).filter(([slot]) => layout.meals[slot as ArtSlot]).map(([slot, items]) => [slot as ArtSlot, applyDishRules(items, options.dishes ?? {})] as const)
+        .filter(([, { items }]) => items.length);
+      const menus = Object.fromEntries(ruled.map(([slot, { items }]) => [slot, items])), chosen = new Map(ruled.flatMap(([slot, { main }]) => main.length ? [[slot, main] as const] : []));
+      const confirmed = ruled.flatMap(([, { food }]) => food);
       // Without a single menu line there is nothing to decorate: 해양이 beside a blank or closed day looks out of place.
       if (!Object.keys(menus).length) return skip('no-menu');
       const missing: MissingDish[] = [];
@@ -174,7 +185,9 @@ export function createStoryArt(options: StoryArtOptions): StoryArtDecorator {
         const open: Partial<Record<ArtSlot, string[]>> = {};
         /** What a meal shows when its new main dish cannot be drawn. */
         const standIns = new Map<ArtSlot, Plate>();
-        for (const [meal, items] of (options.food === false ? [] : Object.entries(menus)) as [ArtSlot, string[]][]) {
+        for (const [meal, all] of (options.food === false ? [] : Object.entries(menus)) as [ArtSlot, string[]][]) {
+          // The dish the operator named comes first, whatever else the meal has.
+          const items = chosen.get(meal) ?? all;
           const pick = pictures?.pick(items);
           const plate: Plate | undefined = pick && { dish: { meal, item: pick.item, description: pick.entry.looks, source: `library:${pick.entry.id}` }, entry: pick.entry };
           // A new dish that outranks everything with a picture is the main dish: the AI links or draws just that one.
@@ -212,7 +225,7 @@ export function createStoryArt(options: StoryArtOptions): StoryArtDecorator {
         };
         if (!usesAi) for (const meal of Object.keys(open) as ArtSlot[]) lack(meal, 'not-in-library');
         else if (Object.keys(open).length) {
-          try { await drawWithAi(open, pictures, plates, report, lack, keepFood); }
+          try { await drawWithAi(open, pictures, plates, report, lack, isFood => keepFood(async item => confirmed.some(line => line.includes(item)) || isFood(item))); }
           catch (error) {
             // The library plates still go out when the AI fails; only the open meals lose theirs.
             report.imageError = safeError(error);
@@ -291,13 +304,13 @@ export function createStoryArt(options: StoryArtOptions): StoryArtDecorator {
     report: StoryArtReport, lack: (meal: ArtSlot, reason: MissingDish['reason']) => void,
     keepFood: (isFood: (item: string) => Promise<boolean>) => Promise<void>): Promise<void> {
     const config = options.mode === 'generate' && !options.ai ? cloudflareConfig() : undefined;
-    const ai = options.ai ?? (config ? createFoodAi(config) : undefined);
+    const ai = options.ai ?? (config ? createFoodAi(config, fetch, options.readers) : undefined);
     // Without a library every dish of the day is open, and nearly all of them are plain food.
     if (pictures) await keepFood(item => isFood(item, ai, report));
     const meals = Object.keys(open) as ArtSlot[];
     if (!meals.length) return;
     // A new picture changes the key, so earlier selections are linked to the library again.
-    const selectionKey = hash({ model: FOOD_SELECTION_MODEL, version: SELECTION_VERSION, menus: open, ...(pictures ? { library: pictures.version } : {}) });
+    const selectionKey = hash({ model: KEPT_BY, version: SELECTION_VERSION, menus: open, ...(pictures ? { library: pictures.version } : {}) });
     const selectionPath = resolve(cacheDir, 'selections', `${selectionKey}.json`);
     const selectionCache = await readOptional(selectionPath);
     let chosen: SelectedDish[] | undefined;
@@ -342,7 +355,7 @@ export function createStoryArt(options: StoryArtOptions): StoryArtDecorator {
 
   /** Without an answer kept or to be had, a text passes for food: nothing is drawn then either. */
   async function isFood(item: string, ai: FoodAi | undefined, report: StoryArtReport): Promise<boolean> {
-    const path = resolve(cacheDir, 'foods', `${hash({ model: FOOD_SELECTION_MODEL, version: FOOD_CHECK_VERSION, item: item.normalize('NFC') })}.json`);
+    const path = resolve(cacheDir, 'foods', `${hash({ model: KEPT_BY, version: FOOD_CHECK_VERSION, item: item.normalize('NFC') })}.json`);
     const kept = (await readOptional(path))?.toString();
     if (kept === 'true' || kept === 'false') {
       report.cacheHits++;

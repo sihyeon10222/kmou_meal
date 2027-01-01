@@ -1,8 +1,6 @@
+import { DEFAULT_READERS, type ReaderModels } from '../../domain/reader-model.js';
 import { safeError } from '../../utils/safe-error.js';
 
-export const FOOD_SELECTION_MODEL = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
-/** Knows Korean dishes better than the selection model, so it writes what the illustrator draws. */
-export const FOOD_DESCRIPTION_MODEL = '@cf/openai/gpt-oss-120b';
 export interface CloudflareConfig { accountId: string; apiToken: string }
 export interface CloudflareAiFailure {
   operation: string; model: string; status: number; codes: number[];
@@ -14,6 +12,10 @@ export class CloudflareAiError extends Error {
     this.name = 'CloudflareAiError';
   }
 }
+/** Codes for a model that is unknown, deprecated, or not for this account or its free plan: developers.cloudflare.com/workers-ai/platform/errors. */
+const GONE_CODES = [5007, 3042, 5028, 5035, 5018, 3041, 5016];
+/** Whether another model has to be picked, rather than another key made. */
+export const modelGone = ({ status, codes }: Pick<CloudflareAiFailure, 'status' | 'codes'>): boolean => status === 410 || codes.some(code => GONE_CODES.includes(code));
 /** A pre-made picture the description model may link a dish to. */
 export interface FoodPicture { id: string; name: string; looks: string }
 export interface FoodAi {
@@ -82,7 +84,7 @@ Pre-made pictures are listed below as "id: name (what it shows)". For each meal 
 
 ${library.map(picture => `${picture.id}: ${picture.name} (${picture.looks})`).join('\n')}`;
 
-export function createFoodAi(config: CloudflareConfig, request: typeof fetch = fetch): FoodAi {
+export function createFoodAi(config: CloudflareConfig, request: typeof fetch = fetch, { reader, judge }: ReaderModels = DEFAULT_READERS): FoodAi {
   const run = async (operation: string, model: string, body: Record<string, unknown>, timeout: number): Promise<unknown> => {
     const response = await request(`https://api.cloudflare.com/client/v4/accounts/${config.accountId}/ai/run/${model}`, {
       method: 'POST', headers: { Authorization: `Bearer ${config.apiToken}`, 'Content-Type': 'application/json' },
@@ -144,8 +146,8 @@ export function createFoodAi(config: CloudflareConfig, request: typeof fetch = f
         if (typeof answer?.kind !== 'string' || !kind.enum.includes(answer.kind)) throw new Error('음식 판별 응답 형식이 잘못되었습니다.');
         return answer;
       };
-      const first = await read(FOOD_SELECTION_MODEL, FOOD_MEANING_PROMPT, { text }, { meaning: { type: 'string' }, kind }, 120);
-      const verdict = await read(FOOD_DESCRIPTION_MODEL, FOOD_VERDICT_PROMPT, { text, guess: first.meaning }, { kind }, 2000);
+      const first = await read(reader, FOOD_MEANING_PROMPT, { text }, { meaning: { type: 'string' }, kind }, 120);
+      const verdict = await read(judge, FOOD_VERDICT_PROMPT, { text, guess: first.meaning }, { kind }, 2000);
       return (verdict.kind === 'unsure' ? first.kind : verdict.kind) === 'food';
     },
     async select(menus, library = []) {
@@ -153,7 +155,7 @@ export function createFoodAi(config: CloudflareConfig, request: typeof fetch = f
       // The model copies a name from the meal's own list; an index was off by one often enough to draw the wrong dish.
       // A corner that serves one dish needs no judgement.
       const choices = Object.fromEntries(Object.entries(menus).filter(([, items]) => items.length > 1));
-      const picked = Object.keys(choices).length ? await ask('메뉴 선택', FOOD_SELECTION_MODEL, SELECTION_PROMPT, choices,
+      const picked = Object.keys(choices).length ? await ask('메뉴 선택', reader, SELECTION_PROMPT, choices,
         meal => ({ item: { type: 'string', enum: choices[meal]! } }), 300, 30_000) : {};
       const items = Object.fromEntries(meals.map(meal => {
         const item = menus[meal]!.length === 1 ? menus[meal]![0] : (picked[meal] as { item?: unknown } | null | undefined)?.item;
@@ -161,7 +163,7 @@ export function createFoodAi(config: CloudflareConfig, request: typeof fetch = f
         return [meal, item];
       }));
       // A reasoning model: most of the budget is thinking, the answer itself is about 150 tokens a dish.
-      const described = await ask('음식 설명', FOOD_DESCRIPTION_MODEL, DESCRIPTION_PROMPT + (library.length ? libraryPrompt(library) : ''), items, () => ({
+      const described = await ask('음식 설명', judge, DESCRIPTION_PROMPT + (library.length ? libraryPrompt(library) : ''), items, () => ({
         dish: { type: 'string', minLength: 3, maxLength: 120 },
         description: { type: 'string', minLength: 40, maxLength: 600 },
         ...(library.length ? { library: { type: 'string', enum: [...library.map(picture => picture.id), 'none'] } } : {}),

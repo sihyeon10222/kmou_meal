@@ -91,13 +91,21 @@ export class InstagramPublisher {
     if (data.success !== true) throw new Error('Instagram 게시물 삭제 응답이 올바르지 않습니다.');
   }
 
-  async checkAccount(): Promise<void> {
+  /** Resolves to the account's name. */
+  async checkAccount(): Promise<string> {
     // Unified Login's /me is a Business Integration System User, so look up
     // the Instagram account directly by the ID from /me/assigned_instagram_accounts.
+    // Its username is not compared: the operator may rename the account in the app at any time.
     const account = await this.request(this.config.igUserId, 'GET', { fields: 'id,username' });
-    if (account.id !== this.config.igUserId || account.username !== 'kmou_meal') {
-      throw new Error('Instagram 토큰의 계정이 설정된 @kmou_meal과 다릅니다.');
-    }
+    if (account.id !== this.config.igUserId) throw new Error('Instagram 토큰의 계정이 설정된 IG_USER_ID와 다릅니다.');
+    return typeof account.username === 'string' ? account.username : account.id;
+  }
+
+  /** When the token stops working, as `YYYY-MM-DD`; undefined for one without an end, as the system user's should be. */
+  async tokenExpiry(): Promise<string | undefined> {
+    const { data } = await this.request('debug_token', 'GET', { input_token: this.config.igAccessToken });
+    const at = isGraphData(data) ? data.expires_at : undefined;
+    return typeof at === 'number' && at > 0 ? new Date(at * 1_000).toISOString().slice(0, 10) : undefined;
   }
 
   async createContainer(imageUrl: string): Promise<string> {

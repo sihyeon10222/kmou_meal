@@ -1,5 +1,8 @@
 import { englishWeekday, mondayOf, validateDate } from './dates.js';
+import { DEFAULT_CAPTION, normalizeNote, normalizeTags, type CaptionSettings } from './caption.js';
+import { isDishRule, MAX_DISH_RULES, normalizeDish } from './dish-rules.js';
 import { DEFAULT_PICTURE_MODEL, isModelId } from './picture-model.js';
+import { DEFAULT_READERS, isReaderId } from './reader-model.js';
 import type { Restaurant } from './story.js';
 
 /** Meals with serving hours of their own. The snack bar serves one session, kept as its lunch. */
@@ -9,6 +12,8 @@ export type HourMeal = typeof HOUR_MEALS[number];
 export type MealHours = Record<HourMeal, string>;
 
 export interface RestaurantSettings {
+  /** The title of its images where that is not the usual name; an empty string keeps the usual one. */
+  name: string;
   /** Building and floor, or an empty string to show nothing. */
   place: string;
   hours: {
@@ -86,11 +91,24 @@ export interface Settings extends InfoSettings {
     mascot: boolean;
     /** The Gemini model that draws new dishes. Its price is read from Google when it is needed. */
     model: string;
+    /** The free Workers AI models that read the names of dishes (`ReaderModels`). */
+    reader: string;
+    judge: string;
+    /** What the operator decided about single dishes, by name (`DishRule`). */
+    dishes: Record<string, string>;
     /** Monthly Gemini budget in USD; null leaves it to `GEMINI_MONTHLY_BUDGET_USD`. */
     monthlyBudget: number | null;
   };
+  caption: CaptionSettings;
   notify: 'off' | 'failures' | 'all';
+  /** News of these kinds stays out of Telegram; GitHub's issues still get it. */
+  muted: Record<Topic, boolean>;
+  /** Start a scheduled run that never began, half an hour late, instead of only telling about it. */
+  restartMissed: boolean;
 }
+/** The kinds of news the operator can do without. That posting or the bot itself is broken is none of them. */
+export const TOPICS = ['notices', 'menus', 'art', 'model', 'updates'] as const;
+export type Topic = typeof TOPICS[number];
 
 export const SETTINGS_RESTAURANTS = ['teacher', 'snack', 'dormitory', 'badaro'] as const satisfies readonly Restaurant[];
 export const MAX_MONTHLY_BUDGET = 20;
@@ -121,20 +139,23 @@ export const DEFAULT_SETTINGS: Settings = {
   display: { place: true, hours: true, thousandWon: true, changedDots: true, completion: true },
   thousandWon: { restaurant: 'teacher', vacation: true },
   dated: [],
-  art: { food: 'generate', sides: 2, mascot: true, model: DEFAULT_PICTURE_MODEL, monthlyBudget: null },
+  art: { food: 'generate', sides: 2, mascot: true, model: DEFAULT_PICTURE_MODEL, ...DEFAULT_READERS, dishes: {}, monthlyBudget: null },
+  caption: DEFAULT_CAPTION,
   notify: 'failures',
+  muted: { notices: false, menus: false, art: false, model: false, updates: false },
+  restartMissed: false,
   restaurants: {
-    teacher: { place: '어울림관 5층', hours: {
+    teacher: { name: '', place: '어울림관 5층', hours: {
       weekday: { breakfast: '08:00~10:00', lunch: '11:30~13:30', dinner: '17:00~18:30' }, weekend: { ...NO_HOURS }, vacation: null,
     }, vacationClosed: { ...ALL_SERVED }, closed: { ...ALL_SERVED } },
-    snack: { place: '어울림관 3층', hours: { weekday: { ...NO_HOURS, lunch: '11:00~14:00' }, weekend: { ...NO_HOURS }, vacation: null },
+    snack: { name: '', place: '어울림관 3층', hours: { weekday: { ...NO_HOURS, lunch: '11:00~14:00' }, weekend: { ...NO_HOURS }, vacation: null },
       vacationClosed: { ...ALL_CORNERS }, closed: { ...ALL_CORNERS } },
-    dormitory: { place: '아라관 2층', hours: {
+    dormitory: { name: '', place: '아라관 2층', hours: {
       weekday: { breakfast: '08:00~09:00', lunch: '11:40~13:30', dinner: '17:00~18:30' },
       weekend: { breakfast: '08:00~09:00', lunch: '12:00~13:00', dinner: '17:00~18:00' },
       vacation: { ...NO_HOURS, lunch: '12:00~13:00', dinner: '17:00~18:00' },
     }, vacationClosed: { ...ALL_SERVED, breakfast: true }, closed: { ...ALL_SERVED } },
-    badaro: { place: '승선생활관 1층', hours: {
+    badaro: { name: '', place: '승선생활관 1층', hours: {
       weekday: { breakfast: '07:40~09:00', lunch: '11:50~13:00', dinner: '17:30~19:00' }, weekend: { ...NO_HOURS }, vacation: { ...NO_HOURS },
     }, vacationClosed: { ...ALL_SERVED }, closed: { ...ALL_SERVED } },
   },
@@ -251,6 +272,15 @@ export function normalizePlace(text: string): string | undefined {
   return [...place].length <= MAX_PLACE && PLACE.test(place) ? place : undefined;
 }
 
+/** As long as the longest of the usual names, which is what the title has room for. */
+const MAX_NAME = 6;
+/** Another name for the title of the images; `없음` or a blank brings the usual one back. */
+export function normalizeName(text: string): string | undefined {
+  const name = text.replace(/\s+/gu, ' ').trim();
+  if (!name || name === '없음') return '';
+  return [...name].length <= MAX_NAME && PLACE.test(name) ? name : undefined;
+}
+
 function isDate(value: unknown): value is string {
   try { return typeof value === 'string' && validateDate(value) === value; } catch { return false; }
 }
@@ -300,6 +330,7 @@ export function parseSettings(text: string | undefined): { settings: Settings; w
     for (const key of SETTINGS_RESTAURANTS) {
       const path = `${prefix}restaurants.${key}`, target = info.restaurants[key];
       const source = branch(restaurants, key, path);
+      target.name = read(source, 'name', path, target.name, value => typeof value === 'string' ? normalizeName(value) : undefined);
       target.place = read(source, 'place', path, target.place, value => typeof value === 'string' ? normalizePlace(value) : undefined);
       const hours = branch(source, 'hours', `${path}.hours`);
       const meals = (day: Json, name: string, base: MealHours): MealHours => Object.fromEntries(HOUR_MEALS.map(meal =>
@@ -362,7 +393,17 @@ export function parseSettings(text: string | undefined): { settings: Settings; w
   settings.art.model = read(art, 'model', 'art', settings.art.model, value => typeof value === 'string' && isModelId(value) ? value : undefined);
   settings.art.monthlyBudget = read<number | null>(art, 'monthlyBudget', 'art', settings.art.monthlyBudget,
     value => value === null || (typeof value === 'number' && value >= 0 && value <= MAX_MONTHLY_BUDGET) ? value : undefined);
+  for (const role of ['reader', 'judge'] as const) settings.art[role] = read(art, role, 'art', settings.art[role], value => typeof value === 'string' && isReaderId(value) ? value : undefined);
+  for (const [name, rule] of Object.entries(branch(art, 'dishes', 'art.dishes')).slice(0, MAX_DISH_RULES)) {
+    if (normalizeDish(name) === name && isDishRule(rule)) settings.art.dishes[name] = rule; else warnings.push(`art.dishes.${name}`);
+  }
+  const caption = branch(stored, 'caption', 'caption'), tags = branch(caption, 'tags', 'caption.tags');
+  settings.caption.note = read(caption, 'note', 'caption', settings.caption.note, value => typeof value === 'string' ? normalizeNote(value) : undefined);
+  for (const key of SETTINGS_RESTAURANTS) settings.caption.tags[key] = read(tags, key, 'caption.tags', settings.caption.tags[key], value => typeof value === 'string' ? normalizeTags(value) : undefined);
   settings.notify = read(stored, 'notify', 'settings', settings.notify, oneOf('off', 'failures', 'all'));
+  const muted = branch(stored, 'muted', 'muted');
+  for (const topic of TOPICS) settings.muted[topic] = read(muted, topic, 'muted', settings.muted[topic], flag);
+  settings.restartMissed = read(stored, 'restartMissed', 'settings', settings.restartMissed, flag);
 
   if (stored.dated !== undefined && !Array.isArray(stored.dated)) warnings.push('dated');
   for (const [index, entry] of (Array.isArray(stored.dated) ? stored.dated as unknown[] : []).entries()) {

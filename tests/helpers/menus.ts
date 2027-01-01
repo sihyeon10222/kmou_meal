@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises';
-import { parseCoopMenu } from '../../src/clients/kmou/coop.js';
+import { parseCoopMenu } from '../../src/clients/kmou/coop-page.js';
 
 export const coopHtml = await readFile(new URL('../fixtures/kmou/coop.html', import.meta.url), 'utf8');
 export const coopMenu = parseCoopMenu(coopHtml, '2026-09-18');

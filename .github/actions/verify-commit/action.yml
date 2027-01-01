@@ -1,23 +1,35 @@
 name: Verify commit
-description: Run typecheck, lint and tests unless Validate KMOU already passed for this commit
+description: Run typecheck, lint and tests unless Validate KMOU already passed for this code
 inputs:
   github-token:
-    description: Token with actions:read, used to look up earlier Validate KMOU runs
+    description: Token with actions:read and pull-requests:read, used to look up earlier Validate KMOU runs
     required: true
 runs:
   using: composite
   steps:
     # Publishing runs src through tsx, so the build step is not needed here.
-    # When the lookup fails or finds no successful run, the full checks run.
+    # When a lookup fails or finds no successful run, the full checks run.
+    # GitHub starts no run for what its own token merged, so a Dependabot merge has none. Its pull request was checked
+    # before it merged, and when both hold the very same files that check counts: otherwise every post until the next
+    # push would wait for the whole test suite, and one test failing by chance would keep it from going out.
     - name: Check unless CI already passed
       shell: bash
       env:
         GH_TOKEN: ${{ inputs.github-token }}
       run: |
-        passed=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&status=success&per_page=1" --jq '.total_count' 2>/dev/null || echo 0)
-        if [ "${passed:-0}" -gt 0 ]; then
-          echo "Validate KMOU가 $GITHUB_SHA 커밋을 이미 통과시켜 검증을 생략합니다."
+        api() { gh api "repos/$GITHUB_REPOSITORY/$1" --jq "$2" 2>/dev/null; }
+        passed() { [ "$(api "actions/workflows/ci.yml/runs?head_sha=$1&status=success&per_page=1" .total_count || echo 0)" -gt 0 ] 2>/dev/null; }
+        tree() { api "commits/$1" .commit.tree.sha; }
+        checked=""
+        if passed "$GITHUB_SHA"; then checked="$GITHUB_SHA"; else
+          for head in $(api "commits/$GITHUB_SHA/pulls" '.[] | select(.merged_at != null) | .head.sha'); do
+            own=$(tree "$GITHUB_SHA") || own=""
+            if [ -n "$own" ] && [ "$(tree "$head")" = "$own" ] && passed "$head"; then checked="$head"; break; fi
+          done
+        fi
+        if [ -n "$checked" ]; then
+          echo "Validate KMOU가 같은 코드($checked)를 이미 통과시켜 검증을 생략합니다."
         else
-          echo "같은 커밋의 성공한 Validate KMOU 기록이 없어 전체 검증을 실행합니다."
+          echo "같은 코드의 성공한 Validate KMOU 기록이 없어 전체 검증을 실행합니다."
           npm run typecheck && npm run lint && npm test
         fi

@@ -1,5 +1,5 @@
 import { GitHubIssues, OPERATOR } from '../clients/github/issues.js';
-import { fetchNotices, NOTICE_BOARDS, type Notice, type NoticeBoard } from '../clients/kmou/notices.js';
+import { fetchNotices, NOTICE_BOARDS, SITE, type Notice, type NoticeBoard } from '../clients/kmou/notices.js';
 import { addDays, shortDate, seoulDate } from '../domain/dates.js';
 import type { Upkeep } from '../domain/publishing.js';
 import { safeError } from '../utils/safe-error.js';
@@ -31,7 +31,7 @@ export async function watchSchoolNotices(env: NodeJS.ProcessEnv = process.env, t
     } catch (error) {
       console.warn(`공지를 확인하지 못했습니다: ${safeError(error, env)}`);
       // One that is only down answers again tomorrow; one that looks different would keep every later notice a secret.
-      return /형식이 바뀌었습니다/.test(safeError(error, env)) ? [{ key: `${board.name}:${today.slice(0, 7)}`, line: `⚠️ ${safeError(error, env)} 고칠 때까지 식당 공지를 알리지 못합니다. 읽는 코드는 \`src/clients/kmou/notices.ts\`입니다.` }] : [];
+      return /형식이 바뀌었습니다/.test(safeError(error, env)) ? [{ key: `${board.name}:${today.slice(0, 7)}`, line: `⚠️ ${safeError(error, env)} 그동안은 식당 공지를 알리지 못하니, 학기 초와 방학 전에 공지를 직접 확인해 주세요: ${SITE}${board.path} 이 알림은 봇의 알림 화면에서 끌 수 있습니다.` }] : [];
     }
   }))).flat();
   if (!news.length) return undefined;
@@ -44,5 +44,5 @@ export async function watchSchoolNotices(env: NodeJS.ProcessEnv = process.env, t
     if (fresh.length) await issues.comment(number, `${fresh.map(marker).join('')}\n@${OPERATOR}\n${fresh.map(({ line }) => `- ${line.replace('\n', ' ')}`).join('\n')}`);
   } catch (error) { console.warn(`식당 공지 알림을 보내지 못했습니다: ${safeError(error, env)}`); }
   if (!fresh.length) return undefined;
-  return { line: [...fresh.map(({ line }) => line), "식당 시간이나 장소가 바뀌면 '식당 정보'에서 날짜를 정해 미리 바꿔 두세요."].join('\n\n'), fresh: true, opens: 'info' };
+  return { line: [...fresh.map(({ line }) => line), "식당 시간이나 장소가 바뀌면 '식당 정보'에서 날짜를 정해 미리 바꿔 두세요."].join('\n\n'), fresh: true, opens: 'info', topic: 'notices' };
 }

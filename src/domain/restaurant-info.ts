@@ -29,6 +29,9 @@ interface InfoDay { date: string; sections: readonly MenuSection[]; closure?: st
 /** `terms` empty or missing: the semesters are unknown, so no day counts as vacation. */
 export interface InfoCalendar { holidays: Holidays; terms?: readonly Term[] }
 
+/** The operator's own title for the restaurant's images that day; undefined for the usual name. */
+export const titleOn = (settings: Settings, restaurant: Restaurant, date: string): string | undefined => settingsOn(settings, date).restaurants[restaurant].name || undefined;
+
 const HOUR_KEYS: Readonly<Record<string, HourMeal>> = { breakfast: 'breakfast', lunch: 'lunch', dinner: 'dinner' };
 
 const isVacation = (date: string, { terms }: InfoCalendar) => !!terms?.length && !inTerm(date, terms);
@@ -72,7 +75,7 @@ function sellsBreakfast(restaurant: Restaurant, date: string, settings: Settings
  */
 const movedBreakfast = (restaurant: Restaurant, date: string, settings: Settings, calendar: InfoCalendar) =>
   restaurant === 'teacher' && settings.display.thousandWon && settingsOn(settings, date).thousandWon.restaurant === 'snack' && closedCells(settings, restaurant, date, isVacation(date, calendar)).breakfast
-    ? `${RESTAURANT_NAMES.snack}에서 운영` : undefined;
+    ? `${titleOn(settings, 'snack', date) ?? RESTAURANT_NAMES.snack}에서 운영` : undefined;
 
 /** What stands in the blank cells the restaurant does not serve that day, by section key; undefined when there is none. */
 export function unservedNotices(restaurant: Restaurant, date: string, sections: readonly Pick<MenuSection, 'key' | 'items'>[], settings: Settings, calendar: InfoCalendar): Record<string, string> | undefined {

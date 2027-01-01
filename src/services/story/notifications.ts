@@ -1,3 +1,4 @@
+import { modelGone } from '../../clients/cloudflare/food-ai.js';
 import { GitHubIssues, OPERATOR } from '../../clients/github/issues.js';
 import { isoWeek, seoulDate, shortDate } from '../../domain/dates.js';
 import type { EmptyStreak } from './empty-watch.js';
@@ -79,7 +80,7 @@ export function emptyMenuNotice(streaks: readonly EmptyStreak[], url?: string): 
     '| 식당 | 비어 있는 날 |', '| --- | --- |',
     ...streaks.map(streak => `| ${cell(streak.title)} | ${streak.dates.map(shortDate).join(', ')} |`), '',
     `- 학교 식단 페이지에도 메뉴가 없으면 ${vacation ? `${everyone}이 모두 쉬는` : '학교가 올리지 않은'} 것이라 할 일이 없습니다.`,
-    '- 학교 식단 페이지에는 메뉴가 보이면 응답 형식이 바뀐 것이라 조회 코드(`src/clients/kmou`)를 고쳐야 합니다.',
+    '- 학교 식단 페이지에는 메뉴가 보이면 읽는 방식이 어긋난 것입니다. 텔레그램 봇의 식단 고치기에서 직접 입력하면 그 식단으로 올라갑니다. 근본 원인은 조회 코드(`src/clients/kmou`)에 있습니다.',
     '- 같은 식당은 한 주에 한 번만 알립니다.',
     ...(url ? [`- 실행 기록: ${url}`] : []),
   ].join('\n');
@@ -104,11 +105,12 @@ const ART_ISSUE_TITLE = 'KMOU 음식 그림 오류 알림';
 const ART_ISSUE_BODY = 'Daily 실행에서 메뉴를 고르거나 음식 그림을 그리는 AI가 실패하면 댓글로 알립니다. Story는 그 그림 없이 게시되고 실행도 성공으로 끝나므로, 이 알림이 없으면 알 수 없습니다. 알림을 받으려면 이 이슈를 구독하세요.';
 
 /** What the operator has to do about a failure: replace a rejected key, pick another model, fill in the settings, or only watch. */
-type ArtFailureKind = 'cloudflare-auth' | 'gemini-auth' | 'gemini-model' | 'config' | 'other';
+type ArtFailureKind = 'cloudflare-auth' | 'cloudflare-model' | 'gemini-auth' | 'gemini-model' | 'config' | 'other';
 export interface ArtFailure { kind: ArtFailureKind; story: string; error: string }
 
 const ART_REMEDY: Record<ArtFailureKind, string> = {
   'cloudflare-auth': '**Cloudflare 토큰이 거절됐습니다.** Workers AI 권한이 있는 토큰을 새로 만들어 Secret `CLOUDFLARE_API_TOKEN`에 등록하세요. Cloudflare 계정을 바꿨다면 `CLOUDFLARE_ACCOUNT_ID`도 바꿉니다. 고칠 때까지 보관함에 없는 메뉴는 그림 없이 나갑니다.',
+  'cloudflare-model': '**메뉴 이름을 읽는 AI 모델을 더는 쓸 수 없습니다.** Cloudflare가 그 모델을 없앴거나 유료로 바꿨습니다. 텔레그램 봇에서 그림 → 메뉴 읽는 AI로 다른 모델을 고르세요. 그때까지 보관함에 없는 메뉴는 그림 없이 나갑니다.',
   'gemini-auth': '**Gemini API 키가 거절됐습니다.** AI Studio에서 키를 새로 만들어 Secret `GEMINI_API_KEY`에 등록하세요. 고칠 때까지 보관함에 없는 메뉴는 그림 없이 나갑니다.',
   'gemini-model': '**지금 그림 모델이 요청을 받지 않습니다.** 종료됐거나, 이름이 틀렸거나, 이 방식으로 그림을 그리지 못하는 모델일 수 있습니다. 텔레그램 봇에서 그림 → 그림 모델 바꾸기로 다른 모델을 고르세요. 그때까지 보관함에 없는 메뉴는 그림 없이 나갑니다.',
   config: '**Cloudflare 설정이 비어 있거나 형식이 잘못됐습니다.** Secret `CLOUDFLARE_ACCOUNT_ID`와 `CLOUDFLARE_API_TOKEN`을 확인하세요. 고칠 때까지 보관함에 없는 메뉴는 그림 없이 나갑니다.',
@@ -122,7 +124,7 @@ export function artFailures(results: readonly RunResult[]): ArtFailure[] {
     const unset = art.missing?.some(dish => dish.reason === 'missing-cloudflare-config');
     const error = art.imageError ?? (art.status === 'failed' ? art.reason ?? '알 수 없는 오류' : unset ? 'Cloudflare 설정 없음' : undefined);
     if (error === undefined) return [];
-    const kind: ArtFailureKind = [401, 403].includes(art.cloudflareError?.status ?? 0) ? 'cloudflare-auth'
+    const kind: ArtFailureKind = art.cloudflareError && modelGone(art.cloudflareError) ? 'cloudflare-model' : [401, 403].includes(art.cloudflareError?.status ?? 0) ? 'cloudflare-auth'
       // Google answers an invalid key with HTTP 400, so its message decides.
       : /^Gemini .*(HTTP 40[13]\b|API key)/i.test(error) ? 'gemini-auth'
       : /^Gemini .*HTTP 40[04]\b/.test(error) ? 'gemini-model'

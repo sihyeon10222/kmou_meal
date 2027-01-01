@@ -14,11 +14,11 @@ const MENUS = { today: '그날', tomorrow: '다음 날' } as const;
 export const asFeed = (text: string | undefined): Feed | undefined => text === 'story' || text === 'weekly' ? text : undefined;
 const RANGE = '오전 6시부터 밤 11시까지 고를 수 있습니다.';
 /** `nextRuns` is the menu's own line on what goes out next. */
-export function timesScreen(settings: Settings, nextRuns: string[], movable: boolean): Screen {
+export function timesScreen(settings: Settings, nextRuns: string[], movable: boolean, restart: Button): Screen {
   return {
     text: ['올리는 시각', `Story: 매일 ${timeLabel(runTime(settings, 'story'))}에 ${MENUS[postedMenu(settings)]} 식단\n주간 피드: 매일 ${timeLabel(runTime(settings, 'weekly'))}에 확인`,
-      nextRuns.join('\n'), movable ? '바꿀 것을 고르세요.' : 'cron-job.org의 API 키를 아직 넣지 않아 봇에서 바꿀 수 없습니다.'].join('\n\n'),
-    buttons: [...(movable ? [[{ text: 'Story 시각', data: 'm:time:story' }, { text: '주간 피드 시각', data: 'm:time:weekly' }]] : []), [{ text: '← 게시', data: 'm:posting' }]],
+      nextRuns.join('\n'), '빠진 실행 저절로 시작: 예약된 시각에 시작되지 않은 날, 밤 10시 30분에 봇이 대신 시작합니다. 끄면 알리기만 하고 버튼을 보냅니다.', movable ? '바꿀 것을 고르세요.' : 'cron-job.org의 API 키를 아직 넣지 않아 봇에서 바꿀 수 없습니다.'].join('\n\n'),
+    buttons: [...(movable ? [[{ text: 'Story 시각', data: 'm:time:story' }, { text: '주간 피드 시각', data: 'm:time:weekly' }]] : []), [restart], [{ text: '← 게시', data: 'm:posting' }]],
   };
 }
 

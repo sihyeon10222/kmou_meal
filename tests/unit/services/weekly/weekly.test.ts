@@ -746,3 +746,25 @@ test('first and republish caption formats for every restaurant', () => {
     }
   }
 });
+
+test('a typed cell stands in the weekly table, also over a past menu that was posted, and a day typed whole is not fetched', async () => {
+  const asked: string[] = [], [monday, tuesday] = range.dates as [string, string];
+  const fetchWeek = createWeeklyFetcher({
+    dormitory: async date => { asked.push(String(date)); return { date: String(date), breakfast: ['빵'], lunch: ['국수'], dinner: ['죽'] }; },
+    badaro: async () => null, coop: async () => emptyCoop,
+  }, { [monday]: { dormitory: { breakfast: [], lunch: ['비빔밥'], dinner: [] } }, [tuesday]: { dormitory: { dinner: ['카레'] } } });
+  const week = await fetchWeek('dormitory', range), days = week.pages[0]!.days;
+  assert.ok(!asked.includes(monday) && asked.includes(tuesday));
+  assert.deepEqual(days.slice(0, 2).map(day => [day.edited, day.sections.map(({ items }) => items.join())]), [[['breakfast', 'lunch', 'dinner'], ['', '비빔밥', '']], [['dinner'], ['빵', '국수', '카레']]]);
+  const posted = menuSnapshot([{ kind: 'dormitory', days: days.map(({ edited: _edited, ...day }) => ({ ...day, sections: day.sections.map(section => ({ ...section, items: ['예전'] })) })) }]);
+  const later = prepareWeekly(week, posted, range.dates[3]!, true).pages[0]!.days;
+  assert.deepEqual(later.slice(0, 3).map(day => day.sections.map(({ items }) => items.join())), [['', '비빔밥', ''], ['예전', '예전', '카레'], ['예전', '예전', '예전']], 'only what was typed corrects a day that is over');
+  assert.ok(!('edited' in menuSnapshot(week.pages)[0]!.days[0]!), 'the record keeps menus only');
+});
+
+test('the operator\'s words and hashtags stand in the caption', () => {
+  const caption = { note: '방학 잘 보내세요!', tags: { dormitory: '', badaro: '', snack: '#학식', teacher: '' } };
+  assert.match(weeklyCaption('snack', undefined, false, true, caption), /다시 올립니다\.\n\n방학 잘 보내세요!\n\n#학식$/);
+  assert.match(weeklyCaption('teacher', undefined, false, true, { ...caption, note: '' }), /다시 올립니다\.$/);
+  assert.match(weeklyCaption('snack'), /\n\n#해양대학교 #해양대학식$/, 'unchanged without settings');
+});

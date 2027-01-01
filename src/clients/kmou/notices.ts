@@ -1,7 +1,7 @@
 import { attribute, elementsBelow, parseHtml, textOf } from '../../utils/html.js';
 import { fetchMenuText } from './transport.js';
 
-const SITE = 'https://www.kmou.ac.kr';
+export const SITE = 'https://www.kmou.ac.kr';
 /** The notice boards of whoever runs the four restaurants. The cooperative's is about its shops alone, the others about a whole residence. */
 export const NOTICE_BOARDS = [
   { name: '생협', path: '/coop/na/ntt/selectNttList.do?mi=1230&bbsId=11435' },

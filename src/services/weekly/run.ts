@@ -102,7 +102,10 @@ export async function runWeekly(range: WeeklyRange, kind: WeeklyKind | 'all', pr
       const closed = lookup ? withClosures(prepared, lookup.holidays, lookup.terms, settings) : prepared;
       const data = settings ? withInfo(closed, settings, lookup ?? { holidays: new Map() }) : closed;
       // The caption must not promise a replacement that no scheduled run would make, as after the week's last one.
-      if (settings && (!looksAgain(settings, current, range.monday, today) || !settings.posting.replaceWeekly || heldBy(settings, 'weekly', current, true) || (vacation && !settings.posting.vacation))) data.caption = weeklyCaption(current, data.updatedOn, data.vacation, false);
+      if (settings) {
+        const final = !looksAgain(settings, current, range.monday, today) || !settings.posting.replaceWeekly || !!heldBy(settings, 'weekly', current, true) || (vacation && !settings.posting.vacation);
+        data.caption = weeklyCaption(current, data.updatedOn, data.vacation, !final, settings.caption);
+      }
       result.images = (await deps.render(settings ? shown(data, settings) : data)).images;
       if (!preview) return { result, data };
       result.status = 'preview';

@@ -12,8 +12,9 @@ import { safeError } from '../../utils/safe-error.js';
 import { holidaysFor } from '../holidays.js';
 import { DEFAULT_SETTINGS, REST_DAY, serializeSettings, type Settings } from '../../domain/settings.js';
 import { settingsLine } from '../pause.js';
+import type { MenuEdits } from '../../domain/menu-edits.js';
 
-export async function executeWeekly(range: WeeklyRange | undefined, kind: WeeklyKind | 'all', preview: boolean, force = false, settings: Settings = DEFAULT_SETTINGS, manual = false, unlock = false) {
+export async function executeWeekly(range: WeeklyRange | undefined, kind: WeeklyKind | 'all', preview: boolean, force = false, settings: Settings = DEFAULT_SETTINGS, manual = false, unlock = false, edits?: MenuEdits) {
   const today = seoulDate();
   await mkdir('output', { recursive: true });
   const getServices = createPublishingServices();
@@ -24,7 +25,7 @@ export async function executeWeekly(range: WeeklyRange | undefined, kind: Weekly
   }
   const renderer = createWeeklyRenderer();
   const results = await runWeeks(range, kind, preview, force, {
-    fetch: createWeeklyFetcher(),
+    fetch: createWeeklyFetcher(undefined, edits),
     settings,
     holidays: dates => holidaysFor(dates),
     render: renderer.render,

@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { runStories, type RunDependencies } from '../../../../src/services/story/run.js';
 import { emptyCoop } from '../../../helpers/menus.js';
 import { PublishedStoryError } from '../../../../src/services/story/post.js';
+import { DEFAULT_SETTINGS } from '../../../../src/domain/settings.js';
 import type { StoryRenderData } from '../../../../src/domain/story.js';
 
 /** Staging that prepares nothing, so `publish` is the whole publishing step. */
@@ -295,4 +296,32 @@ test('all school menus are requested before the first render, and warm-up starts
   await runStories('today_full_batch', '2026-09-18', true, deps);
   await runStories('today_snack', '2026-09-19', false, deps);
   assert.deepEqual(warmUps, [true, false], 'a preview warms up rendering only; a weekend-only run warms up nothing');
+});
+
+test('what the operator typed comes before the school\'s menu, and a day typed whole does not need the school at all', async () => {
+  const rendered: StoryRenderData[] = [];
+  const down = async (): Promise<never> => { throw new Error('학교 응답 없음'); };
+  const deps = (edits: RunDependencies['edits'], fetchDormitory: RunDependencies['fetchDormitory']): RunDependencies => ({
+    fetchDormitory, fetchBadaro: down, fetchCoop: down, ...(edits ? { edits } : {}), settings: DEFAULT_SETTINGS,
+    render: async data => { rendered.push(data); return 'image.jpg'; }, stage: publishing(async () => undefined),
+  });
+  const school = async (date?: Date | string) => ({ date: String(date), breakfast: ['빵'], lunch: ['국수'], dinner: [] });
+  const [fixed] = await runStories('today_dormitory_full', '2026-09-21', false, deps({ '2026-09-21': { dormitory: { lunch: ['비빔밥'] } } }, school));
+  assert.deepEqual([fixed!.status, fixed!.edited, rendered[0]!.sections.map(({ items }) => items)], ['published', true, [['빵'], ['비빔밥'], []]]);
+  const [partly] = await runStories('today_dormitory_full', '2026-09-21', false, deps({ '2026-09-21': { dormitory: { lunch: ['비빔밥'] } } }, down));
+  assert.deepEqual([partly!.status, partly!.stage], ['failed', 'fetch'], 'the other cells are still the school\'s');
+  const [whole] = await runStories('today_dormitory_full', '2026-09-21', false, deps({ '2026-09-21': { dormitory: { breakfast: [], lunch: ['비빔밥'], dinner: ['카레'] } } }, down));
+  assert.equal(whole!.status, 'published');
+  const [other] = await runStories('today_dormitory_full', '2026-09-22', false, deps({ '2026-09-21': { dormitory: { lunch: ['비빔밥'] } } }, school));
+  assert.equal(other!.edited, undefined);
+});
+
+test('one unreadable table fails its own restaurant, and a doubled day is noted for the restaurant it is about', async () => {
+  const results = await runStories('today_full_batch', '2026-09-21', true, {
+    fetchBadaro: async () => null, fetchDormitory: async () => null,
+    fetchCoop: async date => ({ ...emptyCoop, date: date!, snackCorner: { ...emptyCoop.snackCorner, western: ['돈까스'] }, unread: { staffRestaurant: '구조 오류' }, notes: [{ key: 'twice:2026-09-21:snack', text: '두 번' }, { key: 'twice:2026-09-21:teacher', text: '두 번' }] }),
+    render: async () => 'image.jpg', stage: publishing(async () => undefined), settings: DEFAULT_SETTINGS,
+  });
+  assert.deepEqual(results.map(({ mode, status, notes }) => [mode, status, notes?.map(({ key }) => key)]), [
+    ['today_dormitory_full', 'preview', undefined], ['today_badaro_full', 'preview', undefined], ['today_snack', 'preview', ['twice:2026-09-21:snack']], ['today_teacher_full', 'failed', undefined]]);
 });

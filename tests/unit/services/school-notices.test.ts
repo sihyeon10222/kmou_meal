@@ -31,7 +31,7 @@ test('a new notice is told once with its link, an old or pinned one is not told 
 
   assert.equal(await watch(new Error('생협 공지 실패: HTTP 503')), undefined, 'it answers again tomorrow');
   const changed = new Error('생협 공지 목록의 형식이 바뀌었습니다.');
-  assert.match((await watch(changed))!.line, /형식이 바뀌었습니다\. 고칠 때까지/);
+  assert.match((await watch(changed))!.line, /형식이 바뀌었습니다\. 그동안은[\s\S]*selectNttList\.do\?mi=1230/);
   assert.equal(await watch(changed, '2026-12-31'), undefined, 'once a month');
   assert.ok(await watch(changed, '2027-01-01'));
   assert.equal(warnings.mock.callCount(), 4);

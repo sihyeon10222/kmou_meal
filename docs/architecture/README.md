@@ -26,7 +26,7 @@ commands/main.ts
 | `src/renderer` | Playwright 브라우저 수명, 템플릿 주입, 스크린샷·Sharp 후처리 | `templates`, `domain`, `utils`, `config`, `clients/cloudflare` |
 | `src/templates` | HTML 문자열·CSS와 `page.evaluate`로 브라우저 안에서 실행하는 레이아웃 코드 | `templates`, `domain` |
 | `src/domain` | 데이터 계약과 순수 계산(날짜, 주간 완성 판정, 학기 판단, 빈 칸 문구, 운영 설정, 다음 예약 실행) | `domain` |
-| `src/bot` | 설정을 바꾸는 텔레그램 봇. 웹 표준 API만 쓰고 한 파일로 묶어 Supabase Edge Function에서 실행합니다. | `domain`, `clients/telegram`, `clients/github/actions`, `clients/google/picture-models`, `clients/cron-job`, `clients/supabase`의 `spend`·`posts`·`drawn-foods` |
+| `src/bot` | 설정을 바꾸는 텔레그램 봇. 웹 표준 API만 쓰고 한 파일로 묶어 Supabase Edge Function에서 실행합니다. | `domain`, `clients/telegram`, `clients/github`의 `actions`·`food-library`, `clients/google/picture-models`, `clients/cloudflare/model-catalog`, `clients/kmou/menu-reader`, `clients/cron-job`, `clients/supabase`의 `spend`·`posts`·`drawn-foods` |
 | `src/utils` | 비밀값을 가린 오류 문자열, HTTP 재시도 판정, 동시 작업 대기, HTML 읽기 등 범용 함수 | `utils` |
 | `src/assets` | 실행 폰트·캐릭터 이미지와 라이선스 | — |
 
@@ -40,20 +40,20 @@ commands/main.ts
 ```text
 kmou_meal/
 ├── src/
-│   ├── commands/            # main(story·feed) · options · check-setup · fetch-menu · report(실행 결과를 텔레그램으로) · redraw(그린 그림 다시 그리기)
-│   ├── bot/                 # 텔레그램 봇(Supabase Edge Function): main(진입점) · handler(웹훅·저장·테스트 요청·직접 올리기·예약 실행 확인) · menu(화면과 버튼) · post(직접 올리기 화면) · preview(테스트 이미지 화면) · info(식당 정보 화면과 날짜를 정한 변경) · calendar(날짜·주 고르는 달력) · status(게시 현황과 멈춘 게시물 풀기) · times(올리는 시각 화면) · pictures(새로 그린 그림 화면) · model(그림 모델 바꾸기 화면)
-│   ├── config/              # env · publishing · paths · settings(KMOU_SETTINGS 읽기)
-│   ├── services/            # holidays(공휴일 달력 + 계산 공휴일, 실패 시 계산만 · 학사일정의 학기, 실패 시 추정) · retention(30일 지난 게시 이미지 정리) · dependency-updates(멈춘 Dependabot 업데이트 알림) · pause(자동 게시를 꺼 둔 동안의 계정 점검·주간 알림) · telegram-report(실행 결과·감시 알림·테스트 이미지 전송) · bot-watch(봇 점검) · picture-models(새 그림 모델과 지금 모델의 종료 알림) · food-redraw(그린 그림 다시 그리기·되돌리기) · school-notices(식당에 관한 학교의 새 공지 알림)
+│   ├── commands/            # main(story·feed) · options · check-setup · fetch-menu · report(실행 결과를 텔레그램으로) · redraw(그린 그림 다시 그리기) · check-services(봇의 전체 점검)
+│   ├── bot/                 # 텔레그램 봇(Supabase Edge Function): main(진입점) · handler(웹훅·저장·테스트 요청·직접 올리기·예약 실행 확인) · menu(화면과 버튼) · post(직접 올리기 화면) · preview(테스트 이미지 화면) · info(식당 정보 화면과 날짜를 정한 변경) · calendar(날짜·주 고르는 달력) · status(게시 현황과 멈춘 게시물 풀기) · times(올리는 시각 화면) · pictures(새로 그린 그림 화면) · model(그림 모델 바꾸기 화면) · meals(식단 고치기) · dishes(메뉴별 그림) · texts(게시글 문구) · readers(메뉴 읽는 AI) · care(점검과 수리·열쇠 안내·이럴 땐 이렇게) · step(버튼과 답장이 이어지는 형태)
+│   ├── config/              # env · publishing · paths · settings(KMOU_SETTINGS 읽기) · menu-edits(KMOU_MENUS 읽기)
+│   ├── services/            # holidays(공휴일 달력 + 계산 공휴일, 실패 시 계산만 · 학사일정의 학기, 실패 시 추정) · retention(30일 지난 게시 이미지 정리) · dependency-updates(멈춘 Dependabot 업데이트 알림) · pause(자동 게시를 꺼 둔 동안의 계정 점검·주간 알림) · telegram-report(실행 결과·감시 알림·테스트 이미지 전송) · bot-watch(봇 점검) · picture-models(새 그림 모델과 지금 모델의 종료 알림) · food-redraw(그린 그림 다시 그리기·되돌리기) · school-notices(식당에 관한 학교의 새 공지 알림) · menu-notes(두 번 올라온 식단·새 코너 알림) · service-check(바깥 서비스가 답하는지 하나씩 확인)
 │   │   ├── story/           # execute · run · modes · data · post · summary · food-painter(보관함에 없는 음식을 Gemini로 그려 저장·비용 상한) · notifications(Gemini 그림 비용·그림 AI 실패·빈 식단 이슈 알림) · empty-watch(며칠 연속 빈 식단 감지: 학기 중 식당별, 방학 중 켜 둔 식당 모두)
 │   │   └── weekly/          # execute · run · fetch · snapshot · caption · post · notifications
 │   ├── clients/
-│   │   ├── kmou/            # transport(재시도) · residence(기숙사·승선) · coop(학식·교직원) · academic-calendar(학사일정) · notices(생협·학생생활관·승선생활관 공지 목록)
+│   │   ├── kmou/            # transport(재시도) · residence(기숙사·승선) · coop(학식·교직원), 둘의 읽기만 나눈 residence-rows · coop-page(봇과 함께 사용) · menu-reader(학교의 지금 식단, 봇 전용) · academic-calendar(학사일정) · notices(생협·학생생활관·승선생활관 공지 목록)
 │   │   ├── instagram/       # Graph API 게시·검증·삭제
 │   │   ├── supabase/        # storage(이미지 업로드·게시 기록·잠금·폴더 정리) · food-store(Gemini로 그린 음식 그림·월 지출) · public-json(공개 주소로 기록 읽기) · spend(월 지출) · posts(Story·주간 게시 기록) · drawn-foods(그린 그림 목록), 뒤의 넷은 봇 전용
-│   │   ├── cloudflare/      # Workers AI 음식인지 가리기·메인 메뉴 선택·음식 설명
+│   │   ├── cloudflare/      # food-ai(Workers AI 음식인지 가리기·메인 메뉴 선택·음식 설명) · model-catalog(쓸 수 있는 모델 이름, 봇 전용)
 │   │   ├── google/          # food-image(Gemini API 음식 사진 생성·토큰 비용 계산) · picture-models(Google 문서에서 그림 모델의 가격과 종료 일정 읽기, 봇과 함께 사용) · holidays(공휴일 ICS 조회·파싱)
-│   │   ├── github/          # 운영 알림용 Issues API · Dependabot PR 조회 · actions(설정 변수·workflow 실행, 봇 전용)
-│   │   ├── cron-job/        # cron-job.org 예약의 시각 바꾸기, 봇 전용
+│   │   ├── github/          # 운영 알림용 Issues API · Dependabot PR 조회 · actions(설정 변수·workflow 실행, 봇 전용) · food-library(코드에 든 음식 그림 찾기, 봇 전용)
+│   │   ├── cron-job/        # cron-job.org 예약의 시각 바꾸기와 통째로 다시 쓰기, 봇 전용
 │   │   ├── telegram/        # Bot API 메시지·버튼·파일 전송(봇과 workflow가 함께 사용)
 │   │   └── publishing.ts    # 게시 클라이언트 지연 조립
 │   ├── renderer/
@@ -66,7 +66,7 @@ kmou_meal/
 │   │   ├── story/           # html · template.html · layout · measure-art · art-placement · styles/
 │   │   ├── weekly/          # html · layout · styles.css
 │   │   └── common/          # design.css(디자인 토큰·공통 컴포넌트) · wave(물결 경계 SVG) · meal-label(시간·칩으로 늘린 끼니 라벨, 식당 이름 아래 정보 줄) · fallback-font(대체 폰트가 필요한 글자 판정, 국민연금체가 비워 둔 한글 목록과 그 글자를 옆 글자에 맞추는 표시) · escape-html
-│   ├── domain/              # menu · story · weekly · publishing · art · dates · restaurants · weekly-completion · semester · settings(운영 설정의 형태·기본값·검증) · restaurant-info(이미지에 넣을 위치·시간·천원의 아침밥) · holidays(공휴일 계산) · closure(휴무 판정·문구, 음식과 안내문 구분) · drawing-cost(그림값의 원화 환산과 API 잔고 역산) · picture-model(그림 모델의 이름 검사와 한 장 값)
+│   ├── domain/              # menu · story · weekly · publishing · art · dates · restaurants · weekly-completion · semester · settings(운영 설정의 형태·기본값·검증) · restaurant-info(이미지에 넣을 위치·시간·천원의 아침밥) · holidays(공휴일 계산) · closure(휴무 판정·문구, 음식과 안내문 구분) · drawing-cost(그림값의 원화 환산과 API 잔고 역산) · picture-model(그림 모델의 이름 검사와 한 장 값) · reader-model(메뉴 읽는 모델) · menu-edits(직접 적은 식단의 형태·읽기·적용) · dish-rules(메뉴별 그림 규칙) · caption(게시글 문구)
 │   ├── utils/               # safe-error · http(재시도 판정·Retry-After) · settle(동시 작업을 모두 기다린 뒤 첫 실패 전달) · html(`parse5`로 읽은 페이지에서 요소·속성·글자 찾기)
 │   └── assets/              # fonts/ · illustrations/ (해양이 원본 · haeyangi/ 변형 · haeyangi-wave/ 물결 자세 · food/ 음식 보관함)
 ├── tests/
@@ -81,7 +81,7 @@ kmou_meal/
 ├── scripts/                 # build · benchmark · sync-secrets · deploy-bot(봇 배포) · preview/ · illustrations/
 ├── config/                  # tsconfig.browser(templates·domain DOM 검사) · tsconfig.build(dist 컴파일)
 ├── docs/                    # development.md(실행·설정·개발 명령) · architecture · adr · operations · requirements · design-references · assets(README 이미지·계정 로고) · CHANGELOG
-└── .github/                 # workflows(ci·daily·weekly·preview·redraw·dependabot-auto-merge) · actions(setup·verify-commit) · SECURITY · 이슈·PR 템플릿
+└── .github/                 # workflows(ci·daily·weekly·preview·redraw·check·dependabot-auto-merge) · actions(setup·verify-commit) · SECURITY · 이슈·PR 템플릿
 ```
 
 루트에는 도구가 루트에서만 찾는 파일만 둡니다: `README.md`, `LICENSE`, `AGENTS.md`, `package.json`·`package-lock.json`, 에디터가 읽는 `tsconfig.json`·`eslint.config.js`와 점 파일. 루트 `config/`는 도구 설정이고, 실행 설정 코드는 `src/config`입니다.
@@ -96,7 +96,7 @@ Instagram 계정 프로필 로고는 `docs/assets/logo.svg`가 원본이고 `log
 - 조회·skip·재게시 판단은 `services`에, 학교 응답 파싱과 HTTP 재시도는 `clients/kmou`에 둡니다.
 - 학기·방학 판단은 학기 계산(`domain/semester.ts`), 학사일정 페이지 파싱(`clients/kmou/academic-calendar.ts`), 둘을 묶어 실패 시 추정으로 넘어가는 조립(`services/holidays.ts`)으로 나눕니다. 방학에 식당을 건너뛸지는 음식 판정(`domain/closure.ts`의 `servesFood`·`hasFood`)을 써서 `services/story/run.ts`와 `services/weekly/run.ts`가 정합니다. ([ADR 0011](../adr/0011-vacation-publishing.md))
 - 휴무 판단은 공휴일 계산(`domain/holidays.ts`)·휴무 판정과 문구(`domain/closure.ts`), 공휴일 달력 조회(`clients/google/holidays.ts`), 둘을 합치고 실패 시 계산으로 넘어가며 학기도 함께 읽는 조립(`services/holidays.ts`)으로 나눕니다. Story·주간 실행은 `run.ts`의 `holidays` 의존성으로 받아 렌더링 전용 `closure`·`vacation` 값을 붙입니다. ([ADR 0010](../adr/0010-holiday-closures.md))
-- 운영자가 켜고 끄거나 고칠 값은 `domain/settings.ts`에 더하고, 버튼은 `bot/menu.ts`에 한 줄을 더합니다. 실행은 `config/settings.ts`로 읽어 `services`에 의존성으로 넘깁니다. ([ADR 0013](../adr/0013-settings-in-an-actions-variable.md))
+- 운영자가 켜고 끄거나 고칠 값은 `domain/settings.ts`에 더하고, 버튼은 `bot/menu.ts`에 한 줄을 더합니다. 직접 적은 식단은 설정과 따로 `domain/menu-edits.ts`와 `bot/meals.ts`에 있습니다. ([ADR 0014](../adr/0014-operator-typed-menus.md)) 실행은 `config/settings.ts`로 읽어 `services`에 의존성으로 넘깁니다. ([ADR 0013](../adr/0013-settings-in-an-actions-variable.md))
 - 새 외부 서비스는 `clients/<서비스>`에 구현하고 `services/*/execute.ts` 또는 `clients/publishing.ts`에서 조립합니다.
 - 공통 데이터 형태는 `domain`에 둡니다. 템플릿에 넘기는 데이터에는 인증값이나 클라이언트 객체를 포함하지 않습니다.
 - 음식 그림은 미리 만든 그림 찾기·메뉴 고르기를 `renderer/art/food-library.ts`, 어느 메뉴가 먼저인지를 `renderer/art/dish-rank.ts`, 배치를 `templates/story/art-placement.ts`, 접시·그림자 합성을 `plate-compositor.ts`, Story별 해양이 선택을 `mascot.ts`로 나눕니다. 물결 위 해양이는 자리 고르기를 `templates/story/wave-placement.ts`(물결 모양은 `templates/common/wave.ts`), 자세 선택과 물결선 아래 가리기를 `renderer/art/wave-mascot.ts`가 맡습니다. AI에 묻는 요청은 `clients/cloudflare`, 그 답의 캐시는 `renderer/art/cache.ts`, 새 그림의 배경 제거는 `image-processing.ts`가 맡습니다. 보관함 그림은 `scripts/illustrations/food-library.ts`로 오려 넣습니다. 해양이 변형 그림은 `scripts/illustrations/haeyangi-variants.ts`, 물결 자세는 `scripts/illustrations/haeyangi-wave.ts`로 다시 만듭니다. 자세한 내용은 [음식 그림](story-art.md)을 참고하세요.
@@ -112,6 +112,7 @@ Instagram 계정 프로필 로고는 `docs/assets/logo.svg`가 원본이고 `log
 | `npm run preview` | `src/commands/main.ts story --preview` |
 | `npm run fetch-menu` | `src/commands/fetch-menu.ts` |
 | `npm run check-setup` | `src/commands/check-setup.ts` |
+| 봇의 전체 점검(`check.yml`) | `src/commands/check-services.ts` |
 | `npm run bot:deploy` | `scripts/deploy-bot.ts` → Edge Function `kmou-bot` (`src/bot/main.ts`) |
 | `npm run build` | `scripts/build.mjs` → `dist/commands/main.js` |
 

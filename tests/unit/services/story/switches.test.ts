@@ -1,3 +1,4 @@
+import { DEFAULT_READERS } from '../../../../src/domain/reader-model.js';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { DEFAULT_SETTINGS, type Settings } from '../../../../src/domain/settings.js';
@@ -135,12 +136,12 @@ test('the blank-menu watch judges the restaurants that are switched on', async (
 });
 
 test('art follows the settings only when the run leaves it to them, and a preview never draws', () => {
-  const settings = edited(({ art }) => { art.food = 'off'; });
-  assert.deepEqual(storyArtwork('auto', DEFAULT_SETTINGS, false), { mode: 'generate', food: true, sides: 2, mascots: true });
-  assert.deepEqual(storyArtwork('auto', DEFAULT_SETTINGS, true), { mode: 'library', food: true, sides: 2, mascots: true });
-  assert.deepEqual(storyArtwork('auto', settings, false), { mode: 'library', food: false, sides: 2, mascots: true });
+  const settings = edited(({ art }) => { art.food = 'off'; }), names = { dishes: {}, readers: DEFAULT_READERS };
+  assert.deepEqual(storyArtwork('auto', DEFAULT_SETTINGS, false), { mode: 'generate', food: true, sides: 2, mascots: true, ...names });
+  assert.deepEqual(storyArtwork('auto', DEFAULT_SETTINGS, true), { mode: 'library', food: true, sides: 2, mascots: true, ...names });
+  assert.deepEqual(storyArtwork('auto', settings, false), { mode: 'library', food: false, sides: 2, mascots: true, ...names });
   assert.deepEqual(storyArtwork('auto', edited(({ art }) => { art.food = 'off'; art.mascot = false; }), false), { mode: 'off' });
-  assert.deepEqual(storyArtwork('auto', edited(({ art }) => { art.food = 'library'; art.mascot = false; }), false), { mode: 'library', food: true, sides: 2, mascots: false });
-  assert.deepEqual(storyArtwork('generate', settings, false), { mode: 'generate' }, 'a chosen input wins');
-  assert.deepEqual(storyArtwork(undefined, DEFAULT_SETTINGS, false), { mode: 'library' }, 'a local run without a choice never pays');
+  assert.deepEqual(storyArtwork('auto', edited(({ art }) => { art.food = 'library'; art.mascot = false; }), false), { mode: 'library', food: true, sides: 2, mascots: false, ...names });
+  assert.deepEqual(storyArtwork('generate', settings, false), { mode: 'generate', ...names }, 'a chosen input wins');
+  assert.deepEqual(storyArtwork(undefined, DEFAULT_SETTINGS, false), { mode: 'library', ...names }, 'a local run without a choice never pays');
 });

@@ -153,3 +153,15 @@ test('a cell rests all year or in the vacation only', () => {
   const settings = edit(DEFAULT_SETTINGS, ({ restaurants }) => { restaurants.dormitory.closed.dinner = true; });
   assert.deepEqual([closedCells(settings, 'dormitory', '2026-12-10', false), closedCells(settings, 'dormitory', '2026-12-30', true)], [{ breakfast: false, lunch: false, dinner: true }, { breakfast: true, lunch: false, dinner: true }]);
 });
+
+test('dish rules, model names, words and muted news are checked one by one, and none of them can stop posting', () => {
+  const stored = { art: { reader: '@cf/google/gemma-4-26b-a4b-it', judge: 'https://evil.test', dishes: { 적도제: 'hide', 콩불고기: 'as:제육볶음', 'a=b': 'hide', 밥: 'pro' } },
+    caption: { note: 3, tags: { snack: '#학식', teacher: 'a b!' } }, muted: { updates: true, art: 'yes' }, restartMissed: true, restaurants: { snack: { name: '학생식당' }, teacher: { name: '아주아주 긴 이름' } } };
+  const { settings, warnings } = parseSettings(JSON.stringify(stored));
+  assert.deepEqual([settings.art.reader, settings.art.judge, settings.art.dishes], [stored.art.reader, DEFAULT_SETTINGS.art.judge, { 적도제: 'hide', 콩불고기: 'as:제육볶음' }]);
+  assert.deepEqual([settings.caption.note, settings.caption.tags.snack, settings.caption.tags.teacher], ['', '#학식', DEFAULT_SETTINGS.caption.tags.teacher]);
+  assert.deepEqual([settings.muted.updates, settings.muted.art, settings.restartMissed, settings.restaurants.snack.name, settings.restaurants.teacher.name], [true, false, true, '학생식당', '']);
+  assert.deepEqual(warnings.sort(), ['art.dishes.a=b', 'art.dishes.밥', 'art.judge', 'caption.note', 'caption.tags.teacher', 'muted.art', 'restaurants.teacher.name'].sort());
+  assert.deepEqual(parseSettings(serializeSettings(settings)), { settings, warnings: [] });
+  assert.deepEqual(DEFAULT_SETTINGS.art.dishes, {}, 'the defaults are never edited in place');
+});

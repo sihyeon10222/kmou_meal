@@ -52,7 +52,7 @@ function statusHtml(complete: boolean, updatedOn?: string): string {
 /** `complete` also colours the change dots; `showStatus` false leaves out only the status under the title. */
 export function buildWeeklyHtml(data: WeeklyPage, assets: WeeklyTemplateAssets, updatedOn?: string, menuChanges?: WeeklyData['menuChanges'], complete = isWeeklyPageComplete(data), showStatus = true): string {
   const panorama = isPanorama(data.kind);
-  const title = RESTAURANT_NAMES[data.kind];
+  const title = escapeHtml(data.title ?? RESTAURANT_NAMES[data.kind]);
   const days = data.days.map((day, index) => {
     const weekdayIndex = new Date(`${day.date}T12:00:00Z`).getUTCDay();
     const weekday = englishWeekday(day.date);

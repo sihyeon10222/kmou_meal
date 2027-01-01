@@ -30,11 +30,11 @@ export default tseslint.config(
   },
   {
     // The Telegram bot runs in a Supabase Edge Function: web-standard code, the domain and its own API clients only.
-    files: ['src/bot/**/*.ts', 'src/clients/telegram/**/*.ts', 'src/clients/github/actions.ts', 'src/clients/google/picture-models.ts', 'src/clients/cron-job/schedule.ts', 'src/clients/supabase/{public-json,spend,posts,drawn-foods}.ts'],
+    files: ['src/bot/**/*.ts', 'src/clients/telegram/**/*.ts', 'src/clients/github/actions.ts', 'src/clients/google/picture-models.ts', 'src/clients/github/food-library.ts', 'src/clients/cloudflare/model-catalog.ts', 'src/clients/cron-job/schedule.ts', 'src/clients/supabase/{public-json,spend,posts,drawn-foods}.ts'],
     rules: {
       'no-restricted-imports': ['error', {
         patterns: [
-          { regex: '^(?!(\\./|(\\.\\./)?\\.\\./domain/|\\.\\./clients/telegram/|\\.\\./clients/github/actions\\.js$|\\.\\./clients/google/picture-models\\.js$|\\.\\./clients/supabase/(spend|posts|drawn-foods)\\.js$|\\.\\./clients/cron-job/schedule\\.js$))', message: 'The bot may only import the domain and its own Telegram, GitHub Actions, model price, public record and cron-job.org clients.' },
+          { regex: '^(?!(\\./|(\\.\\./)?\\.\\./domain/|\\.\\./clients/telegram/|\\.\\./clients/github/(actions|food-library)\\.js$|\\.\\./clients/cloudflare/model-catalog\\.js$|\\.\\./clients/kmou/menu-reader\\.js$|\\.\\./clients/google/picture-models\\.js$|\\.\\./clients/supabase/(spend|posts|drawn-foods)\\.js$|\\.\\./clients/cron-job/schedule\\.js$))', message: 'The bot may only import the domain and its own Telegram, GitHub, school menu, model catalog, public record and cron-job.org clients.' },
         ],
       }],
       'no-restricted-globals': ['error', ...nodeOnlyGlobals],

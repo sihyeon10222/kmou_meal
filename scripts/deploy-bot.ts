@@ -145,7 +145,7 @@ try {
 
   await telegram.call('setMyCommands', { commands: [
     { command: 'menu', description: '처음 화면' }, { command: 'status', description: '게시 현황' }, { command: 'test', description: '테스트 이미지' },
-    { command: 'post', description: '지금 올리기' }, { command: 'runs', description: '최근 실행' },
+    { command: 'post', description: '지금 올리기' }, { command: 'meals', description: '식단 고치기' }, { command: 'runs', description: '최근 실행' }, { command: 'help', description: '이럴 땐 이렇게' },
   ] });
   for (const [name, value] of Object.entries({ TELEGRAM_BOT_TOKEN: token, TELEGRAM_OWNER_ID: owner, TELEGRAM_WEBHOOK_SECRET: secret })) {
     run('gh', ['secret', 'set', name, '--repo', repo], value);

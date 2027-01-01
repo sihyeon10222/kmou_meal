@@ -25,7 +25,7 @@ export async function latestRun(directory = 'output'): Promise<RunRecord | undef
   return newest && JSON.parse(await readFile(join(directory, newest.name), 'utf8')) as RunRecord;
 }
 
-const SCREENS: Readonly<Record<NonNullable<Upkeep['opens']>, string>> = { model: '그림 모델 바꾸기', info: '식당 정보 바꾸기' };
+const SCREENS: Readonly<Record<NonNullable<Upkeep['opens']>, string>> = { model: '그림 모델 바꾸기', info: '식당 정보 바꾸기', reader: '메뉴 읽는 AI 바꾸기', meals: '식단 고치기', secrets: '열쇠 바꾸는 방법', health: '점검과 수리' };
 const storyName = (result: RunResult) => RESTAURANT_NAMES[result.mode.split('_')[1] as Restaurant] ?? result.mode;
 const day = (date: string) => `${shortDate(date)}(${weekdayName(date)})`;
 const mondayOfWeek = (week: string) => weeklyRange(undefined, week).monday;
@@ -91,6 +91,7 @@ function outcome(record: RunRecord): Outcome {
       : result.warning ? [`확인 필요: ${storyName(result)} (${brief(result.warning)})`] : []),
     // Unlike the weekly feed, no later run makes up for a missing Story.
     ...(unposted.length && !record.preview ? ['아래 버튼으로 다시 올릴 수 있습니다. 게시 단계(publish)에서 실패했으면 이미 올라갔는지 계정부터 확인하세요.'] : []),
+    ...(results.some(result => result.edited && result.status === 'published') ? [`직접 입력한 식단 사용: ${names(result => !!result.edited && result.status === 'published').join(', ')}`] : []),
     ...(gemini ? paid(gemini) : []),
     ...(notFood.length ? [`음식이 아니라고 보고 그림을 넣지 않은 이름: ${notFood.join(', ')}`] : []),
     // Written for GitHub, whose code and bold marks Telegram would show as they are.
@@ -98,23 +99,25 @@ function outcome(record: RunRecord): Outcome {
     problem: failed.length > 0 || results.some(result => result.warning), attention: notices.length > 0, news: !!gemini?.images || notFood.length > 0,
     // The credit itself stays off this run's public log, so the bot works it out when asked.
     buttons: [...(unposted[0] ? retry({ feed: 'story', date: unposted[0].targetDate }, unposted.map(result => result.mode.split('_')[1] as Restaurant)) : []),
+      ...(unposted.some(result => result.stage === 'fetch') ? [[{ text: '식단 직접 입력', data: 'm:meals' }]] : []), ...(accounts ? [[{ text: SCREENS.secrets, data: 'm:secrets' }]] : []),
+      ...(notFood.length ? [[{ text: '음식이 맞는 이름 알려 주기', data: 'e:dish.food' }]] : []),
       ...(gemini?.images || gemini?.stopped ? [[{ text: '그림 비용과 잔고 보기', data: 'm:art' }]] : []), ...opens.map(screen => [{ text: SCREENS[screen], data: `m:${screen}` }])],
   };
 }
 
-export interface ReportContext { settings: Settings; jobFailed: boolean; url?: string; /** The settings were unreadable, so a preview used the defaults. */ defaults?: boolean; /** Why a run ended before it could write a record. */ reason?: string; /** The operator started the run in the bot and waits for its result. */ manual?: boolean }
+export interface ReportContext { settings: Settings; jobFailed: boolean; url?: string; /** The settings were unreadable, so a preview used the defaults. */ defaults?: boolean; /** Why a run ended before it could write a record. */ reason?: string; /** Where the bot helps with that. */ help?: Button[][]; /** The operator started the run in the bot and waits for its result. */ manual?: boolean }
 
 /**
  * What to say about a real run, or undefined when the operator does not want to hear of it. `failures` covers all
  * that needs doing, money spent and names taken for no food; what needs nothing done arrives without a sound. A run the operator asked for is
  * always answered.
  */
-export function runMessage(record: RunRecord | undefined, { settings, jobFailed, url, reason, manual = false }: ReportContext): { text: string; silent: boolean; buttons: Button[][] } | undefined {
+export function runMessage(record: RunRecord | undefined, { settings, jobFailed, url, reason, help = [], manual = false }: ReportContext): { text: string; silent: boolean; buttons: Button[][] } | undefined {
   const result = record && outcome(record), problem = jobFailed || !result || result.problem, act = problem || result.attention;
   if (!manual && (settings.notify === 'off' || (settings.notify === 'failures' && !act && !result.news))) return undefined;
   const title = result?.title ?? (reason ? '게시 실행이 아무것도 올리지 못했습니다.' : '게시 실행이 결과를 남기지 못하고 끝났습니다.');
   const link = act && url ? `\n\n${url}` : '';
-  return { silent: !act && !manual, buttons: result?.buttons ?? [], text: clip([`${problem ? '❌' : act ? '⚠️' : '✅'} ${title}`, ...(result?.body ?? (reason ? [reason] : [])),
+  return { silent: !act && !manual, buttons: result?.buttons ?? help, text: clip([`${problem ? '❌' : act ? '⚠️' : '✅'} ${title}`, ...(result?.body ?? (reason ? [reason] : [])),
     // Such as a GitHub notice that could not be left: the results alone would not explain the mark.
     ...(jobFailed && result && !result.problem ? ['게시 뒤의 정리 단계가 오류로 끝났습니다. 실행 기록을 확인하세요.'] : []),
   ].join('\n'), MAX_TEXT - link.length) + link };

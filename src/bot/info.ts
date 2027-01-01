@@ -3,9 +3,10 @@ import { addDays, parseDay } from '../domain/dates.js';
 import { testButton } from '../domain/post-request.js';
 import { RESTAURANT_NAMES } from '../domain/restaurants.js';
 import { dayLabel } from '../domain/schedule.js';
-import { normalizeHours, normalizePlace, SETTINGS_RESTAURANTS, settingsOn, withDated, type HourMeal, type InfoSettings, type MealHours, type Settings } from '../domain/settings.js';
+import { normalizeHours, normalizeName, normalizePlace, SETTINGS_RESTAURANTS, settingsOn, withDated, type HourMeal, type InfoSettings, type MealHours, type Settings } from '../domain/settings.js';
 import type { Restaurant } from '../domain/story.js';
 import { asMonth, dayCalendar, monthOf } from './calendar.js';
+import type { Step } from './step.js';
 
 /**
  * The screens for what the school changes: places, hours, meals that are not served, who sells the 1,000-won breakfast.
@@ -44,6 +45,7 @@ export function infoChanges<S extends InfoSettings>(settings: S, base: S): Chang
     ...text(`${WON} 식당`, from => from.thousandWon.restaurant, value => RESTAURANT_NAMES[value as Restaurant], (to, value) => { to.thousandWon.restaurant = value as Restaurant; }),
     ...text(`${WON} 방학에도`, from => String(from.thousandWon.vacation), value => value === 'true' ? '켬' : '끔', (to, value) => { to.thousandWon.vacation = value === 'true'; }),
     ...SETTINGS_RESTAURANTS.flatMap(restaurant => { const name = RESTAURANT_NAMES[restaurant]; return [
+      ...text(`${name} 이미지 제목`, from => from.restaurants[restaurant].name, value => value || name, (to, value) => { to.restaurants[restaurant].name = value; }),
       ...text(`${name} 위치`, from => from.restaurants[restaurant].place, value => value || '표시 안 함', (to, value) => { to.restaurants[restaurant].place = value; }),
       ...(Object.entries(DAYS) as [Day, string][]).flatMap(([day, label]) => {
         // Meal by meal, unless the vacation has hours of its own in only one of the two states.
@@ -132,13 +134,13 @@ function moveBreakfast(info: InfoSettings, to: Restaurant): string | undefined {
 }
 
 function restaurantScreen(restaurant: Restaurant, scope: Scope): Screen {
-  const { place, hours } = scope.view.restaurants[restaurant];
+  const { name, place, hours } = scope.view.restaurants[restaurant];
   return {
-    text: [...scopeLine(scope), RESTAURANT_NAMES[restaurant], '', `위치: ${place || '표시 안 함'}`, `평일: ${hoursText(hours.weekday, restaurant)}`,
+    text: [...scopeLine(scope), RESTAURANT_NAMES[restaurant], '', ...(name ? [`이미지 제목: ${name}`] : []), `위치: ${place || '표시 안 함'}`, `평일: ${hoursText(hours.weekday, restaurant)}`,
       `주말·공휴일: ${hoursText(hours.weekend, restaurant)}`, `방학: ${hours.vacation ? hoursText(hours.vacation, restaurant) : '평소와 같음'}`,
       `쉬는 끼니: ${restText(scope.view, restaurant)}`, '', '고칠 것을 누르세요.'].join('\n'),
     buttons: [
-      [{ text: '위치', data: on(`e:${restaurant}:place`, scope) }, { text: '쉬는 끼니', data: on(`m:r:${restaurant}:closed`, scope) }],
+      [{ text: '위치', data: on(`e:${restaurant}:place`, scope) }, { text: '이미지 제목', data: on(`e:${restaurant}:name`, scope) }, { text: '쉬는 끼니', data: on(`m:r:${restaurant}:closed`, scope) }],
       (Object.entries(DAYS) as [Day, string][]).map(([day, label]) => ({ text: `${label} 시간`, data: on(`m:r:${restaurant}:${day}`, scope) })),
       [{ text: '← 식당 정보', data: on('m:info', scope) }],
     ],
@@ -176,24 +178,24 @@ function infoView(name: string, scope: Scope): Screen | undefined {
 }
 
 /** A place or an hour the operator types. The field's code, with its day, travels in the question, so no state is kept between them. */
-interface Field { restaurant: Restaurant; day?: Day; meal?: HourMeal }
+interface Field { restaurant: Restaurant; title?: true; day?: Day; meal?: HourMeal }
 function parseField(code: string): Field | undefined {
   const [name, day, meal, ...others] = code.split(/[:.]/), restaurant = asRestaurant(name);
   if (!restaurant || others.length) return undefined;
   if (day === 'place' && meal === undefined) return { restaurant };
+  if (day === 'name' && meal === undefined) return { restaurant, title: true };
   const known = mealsOf(restaurant).find(([key]) => key === meal);
   return asDay(day) && known ? { restaurant, day: asDay(day)!, meal: known[0] } : undefined;
 }
-function question({ restaurant, day, meal }: Field, scope: Scope): { text: string; placeholder: string } {
-  const name = RESTAURANT_NAMES[restaurant], { place, hours } = scope.view.restaurants[restaurant];
+function question({ restaurant, title, day, meal }: Field, scope: Scope): { text: string; placeholder: string } {
+  const name = RESTAURANT_NAMES[restaurant], { name: own, place, hours } = scope.view.restaurants[restaurant];
+  if (title) return { text: [...scopeLine(scope), `이미지 맨 위에 나오는 ${name}의 이름을 답장으로 보내 주세요. 6자까지입니다. 봇의 버튼과 알림에는 계속 ${name}(으)로 나옵니다.\n처음 이름으로: 없음\n지금: ${own || name}\n\n#${on(`${restaurant}.name`, scope)}`].join('\n'), placeholder: name };
   const known = mealsOf(restaurant).find(([key]) => key === meal)?.[1];
   const label = day && meal ? `${name} ${DAYS[day]} ${known}${known === '운영 시간' ? '' : ' 시간'}` : `${name} 위치`;
   const now = day && meal ? hours[day]?.[meal] ?? '' : place, placeholder = day ? '11:30~13:30' : '어울림관 5층';
   return { text: [...scopeLine(scope), `새 값을 답장으로 보내 주세요: ${label}\n예: ${placeholder}\n숨기려면: 없음\n지금: ${now || '표시 안 함'}\n\n#${on(day && meal ? `${restaurant}.${day}.${meal}` : `${restaurant}.place`, scope)}`].join('\n'), placeholder };
 }
 
-/** What a button or an answer leads to: settings to save, a question to ask, a screen to show. */
-export interface InfoStep { save?: Settings; ask?: { text: string; placeholder: string }; screen?: Screen; note?: string; alert?: boolean }
 function scopeOf(settings: Settings, from: string | undefined, today: string): Scope | undefined {
   if (!from) return { settings, view: settings, today };
   // A day that has come is changed for now, unless its change is still kept for the week it began in.
@@ -202,13 +204,13 @@ function scopeOf(settings: Settings, from: string | undefined, today: string): S
 }
 const split = (text: string) => { const [plain = '', from, ...others] = text.split('@'); return others.length ? { plain: '' } : { plain, ...(from === undefined ? {} : { from }) }; };
 /** Saves what was changed in the view and shows a screen of the new state. */
-function saved(scope: Scope, edited: Settings, name: string, until?: string): InfoStep {
+function saved(scope: Scope, edited: Settings, name: string, until?: string): Step {
   const { from, today } = scope, settings = from ? withDated(scope.settings, from, edited, until) : edited;
   return { save: settings, screen: infoView(name, scopeOf(settings, from, today)!)! };
 }
 
 /** A button of these screens; undefined for any other. */
-export function pressInfo(data: string, settings: Settings, today: string): InfoStep | undefined {
+export function pressInfo(data: string, settings: Settings, today: string): Step | undefined {
   const { plain, from } = split(data), [kind, key = '', value = ''] = plain.split(':'), old = { screen: infoScreen({ settings, view: settings, today }), note: '오래된 버튼입니다. 다시 골라 주세요.', alert: true };
   const scope = scopeOf(settings, from, today);
   if (!scope) return old;
@@ -242,7 +244,7 @@ export function pressInfo(data: string, settings: Settings, today: string): Info
 }
 
 /** An answer to a question of these screens; undefined for any other. `text` is undefined for a sticker or a photo. */
-export function answerInfo(code: string, text: string | undefined, settings: Settings, today: string): InfoStep | undefined {
+export function answerInfo(code: string, text: string | undefined, settings: Settings, today: string): Step | undefined {
   const { plain, from } = split(code);
   if (plain === WHEN_FIELD) {
     const date = parseDay(text ?? '', today, ...whenRange(today));
@@ -251,16 +253,17 @@ export function answerInfo(code: string, text: string | undefined, settings: Set
   const field = parseField(plain), scope = scopeOf(settings, from, today);
   if (!field) return undefined;
   if (!scope) return { screen: infoScreen({ settings, view: settings, today }), note: '이미 지난 날짜라 저장하지 않았습니다.' };
-  const { restaurant, day, meal } = field;
+  const { restaurant, title, day, meal } = field;
   // A sticker or a photo has no text, which is not the same as asking to hide the value.
-  const value = text === undefined ? undefined : day && meal ? normalizeHours(text) : normalizePlace(text);
+  const value = text === undefined ? undefined : day && meal ? normalizeHours(text) : title ? normalizeName(text) : normalizePlace(text);
   if (value === undefined) {
     const again = question(field, scope);
-    return { ask: { ...again, text: `${day ? '시간은 11:30~13:30처럼 적어 주세요.' : '위치는 한글·영문·숫자로 12자까지 적어 주세요.'}\n\n${again.text}` } };
+    return { ask: { ...again, text: `${day ? '시간은 11:30~13:30처럼 적어 주세요.' : title ? '이름은 한글·영문·숫자로 6자까지 적어 주세요.' : '위치는 한글·영문·숫자로 12자까지 적어 주세요.'}\n\n${again.text}` } };
   }
   const edited = structuredClone(scope.view), target = edited.restaurants[restaurant];
   if (day && meal) (target.hours[day] ??= { ...target.hours.weekday })[meal] = value;
+  else if (title) target.name = value;
   else target.place = value;
   const won = meal === 'breakfast' && day === 'weekday' && edited.thousandWon.restaurant === restaurant && restaurant === 'snack';
-  return { ...saved(scope, edited, won ? 'won' : day ? `r:${restaurant}:${day}` : `r:${restaurant}`), note: `저장했습니다: ${value || '표시 안 함'}` };
+  return { ...saved(scope, edited, won ? 'won' : day ? `r:${restaurant}:${day}` : `r:${restaurant}`), note: `저장했습니다: ${value || (title ? RESTAURANT_NAMES[restaurant] : '표시 안 함')}` };
 }

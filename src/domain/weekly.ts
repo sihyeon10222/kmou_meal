@@ -28,13 +28,15 @@ export interface WeeklyData {
 export interface WeeklyPage {
   kind: WeeklyKind;
   /**
-   * `closure`, `vacation` (a day outside the semesters) and `unserved` (the keys of blank cells the restaurant does
-   * not serve that day) are rendering-only, like `menuChanges`: derived from the date and the settings, and never
+   * `closure`, `vacation` (a day outside the semesters), `unserved` (the keys of blank cells the restaurant does
+   * not serve that day) and `edited` (the keys of cells the operator typed) are rendering-only, like `menuChanges`: derived from the date and the settings, and never
    * stored in menu snapshots.
    */
-  days: { date: string; sections: MenuSection[]; closure?: string; vacation?: true; unserved?: Record<string, string> }[];
+  days: { date: string; sections: MenuSection[]; closure?: string; vacation?: true; unserved?: Record<string, string>; edited?: string[] }[];
   /** Rendering-only as well: the place, serving hours and notes under the title and beside the meal labels. */
   info?: RestaurantInfo;
+  /** Rendering-only: the operator's own name for the restaurant. */
+  title?: string;
 }
 
 export interface WeeklyImages { images: string[]; master?: string }

@@ -38,6 +38,8 @@ permissions:
   actions: read
   contents: read
   issues: write
+  # Finds the check of the pull request a merged commit came from.
+  pull-requests: read
 
 concurrency:
   group: kmou-instagram-story
@@ -67,6 +69,7 @@ jobs:
           WEEK: ${{ inputs.week }}
           FORCE: ${{ inputs.force }}
           KMOU_SETTINGS: ${{ vars.KMOU_SETTINGS }}
+          KMOU_MENUS: ${{ vars.KMOU_MENUS }}
           IG_ACCESS_TOKEN: ${{ secrets.IG_ACCESS_TOKEN }}
           IG_USER_ID: ${{ secrets.IG_USER_ID }}
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}

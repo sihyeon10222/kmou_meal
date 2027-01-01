@@ -3,30 +3,40 @@ import type { GitHubActions, WorkflowRun } from '../clients/github/actions.js';
 import type { DrawnFood } from '../clients/supabase/drawn-foods.js';
 import type { Button, Screen, TelegramClient } from '../clients/telegram/client.js';
 import { isoWeek, seoulDate, weekdayName, weeklyRange } from '../domain/dates.js';
-import { CREDIT_VARIABLE, creditLeft, monthsSince, parseCredit, toUsd, wonText, type CreditReading } from '../domain/drawing-cost.js';
+import { CREDIT_VARIABLE, creditLeft, monthsSince, parseCredit, parseReload, toUsd, wonText, type CreditReading } from '../domain/drawing-cost.js';
+import { EDITS_VARIABLE, parseMenuEdits, serializeMenuEdits } from '../domain/menu-edits.js';
 import { RESTAURANT_NAMES } from '../domain/restaurants.js';
 import { normalizeModel } from '../domain/picture-model.js';
 import { datedName, parsePostRequest, postButton, serving, targetName, type PostRequest } from '../domain/post-request.js';
 import { dayLabel, lastDue, normalizeResumeDate, runTime, seoulTime, targetsOn, timeLabel } from '../domain/schedule.js';
+import { DEFAULT_READERS } from '../domain/reader-model.js';
 import { asOf, BUDGET_VARIABLE, DEFAULT_SETTINGS, drawingBudget, normalizeTime, parseSettings, serializeSettings, type Feed, type Settings } from '../domain/settings.js';
 import type { Restaurant } from '../domain/story.js';
-import { answerInfo, pressInfo, type InfoStep } from './info.js';
-import { amountQuestion, applyButton, asAmountField, nextRunsText, readAmount, restoreDefaults, RESUME_FIELD, resumeQuestion, revertOne, screen, type Spending } from './menu.js';
+import { confirmedAt, cronScreen, healthScreen, helpScreen, revertScreen, secretsScreen } from './care.js';
+import { answerDishes, isDishField, pressDishes, type DishStep, type FindPicture } from './dishes.js';
+import { answerInfo, pressInfo } from './info.js';
+import { answerMeals, isMealField, mealsScreen, pressMeals, type MealState, type MealStep, type ReadSchool } from './meals.js';
+import { amountQuestion, applyButton, asAmountField, nextRunsText, readAmount, RELOAD_FIELD, reloadQuestion, restoreDefaults, RESUME_FIELD, resumeQuestion, revertOne, screen, type Spending } from './menu.js';
 import { chosenModel, confirmScreen, MODEL_FIELD, modelQuestion, priceText, type ModelList } from './model.js';
 import { confirmed, drawnScreen, pictureButtons, pictureCaption, redrawScreen } from './pictures.js';
 import { pickScreen, postedRestaurants, pressPost } from './post.js';
 import { asTestField, pressTest, readTest, restaurantScreen, testQuestion, testScreen } from './preview.js';
+import { answerReader, isReaderField, readerQuestion, readersScreen, type ReaderCatalog } from './readers.js';
 import { pressUnlock, statusScreen, type PostRecords } from './status.js';
+import { OLD_BUTTON, type Step } from './step.js';
+import { answerText, isTextField, textQuestion } from './texts.js';
 import { asTimeField, dueLabel, leftOut, timeQuestion, withTime } from './times.js';
 
 const VARIABLE = 'KMOU_SETTINGS';
-const PREVIEW_WORKFLOW = 'preview.yml', PICTURE_WORKFLOW = 'redraw.yml';
-const WORKFLOWS = [['daily.yml', 'Story'], ['weekly.yml', '주간 식단표'], [PREVIEW_WORKFLOW, '테스트'], [PICTURE_WORKFLOW, '그림']] as const;
+const PREVIEW_WORKFLOW = 'preview.yml', PICTURE_WORKFLOW = 'redraw.yml', CHECK_WORKFLOW = 'check.yml', CI_WORKFLOW = 'ci.yml';
+const WORKFLOWS = [['daily.yml', 'Story'], ['weekly.yml', '주간 식단표'], [PREVIEW_WORKFLOW, '테스트'], [PICTURE_WORKFLOW, '그림'], [CHECK_WORKFLOW, '전체 점검'], [CI_WORKFLOW, '코드 검사']] as const;
 /** What daily.yml and weekly.yml add to the name of a run that posts nothing, and of one the operator started here. */
 const PREVIEW_MARK = '(미리보기)', MANUAL_MARK = '(직접)';
 /** The workflows cron-job.org starts. They share one queue on GitHub, where a third run pushes the waiting one out. */
 const PUBLISHING: Readonly<Record<Feed, string>> = { story: 'daily.yml', weekly: 'weekly.yml' };
 const FEEDS = ['weekly', 'story'] as const satisfies readonly Feed[];
+/** What a scheduled run is started with, here as at cron-job.org. */
+const SCHEDULED: Readonly<Record<Feed, Record<string, string>>> = { story: { preview: 'false' }, weekly: { restaurant: 'all', preview: 'false', force: 'false' } };
 /** A run counts for its time from this long before it: the clocks differ a little. */
 const EARLY_MS = 30 * 60_000;
 /** Asked by the database's own clock, with a secret that can do nothing else. */
@@ -49,7 +59,13 @@ export interface BotOptions {
   /** The pictures Gemini drew, and where Telegram finds one. */
   pictures?: { list: () => Promise<DrawnFood[]>; url: (id: string) => string };
   /** Moves the daily runs; without its key the times are shown but cannot be changed. */
-  cron?: Pick<CronJobs, 'setDaily'>;
+  cron?: Pick<CronJobs, 'setDaily' | 'daily'> & { /** Puts the whole job back, with a token that works. */ restore: (workflow: string, title: string, time: string, inputs: Record<string, string>) => Promise<void> };
+  /** The school's menu of a day, shown before the operator changes it. */
+  school?: ReadSchool;
+  /** Cloudflare's catalog of the models that read dishes. */
+  readers?: ReaderCatalog;
+  /** The pictures that are part of the code. */
+  findPicture?: FindPicture;
   /** Lets the nightly check of the schedule in, and only that. Unset, there is no such check. */
   watchSecret?: string;
   now?: () => Date;
@@ -68,13 +84,12 @@ function sameSecret(given: string | null, expected: string): boolean {
   return expected.length > 0 && difference === 0;
 }
 
-const OLD_BUTTON = '오래된 버튼입니다. 다시 골라 주세요.';
 const describe = (error: unknown) => error instanceof Error ? error.message : '알 수 없는 오류';
 /** Settings that cannot be read must not be overwritten: the operator restores them on purpose. */
 class BrokenSettings extends Error {}
 
 /** The webhook: `POST` for Telegram's updates, `GET` for the Daily run's check of the bot and its token and, with its own secret, the check of the schedule. */
-export function createBot({ telegram, github, webhookSecret, owner, repo, spend, models, records, pictures, cron, watchSecret = '', now = () => new Date(), sleep = ms => new Promise(resolve => { setTimeout(resolve, ms); }) }: BotOptions): (request: Request) => Promise<Response> {
+export function createBot({ telegram, github, webhookSecret, owner, repo, spend, models, records, pictures, cron, school, readers, findPicture, watchSecret = '', now = () => new Date(), sleep = ms => new Promise(resolve => { setTimeout(resolve, ms); }) }: BotOptions): (request: Request) => Promise<Response> {
   const today = () => seoulDate(now());
 
   const readSettings = async (): Promise<Settings> => {
@@ -94,6 +109,21 @@ export function createBot({ telegram, github, webhookSecret, owner, repo, spend,
       for (const feed of started) await cron!.setDaily(PUBLISHING[feed], runTime(before, feed)).catch(() => undefined);
       throw error;
     }
+  }
+
+  const mealState = async (): Promise<MealState> => ({ edits: parseMenuEdits(await github.readVariable(EDITS_VARIABLE)).edits, today: today(), school: async (restaurant, date) => school?.(restaurant, date) });
+  async function followMeals(chat: number, { edits, ask: next, ...rest }: MealStep): Promise<{ screen?: Screen; note?: string; alert?: boolean }> {
+    if (edits) await github.writeVariable(EDITS_VARIABLE, serializeMenuEdits(edits, today()));
+    if (next) return ask(chat, next);
+    return { ...rest, ...(edits && !rest.note ? { note: '저장했습니다' } : {}) };
+  }
+  /** What cron-job.org has for both runs. */
+  async function schedules(): Promise<Parameters<typeof healthScreen>[1]> {
+    if (!cron) return undefined;
+    const read = (feed: Feed) => cron.daily(PUBLISHING[feed]).then(time => ({ time }), (error: unknown) => ({ trouble: describe(error) }));
+    // One after the other: cron-job.org takes only a few requests a second.
+    const weekly = await read('weekly'), story = await read('story');
+    return { weekly, story };
   }
 
   /** The prepaid credit, worked out from the last balance the operator told; null before the first one. */
@@ -158,16 +188,24 @@ export function createBot({ telegram, github, webhookSecret, owner, repo, spend,
       const paused = settings?.posting.enabled === false;
       // A run that would have posted nothing that day is worth knowing about, but not worth starting by hand.
       const lost = missing.flatMap(({ feed, date: day }) => (settings ? targetsOn(settings, feed, day) : []).map(target => ({ feed, date: target }))).filter(target => parsePostRequest(`${target.feed}:${target.date}`, date));
+      // Only today's: a day later the run would look at other menus than the one that was missed.
+      const again = settings?.restartMissed && !paused ? missing.filter(run => run.date === date) : [], restarted: string[] = [];
+      for (const { feed, file, name } of again) await github.dispatch(file, SCHEDULED[feed]).then(() => restarted.push(name), () => undefined);
+      if (restarted.length) {
+        await tell(`⚠️ 예약된 실행이 시작되지 않아 봇이 대신 시작했습니다: ${restarted.join(', ')}\n\n결과는 따로 알려 드립니다. 내일도 그러면 예약이 고장 난 것이니 아래에서 예약을 다시 맞춰 주세요.`, [[{ text: '🔧 예약 다시 맞추기', data: 'm:cron' }], [{ text: '최근 실행', data: 'm:runs' }]]);
+        if (restarted.length === late.length) return { ok: false, missing: late.map(({ file }) => file) };
+      }
       await tell(['❌ 예약된 실행이 돌지 않았습니다.', '',
         ...missing.map(({ name }) => `- ${name}: 실행 기록이 없습니다`), ...stuck.map(({ name, last }) => `- ${name}: ${last!.status === 'completed' ? '취소됐습니다' : '아직 대기 중입니다'}`), '',
-        ...(missing.length ? ['cron-job.org의 예약이 꺼졌거나 거기에 넣은 GitHub 토큰이 거절됐을 수 있습니다.'] : []),
+        ...(missing.length ? ['cron-job.org의 예약이 꺼졌거나 거기에 넣은 GitHub 토큰이 거절됐을 수 있습니다. 내일도 그러면 예약 다시 맞추기를 눌러 주세요.'] : []),
         ...(stuck.length ? ['취소되거나 대기 중인 실행은 기록과 계정을 먼저 확인하세요. 일부가 이미 올라갔을 수 있습니다.'] : []),
         ...(paused ? ['자동 게시를 꺼 둔 상태라 빠진 게시물은 없습니다.']
           : lost.length ? ['아래 버튼으로 지금 올릴 수 있습니다. 이미 올라간 식당은 건너뜁니다.']
           : !settings ? ['저장된 설정도 읽지 못하고 있습니다. /menu에서 먼저 고치세요.']
           : missing.length ? ['설정에서 쉬는 날이라 빠진 게시물은 없습니다.'] : [])].join('\n'),
       [...lost.map((target): Button[] => [{ text: `📤 ${targetName(target)} 올리기`, data: postButton({ ...target, restaurant: 'all' }) }]),
-        ...stuck.map(({ name, last }): Button[] => [{ text: `${name} 기록 보기`, url: last!.url }])]);
+        ...stuck.map(({ name, last }): Button[] => [{ text: `${name} 기록 보기`, url: last!.url }]),
+        ...(missing.length && cron ? [[{ text: '🔧 예약 다시 맞추기', data: 'm:cron' }]] : []), ...(settings && !settings.restartMissed && !paused && lost.length ? [[{ text: '다음부터 저절로 시작하게 하기', data: 's:restart:1' }]] : [])]);
     }
     return { ok: !late.length, missing: late.map(({ file }) => file) };
   }
@@ -256,8 +294,10 @@ export function createBot({ telegram, github, webhookSecret, owner, repo, spend,
 
   const ask = async (chat: number, { text, placeholder }: { text: string; placeholder: string }) => { await telegram.ask(chat, text, placeholder); return {}; };
   const lostRuns = (before: Settings, after: Settings) => FEEDS.map(feed => leftOut(before, after, feed, now())).find(text => text !== undefined);
-  async function follow(chat: number, { save: changed, ask: next, screen: shown, note, alert }: InfoStep, settings: Settings) {
+  async function follow(chat: number, { save: changed, ask: next, screen: shown, note, alert, photo }: Step & Pick<DishStep, 'photo'>, settings: Settings): Promise<{ screen?: Screen; note?: string; alert?: boolean }> {
     if (changed) await save(changed, settings);
+    // A picture Telegram cannot fetch must not hide that the setting was saved.
+    if (photo) await telegram.sendPhoto(chat, photo.url, photo.caption).catch(() => undefined);
     if (next) return ask(chat, next);
     return { ...(shown ? { screen: shown } : {}), ...(note ? { note } : changed ? { note: '저장했습니다' } : {}), ...(alert ? { alert } : {}) };
   }
@@ -286,9 +326,36 @@ export function createBot({ telegram, github, webhookSecret, owner, repo, spend,
       const next = pressTest(data, today());
       return 'request' in next ? { screen: await requestTest(next.request), note: '요청했습니다' } : { screen: next.screen, ...(next.note ? { note: next.note, alert: true } : {}) };
     }
-    const testField = data.startsWith('e:') ? asTestField(data.slice(2)) : undefined;
+    const code = data.startsWith('e:') ? data.slice(2) : undefined, testField = asTestField(code);
     if (testField) return ask(chat, testQuestion(testField));
+    if (data === 'm:secrets') return { screen: secretsScreen(repo) };
+    if (data === 'm:revert') return { screen: revertScreen(repo) };
+    if (data === 'm:help') return { screen: helpScreen(repo) };
+    if (data === 'v:check' || data === 'v:ci') {
+      await github.dispatch(data === 'v:ci' ? CI_WORKFLOW : CHECK_WORKFLOW, {});
+      const text = data === 'v:ci' ? '코드 검사를 다시 시작했습니다. 3분쯤 뒤 최근 실행에서 코드 검사가 성공으로 나오면 지금 올리기로 올려 주세요.' : '전체 점검을 시작했습니다. 2~3분 뒤 결과를 여기로 보냅니다.';
+      return { screen: { text, buttons: [[{ text: '최근 실행', data: 'm:runs' }, { text: '← 점검과 수리', data: 'm:health' }]] } };
+    }
+    if (data === 'm:meals') return { screen: mealsScreen(await mealState()) };
+    if (data.startsWith('f:') || isMealField(code)) return followMeals(chat, await pressMeals(data, await mealState()));
     const settings = await readSettings();
+    if (data === 'm:health') return { screen: healthScreen(settings, await schedules()) };
+    if (data === 'm:cron' && cron) return { screen: cronScreen(settings, now()) };
+    if (data.startsWith('v:cron:') && cron) {
+      if (!confirmedAt(data.slice(7), now())) return { screen: cronScreen(settings, now()), note: OLD_BUTTON, alert: true };
+      for (const feed of FEEDS) { await cron.restore(PUBLISHING[feed], feed === 'story' ? 'KMOU Story' : 'KMOU 주간 피드', runTime(settings, feed), SCHEDULED[feed]); await sleep(1_000); }
+      return { screen: healthScreen(settings, await schedules()), note: '예약을 다시 맞췄습니다' };
+    }
+    if (data === 'm:readers') return { screen: await readersScreen(settings, readers) };
+    if (data === 'c:ai:default') {
+      Object.assign(settings.art, DEFAULT_READERS);
+      await save(settings);
+      return { screen: await readersScreen(settings, readers), note: '처음 모델로 되돌렸습니다' };
+    }
+    if (isReaderField(code)) return ask(chat, readerQuestion(code, settings));
+    if (isTextField(code)) return ask(chat, textQuestion(code, settings));
+    if (data.startsWith('g:') || isDishField(code)) return follow(chat, pressDishes(data, settings), settings);
+    if (code === RELOAD_FIELD) return ask(chat, reloadQuestion);
     if (data === 'm:posts') return { screen: await status(settings) };
     if (data.startsWith('l:')) {
       const next = pressUnlock(data, now());
@@ -351,7 +418,7 @@ export function createBot({ telegram, github, webhookSecret, owner, repo, spend,
   /** An answer to one of the bot's questions, or anything else, which opens the menu. */
   async function read(message: Message): Promise<void> {
     const chat = message.chat.id, asked = message.reply_to_message;
-    const code = asked?.from?.is_bot ? /#([a-z.]+(?:@\d{4}-\d{2}-\d{2})?)$/.exec(asked.text?.trim() ?? '')?.[1] : undefined;
+    const code = asked?.from?.is_bot ? /#([a-z.-]+(?:@\d{4}-\d{2}-\d{2})?)$/.exec(asked.text?.trim() ?? '')?.[1] : undefined;
     const text = message.text ?? '';
     const reply = (shown: Screen) => telegram.send(chat, shown.text, shown.buttons);
     const testField = asTestField(code);
@@ -365,9 +432,25 @@ export function createBot({ telegram, github, webhookSecret, owner, repo, spend,
     const command = /^\/([a-z]+)/.exec(text)?.[1];
     if (command === 'test') return reply(testScreen(today()));
     if (command === 'runs') return reply(await runsScreen());
+    if (command === 'help') return reply(helpScreen(repo));
+    if (command === 'meals') return reply(mealsScreen(await mealState()));
+    const answered = ({ screen: shown, note }: { screen?: Screen; note?: string }) => shown ? telegram.send(chat, `${note ? `${note}\n\n` : ''}${shown.text}`, shown.buttons) : undefined;
+    if (isMealField(code) && !text.startsWith('/')) return answered(await followMeals(chat, await answerMeals(code, text, await mealState())));
     const settings = await readSettings();
     if (command === 'post') return reply(pickScreen(now()));
     if (command === 'status') return reply(await status(settings));
+    if (code !== undefined && !text.startsWith('/')) {
+      if (isDishField(code)) return answered(await follow(chat, await answerDishes(code, text, settings, findPicture), settings));
+      if (isTextField(code)) return answered(await follow(chat, answerText(code, text, settings), settings));
+      if (isReaderField(code)) return answered(await follow(chat, await answerReader(code, text, settings, readers), settings));
+      if (code === RELOAD_FIELD) {
+        const reload = parseReload(text), reading = parseCredit(await github.readVariable(CREDIT_VARIABLE));
+        if (!reload) return telegram.ask(chat, `금액을 읽지 못했습니다.\n\n${reloadQuestion.text}`, reloadQuestion.placeholder);
+        if (!reading) return answered({ screen: await show('art', settings), note: '먼저 잔고 맞추기로 잔고를 알려 주세요.' });
+        await github.writeVariable(CREDIT_VARIABLE, JSON.stringify({ ...reading, reload } satisfies CreditReading));
+        return answered({ screen: await show('art', settings), note: '저장했습니다' });
+      }
+    }
     const timeField = asTimeField(code);
     if (timeField && cron && !text.startsWith('/')) {
       const time = normalizeTime(text);
@@ -415,7 +498,8 @@ export function createBot({ telegram, github, webhookSecret, owner, repo, spend,
         const month = await spend?.(today().slice(0, 7)).catch(() => undefined);
         // Without the month's figure, what was drawn before this balance would be taken off it a second time.
         if (!month) return telegram.send(chat, '이번 달 그림 비용을 읽지 못해 잔고를 저장하지 않았습니다. 잠시 뒤 다시 보내 주세요.', [[{ text: '잔고 맞추기', data: 'e:credit' }, { text: '← 그림', data: 'm:art' }]]);
-        await github.writeVariable(CREDIT_VARIABLE, JSON.stringify({ won, on: today(), usd: month.usd } satisfies CreditReading));
+        const known = parseCredit(await github.readVariable(CREDIT_VARIABLE).catch(() => undefined));
+        await github.writeVariable(CREDIT_VARIABLE, JSON.stringify({ won, on: today(), usd: month.usd, ...(known?.reload ? { reload: known.reload } : {}) } satisfies CreditReading));
       }
       const { text: shown, buttons } = await show(amount === 'budget' ? 'budget' : 'art', settings);
       return telegram.send(chat, `저장했습니다: ${wonText(won)}\n\n${shown}`, buttons);
@@ -425,8 +509,7 @@ export function createBot({ telegram, github, webhookSecret, owner, repo, spend,
       const { text: menu, buttons } = screen('home', settings, now());
       return telegram.send(chat, menu, buttons);
     }
-    const { screen: shown, note } = await follow(chat, info, settings) as { screen?: Screen; note?: string };
-    if (shown) await telegram.send(chat, `${note ? `${note}\n\n` : ''}${shown.text}`, shown.buttons);
+    await answered(await follow(chat, info, settings));
   }
 
   async function handle({ message, callback_query: callback }: Update): Promise<void> {

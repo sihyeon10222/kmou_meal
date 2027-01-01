@@ -5,13 +5,13 @@ const REQUEST_TIMEOUT_MS = 15_000;
 interface Job { jobId: number; enabled: boolean; url: string; schedule: { timezone: string; hours: number[]; minutes: number[]; mdays: number[]; months: number[]; wdays: number[] } }
 
 /**
- * The two jobs at cron-job.org that start the workflows. Only their time of day is ever changed. The list leaves out
- * the jobs' headers, which hold the GitHub token they send, so this never sees it.
+ * The two jobs at cron-job.org that start the workflows. Usually only their time of day is changed. The list leaves out
+ * the jobs' headers, which hold the GitHub token they send, so this never sees it; `restore` replaces it.
  */
 export class CronJobs {
   constructor(private readonly key: string, private readonly repo: string, private readonly request: typeof fetch = (...args) => fetch(...args)) {}
 
-  private async send(method: 'GET' | 'PATCH', path: string, body?: unknown): Promise<unknown> {
+  private async send(method: 'GET' | 'PATCH' | 'PUT', path: string, body?: unknown): Promise<unknown> {
     let response: Response;
     try {
       response = await this.request(`${API_URL}/${path}`, {
@@ -27,10 +27,13 @@ export class CronJobs {
     return response.json();
   }
 
-  private async find(workflow: string): Promise<Job> {
+  private async all(workflow: string): Promise<Job[]> {
     const { jobs } = await this.send('GET', 'jobs') as { jobs: Job[] };
     const path = `/repos/${this.repo}/actions/workflows/${workflow}/dispatches`.toLowerCase();
-    const found = jobs.filter(job => URL.parse(job.url)?.pathname.toLowerCase() === path);
+    return jobs.filter(job => URL.parse(job.url)?.pathname.toLowerCase() === path);
+  }
+  private async find(workflow: string): Promise<Job> {
+    const found = await this.all(workflow);
     // Two jobs for one workflow would post at both times, whichever of them is moved.
     if (found.length !== 1) throw new Error(found.length ? `cron-job.org에 ${workflow}을 부르는 예약이 여러 개입니다. 하나만 남기세요.` : `cron-job.org에서 ${workflow}을 부르는 예약을 찾지 못했습니다.`);
     return found[0]!;
@@ -44,6 +47,27 @@ export class CronJobs {
       throw new Error(`cron-job.org의 ${workflow} 예약이 매일 한 번이 아닙니다. 사이트에서 예약을 확인하세요.`);
     }
     return [hours[0], minutes[0]].map(part => String(part).padStart(2, '0')).join(':');
+  }
+
+  /**
+   * Puts the whole job back as the documentation has it, with the bot's own GitHub token, and makes it anew when it is
+   * gone: whatever was wrong with it, an expired token above all, is replaced. Any second job for the workflow is
+   * switched off, since it would post twice.
+   */
+  async restore(workflow: string, title: string, time: string, token: string, inputs: Record<string, string>): Promise<void> {
+    const [hour, minute] = time.split(':').map(Number) as [number, number], [first, ...others] = await this.all(workflow);
+    const job = {
+      enabled: true, title, url: `https://api.github.com/repos/${this.repo}/actions/workflows/${workflow}/dispatches`, requestMethod: 1, saveResponses: true,
+      schedule: { timezone: 'Asia/Seoul', expiresAt: 0, hours: [hour], minutes: [minute], mdays: [-1], months: [-1], wdays: [-1] },
+      extendedData: {
+        headers: { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json', 'Content-Type': 'application/json', 'X-GitHub-Api-Version': '2022-11-28' },
+        body: JSON.stringify({ ref: 'main', inputs }),
+      },
+    };
+    if (first) await this.send('PATCH', `jobs/${first.jobId}`, { job }); else await this.send('PUT', 'jobs', { job });
+    for (const { jobId, enabled } of others) if (enabled) await this.send('PATCH', `jobs/${jobId}`, { job: { enabled: false } });
+    const now = (await this.all(workflow)).filter(({ enabled }) => enabled);
+    if (now.length !== 1 || now[0]!.schedule.hours.join() !== String(hour) || now[0]!.schedule.minutes.join() !== String(minute)) throw new Error(`cron-job.org가 ${workflow} 예약을 저장하지 않았습니다. 사이트에서 예약을 확인하세요.`);
   }
 
   /** Has the workflow start every day at this time in Korea, and reads it back: a schedule that is wrong posts nothing. */

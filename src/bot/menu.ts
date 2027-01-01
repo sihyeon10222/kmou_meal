@@ -4,11 +4,14 @@ import { AUTO_RELOAD, parseWon, picturesFor, toUsd, toWon, wonText, type CreditR
 import { picturePrice } from '../domain/picture-model.js';
 import { RESTAURANT_NAMES } from '../domain/restaurants.js';
 import { automaticWeek, dayLabel, nextRun, nextWeeklyPost, normalizeResumeDate, postedMenu, postedWeek, resumeRange, runTime, timeLabel, weekLabel, type Run } from '../domain/schedule.js';
-import { DEFAULT_SETTINGS, MAX_MONTHLY_BUDGET, serializeSettings, SETTINGS_RESTAURANTS, type Feed, type Settings, type Weekday } from '../domain/settings.js';
+import { DEFAULT_SETTINGS, MAX_MONTHLY_BUDGET, SETTINGS_RESTAURANTS, type Feed, type Settings, type Topic, type Weekday } from '../domain/settings.js';
 import type { Restaurant } from '../domain/story.js';
 import { asMonth, dayCalendar, monthOf } from './calendar.js';
 import { datedName, differs, infoChanges, type Change } from './info.js';
 import { modelScreen, priceText, type ModelList } from './model.js';
+import { dishesScreen } from './dishes.js';
+import { fingerprint } from './step.js';
+import { textsScreen } from './texts.js';
 import { asFeed, buttonTime, timeScreen, timesScreen, withTime } from './times.js';
 
 /**
@@ -34,6 +37,9 @@ const posted = (restaurant: Restaurant, feed: Feed): Switch => ({
 const posting = (settings: Settings) => settings.posting as unknown as Record<string, unknown>;
 const display = (settings: Settings) => settings.display as unknown as Record<string, unknown>;
 
+/** Said as what arrives, so a check mark means that it does. */
+const TOPIC_NAMES: Readonly<Record<Topic, string>> = { notices: '학교 식당 공지', menus: '며칠째 빈 식단', art: '그림 AI와 예산', model: '새 그림 모델', updates: '멈춘 업데이트' };
+
 export const SWITCHES: Readonly<Record<string, Switch>> = {
   enabled: plain('home', '자동 게시', posting, 'enabled'),
   story: plain('posting', 'Story', posting, 'story'),
@@ -47,6 +53,8 @@ export const SWITCHES: Readonly<Record<string, Switch>> = {
   won: plain('display', '천원의 아침밥', display, 'thousandWon'),
   dots: plain('display', '주간 변경 메뉴 점', display, 'changedDots'),
   done: plain('display', '주간 완성·미완성 표시', display, 'completion'),
+  restart: plain('times', '빠진 실행 저절로 시작', settings => settings as unknown as Record<string, unknown>, 'restartMissed'),
+  ...Object.fromEntries((Object.entries(TOPIC_NAMES) as [Topic, string][]).map(([topic, label]): [string, Switch] => [`t-${topic}`, { screen: 'notify', label, about: '알림:', get: ({ muted }) => !muted[topic], set: ({ muted }, on) => { muted[topic] = !on; } }])),
   mascot: plain('art', '해양이', settings => settings.art as unknown as Record<string, unknown>, 'mascot'),
 };
 
@@ -74,9 +82,9 @@ function creditText(settings: Settings, spending: Spending): { line: string; not
   const { credit } = spending;
   if (credit === undefined) return { line: `API 잔고: ${UNREAD}` };
   if (credit === null) return { line: 'API 잔고: 아직 모릅니다', note: "AI Studio에 보이는 잔고를 '잔고 맞추기'로 한 번 알려 주시면, 그 뒤로는 그린 만큼 빼서 보여 드립니다." };
-  const { left, reading } = credit;
+  const { left, reading } = credit, { below, add } = reading.reload ?? AUTO_RELOAD;
   return { line: `API 잔고: 약 ${wonText(left)} (${about(left, settings, spending)})`,
-    note: `잔고는 ${dayLabel(reading.on)}에 확인한 ${wonText(reading.won)}에서 그 뒤에 그린 그림값을 뺀 계산값입니다. ${wonText(AUTO_RELOAD.below)} 아래로 내려가면 AI Studio가 ${wonText(AUTO_RELOAD.add)}을 자동 충전합니다. 실제와 다르면 '잔고 맞추기'로 고칩니다.` };
+    note: `잔고는 ${dayLabel(reading.on)}에 확인한 ${wonText(reading.won)}에서 그 뒤에 그린 그림값을 뺀 계산값입니다. ${add ? `${wonText(below)} 아래로 내려가면 AI Studio가 ${wonText(add)}을 자동 충전하는 것으로 셉니다.` : 'AI Studio의 자동 충전은 없는 것으로 셉니다.'} 실제와 다르면 '잔고 맞추기'로 고칩니다.` };
 }
 /** Google shows the prepaid credit, and lets the project's own monthly limit be changed, only on these pages. */
 const CREDIT_PAGE = 'https://aistudio.google.com/billing', LIMIT_PAGE = 'https://aistudio.google.com/spend';
@@ -88,7 +96,8 @@ function artScreen(settings: Settings, spending: Spending): Screen {
       '사이드는 메인 메뉴 옆에 함께 놓는 다음 순위 메뉴입니다. 보관함 그림만 써서 돈이 들지 않습니다. 학식은 정식과 분식에만 두 메뉴를 같은 크기로 놓습니다.',
       `그림 모델: ${model} (${priceText(model, spending.list)})\n${line}\n월 예산: ${budgetText(spending)}\n${spentText(spending)}`, ...(note ? [note] : []), APPLIES].join('\n\n'),
     buttons: [choice('food', settings.art.food, FOOD), choice('sides', settings.art.sides, SIDES), [toggle('mascot', settings)], [{ text: '그림 모델 바꾸기', data: 'm:model' }, { text: '월 예산 바꾸기', data: 'm:budget' }],
-      [{ text: '잔고 맞추기', data: `e:${CREDIT_FIELD}` }, { text: 'AI Studio 잔고 보기', url: CREDIT_PAGE }], [{ text: '새로 그린 그림 보기', data: 'm:drawn' }, SEE], back],
+      [{ text: '메뉴별 그림', data: 'm:dishes' }, { text: '새로 그린 그림 보기', data: 'm:drawn' }], [{ text: '잔고 맞추기', data: `e:${CREDIT_FIELD}` }, ...(spending.credit ? [{ text: '자동 충전 맞추기', data: `e:${RELOAD_FIELD}` }] : [])],
+      [{ text: 'AI Studio 잔고 보기', url: CREDIT_PAGE }, { text: '메뉴 읽는 AI', data: 'm:readers' }], [SEE], back],
   };
 }
 /** Says what the amount means before it offers any: a bare price on a button reads like something to buy. */
@@ -159,9 +168,11 @@ export function homeScreen(settings: Settings, now: Date): Screen {
       ...(posting.enabled ? [] : [[{ text: '다시 켤 날', data: 'm:pause' }]]),
       [{ text: '게시', data: 'm:posting' }, { text: '표시', data: 'm:display' }],
       [{ text: '그림', data: 'm:art' }, { text: '식당 정보', data: 'm:info' }],
-      [{ text: '테스트 이미지', data: 'm:test' }, { text: '최근 실행', data: 'm:runs' }],
-      [{ text: '게시 현황', data: 'm:posts' }, { text: '알림', data: 'm:notify' }],
-      [{ text: '바꾼 설정', data: 'm:changes' }],
+      [{ text: '식단 고치기', data: 'm:meals' }, { text: '게시글 문구', data: 'm:texts' }],
+      [{ text: '테스트 이미지', data: 'm:test' }, { text: '게시 현황', data: 'm:posts' }],
+      [{ text: '최근 실행', data: 'm:runs' }, { text: '알림', data: 'm:notify' }],
+      [{ text: '바꾼 설정', data: 'm:changes' }, { text: '점검과 수리', data: 'm:health' }],
+      [{ text: '❓ 이럴 땐 이렇게', data: 'm:help' }],
     ],
   };
 }
@@ -235,14 +246,17 @@ function changes(settings: Settings): Change<Settings>[] {
     ...compare('음식 그림', from => from.art.food, value => FOOD[value], (to, value) => { to.art.food = value; }),
     ...compare('사이드 그림', from => from.art.sides, value => SIDES[value], (to, value) => { to.art.sides = value; }),
     ...compare('그림 모델', from => from.art.model, value => value, (to, value) => { to.art.model = value; }),
+    ...compare('메뉴 이름 읽는 AI', from => from.art.reader, value => value, (to, value) => { to.art.reader = value; }),
+    ...compare('음식 판별하는 AI', from => from.art.judge, value => value, (to, value) => { to.art.judge = value; }),
+    ...compare('메뉴별 그림', from => Object.keys(from.art.dishes).length, count => count ? `${count}개 정함` : '자동', to => { to.art.dishes = {}; }),
     ...compare('그림 월 예산', from => from.art.monthlyBudget, value => value === null ? '저장소 변수의 값' : wonText(toWon(value)), (to, value) => { to.art.monthlyBudget = value; }),
+    ...compare('게시글에 덧붙이는 말', from => from.caption.note, value => value ? `${[...value.replace(/\s+/gu, ' ')].slice(0, 30).join('')}${[...value].length > 30 ? '…' : ''}` : '없음', (to, value) => { to.caption.note = value; }),
+    ...SETTINGS_RESTAURANTS.flatMap(key => compare(`${RESTAURANT_NAMES[key]} 해시태그`, from => from.caption.tags[key], value => value || '없음', (to, value) => { to.caption.tags[key] = value; })),
     ...compare('알림', from => from.notify, value => NOTIFY[value], (to, value) => { to.notify = value; }),
     ...infoChanges(settings, DEFAULT_SETTINGS),
     ...settings.dated.map((entry): Change<Settings> => ({ name: `${datedName(entry)} 식당 정보`, now: '예약함', base: '없음', revert: to => { to.dated = to.dated.filter(({ from }) => from !== entry.from); } })),
   ];
 }
-/** Short enough for a button: an old message's reset then does nothing to settings that changed since. */
-const fingerprint = (settings: Settings) => [...serializeSettings(settings)].reduce((hash, letter) => Math.imul(hash ^ letter.codePointAt(0)!, 16_777_619) >>> 0, 2_166_136_261).toString(36);
 function changesScreen(settings: Settings): Screen {
   const changed = changes(settings), mark = fingerprint(settings);
   return {
@@ -252,7 +266,7 @@ function changesScreen(settings: Settings): Screen {
   };
 }
 const defaultsScreen = (settings: Settings): Screen => ({
-  text: `바꾼 설정 ${changes(settings).length}개를 모두 기본값으로 되돌릴까요?\n\n직접 적은 시간과 위치, 예약한 변경도 지워지고, 꺼 둔 식당과 요일은 다시 올라갑니다. 자동 게시는 지금처럼 ${settings.posting.enabled ? '켜져' : '꺼져'} 있습니다.`,
+  text: `바꾼 설정 ${changes(settings).length}개를 모두 기본값으로 되돌릴까요?\n\n직접 적은 시간과 위치, 게시글 문구, 메뉴별 그림, 예약한 변경도 지워지고, 꺼 둔 식당과 요일은 다시 올라갑니다. 자동 게시는 지금처럼 ${settings.posting.enabled ? '켜져' : '꺼져'} 있습니다.`,
   buttons: [[{ text: '되돌리기', data: `x:defaults:${fingerprint(settings)}` }, { text: '취소', data: 'm:changes' }]],
 });
 /** One change taken back; undefined when the button was made for other settings. */
@@ -284,7 +298,7 @@ export function screen(name: string, settings: Settings, now: Date, spending: Sp
   if (kind === 'time' && feed && movable) return timeScreen(feed, settings, nextRunsText(settings, now));
   if (kind === 'until' && !settings.posting.enabled) return untilScreen(settings, target, seoulDate(now));
   switch (name) {
-    case 'time:story': case 'time:weekly': case 'times': return timesScreen(settings, nextRunsText(settings, now), movable);
+    case 'time:story': case 'time:weekly': case 'times': return timesScreen(settings, nextRunsText(settings, now), movable, toggle('restart', settings));
     case 'resume': return settings.posting.enabled ? homeScreen(settings, now) : resumeScreen(settings);
     case 'off': return settings.posting.enabled ? offScreen : homeScreen(settings, now);
     case 'pause': return settings.posting.enabled ? homeScreen(settings, now) : pauseScreen(settings, seoulDate(now));
@@ -310,9 +324,11 @@ export function screen(name: string, settings: Settings, now: Date, spending: Sp
     case 'art': return artScreen(settings, spending);
     case 'budget': return budgetScreen(settings, spending);
     case 'model': return modelScreen(settings.art.model, spending.list);
+    case 'dishes': return dishesScreen(settings);
+    case 'texts': return textsScreen(settings);
     case 'notify': return {
-      text: '게시 실행이 끝나면 여기로 알림을 보냅니다.\n\n문제만: 실패했거나 직접 손볼 일이 생겼을 때 보냅니다. 돈을 내고 새 그림을 그린 날에는 소리 없이 비용을 알립니다.\n모두: 정상으로 끝난 실행도 소리 없이 알립니다.',
-      buttons: [choice('notify', settings.notify, NOTIFY), back],
+      text: '게시 실행이 끝나면 여기로 알림을 보냅니다.\n\n문제만: 실패했거나 직접 손볼 일이 생겼을 때 보냅니다. 돈을 내고 새 그림을 그린 날에는 소리 없이 비용을 알립니다.\n모두: 정상으로 끝난 실행도 소리 없이 알립니다.\n\n아래 소식은 종류별로 끌 수 있습니다. 꺼도 GitHub 이슈에는 남습니다. 게시 실패와 봇 고장은 끌 수 없습니다.',
+      buttons: [choice('notify', settings.notify, NOTIFY), ...(Object.keys(TOPIC_NAMES) as Topic[]).map(topic => [toggle(`t-${topic}`, settings)]), back],
     };
     default: return homeScreen(settings, now);
   }
@@ -367,7 +383,8 @@ export function applyButton(data: string, current: Settings, now: Date): { setti
 }
 
 /** The questions that are not about a restaurant. */
-export const RESUME_FIELD = 'resume', BUDGET_FIELD = 'budget', CREDIT_FIELD = 'credit';
+export const RESUME_FIELD = 'resume', BUDGET_FIELD = 'budget', CREDIT_FIELD = 'credit', RELOAD_FIELD = 'reload';
+export const reloadQuestion = { text: `AI Studio의 자동 충전이 바뀌었으면 두 금액을 답장으로 보내 주세요. 얼마 아래로 내려가면, 얼마를 충전하는지 순서대로 적습니다.\n예: 1000, 8000\n자동 충전을 껐으면: 없음\n\n여기서 바꿔도 AI Studio의 설정은 바뀌지 않습니다. 잔고 계산에만 씁니다.\n${CREDIT_PAGE}\n\n#${RELOAD_FIELD}`, placeholder: '1000, 8000' };
 export type AmountField = typeof BUDGET_FIELD | typeof CREDIT_FIELD;
 export const asAmountField = (code: string | undefined): AmountField | undefined => code === BUDGET_FIELD || code === CREDIT_FIELD ? code : undefined;
 const AMOUNTS: Readonly<Record<AmountField, { ask: string; from: number; to: number; placeholder: string }>> = {

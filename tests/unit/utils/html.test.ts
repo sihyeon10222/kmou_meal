@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { parseCoopMenu } from '../../../src/clients/kmou/coop.js';
+import { parseCoopMenu } from '../../../src/clients/kmou/coop-page.js';
 import { attribute, childElements, elementsBelow, hasClass, parseHtml, textOf } from '../../../src/utils/html.js';
 import { coopHtml } from '../../helpers/menus.js';
 

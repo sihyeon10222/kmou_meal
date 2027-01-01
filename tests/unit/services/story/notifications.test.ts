@@ -86,6 +86,10 @@ const rejected = story({
 test('an AI failure is sorted by what the operator has to do; limits, missing pictures and rested days are not failures', () => {
   const kinds = (...results: RunResult[]) => artFailures(results).map(failure => failure.kind);
   assert.deepEqual(artFailures([rejected]).map(({ kind, story: name }) => [kind, name]), [['cloudflare-auth', '12/21 교직원 식당 식단']]);
+  for (const change of [{ status: 410, codes: [5028] }, { status: 400, codes: [5007] }, { status: 403, codes: [5035] }]) {
+    const gone = { ...rejected, art: { ...rejected.art!, cloudflareError: { ...rejected.art!.cloudflareError!, ...change } } };
+    assert.equal(artFailures([gone])[0]!.kind, 'cloudflare-model', 'another key would not help');
+  }
   assert.deepEqual(kinds(
     story({ imageError: 'Gemini 그림 요청 실패 (HTTP 403): denied' }),
     story({ imageError: 'Gemini 그림 요청 실패 (HTTP 400, gemini-nano-banana-3): API key not valid. Please pass a valid API key.' }),

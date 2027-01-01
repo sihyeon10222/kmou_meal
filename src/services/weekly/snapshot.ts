@@ -4,7 +4,7 @@ import type { WeeklyData, WeeklyPage } from '../../domain/weekly.js';
 import { dayClosure, hasFood, servesFood } from '../../domain/closure.js';
 import type { Holidays } from '../../domain/holidays.js';
 import { inTerm, type Term } from '../../domain/semester.js';
-import { restaurantInfo, unservedNotices, type InfoCalendar } from '../../domain/restaurant-info.js';
+import { restaurantInfo, titleOn, unservedNotices, type InfoCalendar } from '../../domain/restaurant-info.js';
 import type { Settings } from '../../domain/settings.js';
 
 /** Readers cannot see whitespace differences, so menu comparisons ignore them. */
@@ -28,8 +28,8 @@ export function withClosures(data: WeeklyData, holidays: Holidays, terms?: reado
 /** Adds the place, hours and notes under the title and beside the meal labels. Runs after `withClosures`, whose closed days show none. */
 export function withInfo(data: WeeklyData, settings: Settings, calendar: InfoCalendar): WeeklyData {
   return { ...data, pages: data.pages.map(({ info: _info, ...page }) => {
-    const info = restaurantInfo(page.kind, page.days, settings, calendar);
-    return info ? { ...page, info } : page;
+    const info = restaurantInfo(page.kind, page.days, settings, calendar), title = titleOn(settings, page.kind, data.monday);
+    return { ...page, ...(info ? { info } : {}), ...(title ? { title } : {}) };
   }) };
 }
 
@@ -80,7 +80,8 @@ function preservePastMenus(pages: WeeklyPage[], previous: WeeklyPage[], today: s
         page.days.push(day);
       }
       for (const savedSection of savedDay.sections) {
-        if (!savedSection.items.some(item => item.trim())) continue;
+        // What the operator typed since corrects what was posted.
+        if (!savedSection.items.some(item => item.trim()) || day.edited?.includes(savedSection.key)) continue;
         const section = day.sections.find(candidate => candidate.key === savedSection.key);
         if (section) section.items = structuredClone(savedSection.items);
         else day.sections.push(structuredClone(savedSection));

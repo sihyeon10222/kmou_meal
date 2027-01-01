@@ -30,6 +30,13 @@ export function geminiConfig(env: NodeJS.ProcessEnv = process.env): GeminiConfig
   return apiKey ? { apiKey } : undefined;
 }
 
+/** The HTTP status the API gives for the model's description, which costs nothing: 200 when the key and the model are good. */
+export async function geminiModelAnswers(apiKey: string, model: string, request: typeof fetch = fetch): Promise<number> {
+  const response = await request(`https://generativelanguage.googleapis.com/v1beta/models/${model}`, { headers: { 'x-goog-api-key': apiKey }, signal: AbortSignal.timeout(20_000) });
+  await response.body?.cancel().catch(() => undefined);
+  return response.status;
+}
+
 export function usageCost(usage: GeminiUsage, rates: PictureRates = picturePrice(DEFAULT_PICTURE_MODEL).rates): number {
   return (usage.inputTokens * rates.input + usage.textTokens * rates.text + usage.imageTokens * rates.image) / 1_000_000;
 }

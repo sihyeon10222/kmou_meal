@@ -41,7 +41,7 @@ permissions:
   actions: read
   contents: read
   issues: write
-  # Reads Dependabot pull requests to report updates that stopped merging.
+  # Reads Dependabot pull requests to report updates that stopped merging, and finds the check of a merged one.
   pull-requests: read
 
 concurrency:
@@ -80,6 +80,7 @@ jobs:
           MEAL: ${{ inputs.meal }}
           STORY_ART_MODE: ${{ inputs.art || 'auto' }}
           KMOU_SETTINGS: ${{ vars.KMOU_SETTINGS }}
+          KMOU_MENUS: ${{ vars.KMOU_MENUS }}
           # Only to check that the settings bot still answers.
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_WEBHOOK_SECRET: ${{ secrets.TELEGRAM_WEBHOOK_SECRET }}

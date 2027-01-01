@@ -7,6 +7,7 @@ import { createBot } from '../../../src/bot/handler.js';
 import type { WorkflowRun } from '../../../src/clients/github/actions.js';
 import type { Button, Screen } from '../../../src/clients/telegram/client.js';
 import { KNOWN_PICTURE_MODELS, type ModelLifetime } from '../../../src/domain/picture-model.js';
+import type { MenuSection } from '../../../src/domain/menu.js';
 import { parseSettings } from '../../../src/domain/settings.js';
 import type { ModelList } from '../../../src/bot/model.js';
 import type { DrawnFood } from '../../../src/clients/supabase/drawn-foods.js';
@@ -20,7 +21,9 @@ function world(stored?: string, now = '2026-12-29T03:00:00Z', key = true) {
     runs: ['daily.yml', 'weekly.yml', 'preview.yml'].map(workflow => run(workflow, '2026-12-28T13:00:35Z')),
     list: { models: KNOWN_PICTURE_MODELS.slice(0, 5), lifetimes: new Map<string, ModelLifetime>([['gemini-3.1-flash-image', { shutdown: '2027-10-29' }], ['gemini-nano-banana-7', {}], ['gemini-4-neon', {}]]) } as ModelList | undefined,
     posts: {} as Record<string, { publishedAt?: string; replaced: number; locked: boolean } | undefined>, stories: {} as Record<string, string | undefined>,
-    foods: [{ id: 'g-dcf82d5dfa', name: '순대전골', cost: 0.0375, created: '2026-12-22T13:05:00Z' }] as DrawnFood[] | undefined, cronFails: 0 };
+    foods: [{ id: 'g-dcf82d5dfa', name: '순대전골', cost: 0.0375, created: '2026-12-22T13:05:00Z' }] as DrawnFood[] | undefined, cronFails: 0, menus: undefined as string | undefined,
+    school: [{ key: 'breakfast', label: 'Breakfast', items: [] }, { key: 'lunch', label: 'Lunch', items: ['쌀밥', '미역국'] }, { key: 'dinner', label: 'Dinner', items: ['카레라이스'] }] as MenuSection[] | undefined,
+    times: { 'daily.yml': '22:00', 'weekly.yml': '18:00' } as Record<string, string | undefined> };
   const calls: string[] = [], sent: Screen[] = [], edited: Screen[] = [], asked: { text: string; placeholder: string }[] = [], answers: (string | undefined)[] = [], alerts: string[] = [], dispatched: Record<string, string>[] = [], posted: [string, Record<string, string>][] = [], photos: { url: string; text: string; buttons: Button[][] }[] = [], moved: string[] = [];
   const reach = () => { if (state.fail) throw new Error(state.fail); };
   const bot = createBot({
@@ -49,7 +52,11 @@ function world(stored?: string, now = '2026-12-29T03:00:00Z', key = true) {
     ...(key ? { cron: { setDaily: async (workflow: string, time: string) => {
       moved.push(`${workflow} ${time}`);
       if (moved.length === state.cronFails) throw new Error('cron-job.org 요청 실패: HTTP 500.');
-    } } } : {}),
+    }, daily: async (workflow: string) => { const time = state.times[workflow]; if (!time) throw new Error('예약이 꺼져 있습니다.'); return time; },
+    restore: async (workflow: string, _title: string, time: string, inputs: Record<string, string>) => { moved.push(`restore ${workflow} ${time} ${JSON.stringify(inputs)}`); state.times[workflow] = time; } } } : {}),
+    school: async () => { if (!state.school) throw new Error('HTTP 503'); return state.school; },
+    readers: { list: async () => ['gpt-oss-120b', 'gemma-4-26b-a4b-it'], find: async name => name.includes('gemma') ? '@cf/google/gemma-4-26b-a4b-it' : undefined },
+    findPicture: async name => name === '제육볶음' ? { name: '제육볶음', url: 'https://example.com/jeyuk-bokkeum.webp' } : undefined,
     telegram: {
       send: async (_, text, buttons = []) => { calls.push('send'); sent.push({ text, buttons }); },
       ask: async (_, text, placeholder) => { calls.push('ask'); asked.push({ text, placeholder }); },
@@ -58,10 +65,10 @@ function world(stored?: string, now = '2026-12-29T03:00:00Z', key = true) {
       answer: async (_, text, alert) => { calls.push('answer'); answers.push(text); if (alert) alerts.push(text!); },
     },
     github: {
-      readVariable: async name => { reach(); return name === 'KMOU_SETTINGS' ? state.variable : name === 'KMOU_GEMINI_CREDIT' ? state.credit : state.budget; },
+      readVariable: async name => { reach(); return name === 'KMOU_SETTINGS' ? state.variable : name === 'KMOU_MENUS' ? state.menus : name === 'KMOU_GEMINI_CREDIT' ? state.credit : state.budget; },
       writeVariable: async (name, value) => {
-        reach(); assert.ok(['KMOU_SETTINGS', 'KMOU_GEMINI_CREDIT'].includes(name), name); calls.push('write');
-        if (name === 'KMOU_SETTINGS') state.variable = value; else state.credit = value;
+        reach(); assert.ok(['KMOU_SETTINGS', 'KMOU_GEMINI_CREDIT', 'KMOU_MENUS'].includes(name), name); calls.push('write');
+        if (name === 'KMOU_MENUS') state.menus = value; else if (name === 'KMOU_SETTINGS') state.variable = value; else state.credit = value;
       },
       dispatch: async (workflow, inputs) => {
         reach(); calls.push('dispatch');
@@ -104,7 +111,7 @@ test('the menu shows the state, and every button on every screen leads somewhere
   const shown = (screen: Screen, stored?: string) => datas(screen).map(data => ({ data, stored }));
   // A calendar leads to years of days that all work alike: only those around today are followed.
   // The same goes for the day an announced change begins or ends on: one stands for them all.
-  const far = (data: string) => { const from = /@(.+)$/.exec(data)?.[1]; if ((from && from !== '2027-01-05') || /^(?:m:(?:when|end):|c:end:2)(?!2027-01-08)/.test(data)) return true;
+  const far = (data: string) => { const from = /@(.+)$/.exec(data)?.[1]; if ((from && !['2027-01-05', '2026-12-30'].includes(from)) || /^f:[a-z]+:(?!2026-12-30)/.test(data) || /^(?:m:(?:when|end):|c:end:2)(?!2027-01-08)/.test(data)) return true;
     const date = /^(?:t:(?:cal:)?(?:story|weekly)|c:resume|m:until):(\d{4}-\d{2})(-\d{2})?/.exec(data); return !!date && (date[2] ? !/^(2026-12-(2[89]|3)|2027-01-0[1-5])/.test(date[1]! + date[2]) : !/^(2026-12|2027-01)$/.test(date[1]!)); };
   const seen = new Set<string>(), pressed = new Set<string>(), queue = [...shown(w.sent[0]!), { data: 'm:changes', stored: '{"notify":"all","display":{"place":false}}' }];
   while (queue.length) {
@@ -123,7 +130,9 @@ test('the menu shows the state, and every button on every screen leads somewhere
     else if (data.startsWith('d:show:')) queue.push(...shown({ text: '', buttons: fresh.photos[0]!.buttons }, stored));
     else queue.push(...shown(fresh.edited[0]!, fresh.state.variable));
   }
-  for (const data of ['m:posting', 's:story:0', 's:rs-badaro:0', 's:rw-snack:0', 'c:weekday:mon', 'c:week:this', 's:ds-sat:0', 'm:posts', 'm:changes', 'm:defaults', 'c:resume:2027-01-05', 'e:resume', 's:vacation:0', 's:replace:0', 's:place:0', 's:hours:0', 's:won:0', 'm:won', 'c:wonvac:0', 's:dots:0', 's:done:0', 's:mascot:0', 'c:food:off', 'm:budget', 'c:limit:5000', 'e:budget', 'e:credit', 'c:notify:all', 'c:won:dormitory', 'c:vac-teacher:own', 'c:shut-dormitory-breakfast:no', 'c:shut-snack-set-meal:always', 'm:when', 'e:when', 'm:info@2027-01-05', 'c:won:snack@2027-01-05', 'e:snack:weekday:breakfast@2027-01-05', 'm:end@2027-01-05', 'c:end:none@2027-01-05', 'x:dated@2027-01-05', 'e:teacher:place', 'e:snack:weekday:lunch', 't:story:2026-12-30:all', 't:weekly:2027-01-04:teacher', 't:cal:story:2026-12', 't:story:2026-12-31', 't:story:2027-01-05:teacher', 't:cal:weekly:2027-01', 'e:test.story', 'e:test.weekly', 'm:until', 'm:until:2027-01', 'm:times', 'm:time:story', 'c:storytime:0700', 'c:storymenu:today', 'e:time.story', 'c:weeklytime:1700', 'e:time.weekly', 'm:drawn', 'd:show:g-dcf82d5dfa', 'd:ask:g-dcf82d5dfa', 'd:undo:g-dcf82d5dfa', 'm:runs', 'm:off', 'm:post', 'n:story:2026-12-29', 'n:ask:story:2026-12-30:all:again', 'n:story:2026-12-30:all', 'n:weekly:2027-01-04:teacher']) {
+  for (const data of ['m:posting', 's:story:0', 's:rs-badaro:0', 's:rw-snack:0', 'c:weekday:mon', 'c:week:this', 's:ds-sat:0', 'm:posts', 'm:changes', 'm:defaults', 'c:resume:2027-01-05', 'e:resume', 's:vacation:0', 's:replace:0', 's:place:0', 's:hours:0', 's:won:0', 'm:won', 'c:wonvac:0', 's:dots:0', 's:done:0', 's:mascot:0', 'c:food:off', 'm:budget', 'c:limit:5000', 'e:budget', 'e:credit', 'c:notify:all', 'c:won:dormitory', 'c:vac-teacher:own', 'c:shut-dormitory-breakfast:no', 'c:shut-snack-set-meal:always', 'm:when', 'e:when', 'm:info@2027-01-05', 'c:won:snack@2027-01-05', 'e:snack:weekday:breakfast@2027-01-05', 'm:end@2027-01-05', 'c:end:none@2027-01-05', 'x:dated@2027-01-05', 'e:teacher:place', 'e:snack:weekday:lunch', 't:story:2026-12-30:all', 't:weekly:2027-01-04:teacher', 't:cal:story:2026-12', 't:story:2026-12-31', 't:story:2027-01-05:teacher', 't:cal:weekly:2027-01', 'e:test.story', 'e:test.weekly', 'm:until', 'm:until:2027-01', 'm:times', 'm:time:story', 'c:storytime:0700', 'c:storymenu:today', 'e:time.story', 'c:weeklytime:1700', 'e:time.weekly', 'm:drawn', 'd:show:g-dcf82d5dfa', 'd:ask:g-dcf82d5dfa', 'd:undo:g-dcf82d5dfa', 'm:runs', 'm:off', 'm:post', 'n:story:2026-12-29', 'n:ask:story:2026-12-30:all:again', 'n:story:2026-12-30:all', 'n:weekly:2027-01-04:teacher',
+    'm:help', 'm:health', 'v:check', 'v:ci', 'm:cron', 'm:secrets', 'm:revert', 'm:meals', 'f:snack', 'f:dormitory:2026-12-30', 'f:dormitory:2026-12-30:only', 'e:menus.teacher', 'e:menu.snack.set-meal@2026-12-30', 'e:menus.dormitory@2026-12-30',
+    'm:texts', 'e:caption.note', 'e:caption.tags.snack', 'm:dishes', 'e:dish.hide', 'e:dish.as', 'e:dish.find', 'm:readers', 'e:ai.judge', 's:restart:1', 's:t-updates:0', 'e:teacher:name']) {
     assert.ok(seen.has(data), `${data} is reachable from the menu`);
   }
 });
@@ -781,18 +790,19 @@ test('a scheduled run that never began is told at night, and nothing else is', a
   assert.deepEqual(await json(await w.watch()), { ok: false, missing: ['daily.yml'] }, 'neither an afternoon run nor a preview is tonight\'s');
   assert.match(w.sent[0]!.text, /- 밤 10시 Story: 실행 기록이 없습니다\n[\s\S]*cron-job\.org[\s\S]*아래 버튼으로 지금 올릴 수 있습니다/);
   assert.doesNotMatch(w.sent[0]!.text, /주간/);
-  assert.deepEqual(w.sent[0]!.buttons, [[{ text: '📤 12/30(수) Story 올리기', data: 'n:story:2026-12-30:all' }]]);
+  const repair = [{ text: '🔧 예약 다시 맞추기', data: 'm:cron' }], restart = [{ text: '다음부터 저절로 시작하게 하기', data: 's:restart:1' }];
+  assert.deepEqual(w.sent[0]!.buttons, [[{ text: '📤 12/30(수) Story 올리기', data: 'n:story:2026-12-30:all' }], repair, restart]);
   w.state.runs = [w.run('weekly.yml', '2026-12-29T09:00:34Z'), w.run('daily.yml', '2026-12-29T12:40:00Z', 'Daily KMOU Stories (직접)')];
   assert.deepEqual(await json(await w.watch()), { ok: false, missing: ['daily.yml'] }, 'a post by hand does not hide that the clock stopped');
   w.sent.pop();
 
   w.state.runs = [];
   await w.watch();
-  assert.equal(w.sent[1]!.buttons.length, 2);
+  assert.equal(w.sent[1]!.buttons.length, 4, 'both feeds, the repair and the restart');
   // Saturday, January 2nd: the feed still looks for a Sunday menu.
   const saturday = night(undefined, '2027-01-02T13:30:00Z');
   assert.deepEqual(await json(await saturday.watch()), { ok: false, missing: ['weekly.yml', 'daily.yml'] });
-  assert.deepEqual(saturday.sent[0]!.buttons.flat().map(button => button.text), ['📤 12/28~1/3 주간 식단표 올리기', '📤 1/3(일) Story 올리기']);
+  assert.deepEqual(saturday.sent[0]!.buttons.flat().map(button => button.text), ['📤 12/28~1/3 주간 식단표 올리기', '📤 1/3(일) Story 올리기', repair[0]!.text, restart[0]!.text]);
 
   const muted = night('{"notify":"off"}');
   muted.state.runs = [];
@@ -802,12 +812,12 @@ test('a scheduled run that never began is told at night, and nothing else is', a
   paused.state.runs = [];
   await paused.watch();
   assert.match(paused.sent[0]!.text, /꺼 둔 상태라 빠진 게시물은 없습니다/);
-  assert.deepEqual(paused.sent[0]!.buttons, [], 'a run would post nothing');
+  assert.deepEqual(paused.sent[0]!.buttons, [repair], 'a run would post nothing, but the clock is broken all the same');
   const resting = night('{"posting":{"weeklyDay":"wed"}}');
   resting.state.runs = [w.run('daily.yml', '2026-12-29T13:00:35Z')];
   assert.deepEqual(await json(await resting.watch()), { ok: false, missing: ['weekly.yml'] }, 'the clock stopped, whatever the settings say');
   assert.match(resting.sent[0]!.text, /설정에서 쉬는 날이라 빠진 게시물은 없습니다/);
-  assert.deepEqual(resting.sent[0]!.buttons, []);
+  assert.deepEqual(resting.sent[0]!.buttons, [repair]);
   // Tuesday, then Sunday: the Daily run tells of a refused token as well.
   for (const [now, messages] of [['2026-12-29T13:30:00Z', 0], ['2027-01-03T13:30:00Z', 1]] as const) {
     const unreachable = night(undefined, now);
@@ -826,7 +836,7 @@ test('the nightly check follows the times the operator chose', async () => {
   const missed = night({ storyTime: '23:00' }, [weekly, ['daily.yml', '2026-12-28T12:00:00Z']]);
   assert.deepEqual(await check(missed), ['daily.yml']);
   assert.match(missed.sent[0]!.text, /- 어제 밤 11시 Story: 실행 기록이 없습니다/);
-  assert.deepEqual(datas(missed.sent[0]!), ['n:story:2026-12-29:all']);
+  assert.deepEqual(datas(missed.sent[0]!), ['n:story:2026-12-29:all', 'm:cron', 's:restart:1']);
   assert.deepEqual(await check(night({ storyTime: '07:00' }, [weekly, ['daily.yml', '2026-12-28T22:00:30Z']])), []);
   // At noon today the Stories were moved to 07:00: nobody had scheduled this morning's run.
   assert.deepEqual(await check(night({ storyTime: '07:00', timesSetAt: '2026-12-29T03:00:00.000Z' }, [weekly])), []);
@@ -862,10 +872,144 @@ test('the secret of the nightly check opens nothing else, and no other secret op
   assert.deepEqual(w.calls, []);
 });
 
-test('the bot bundles into one file without Node.js or npm modules', async () => {
+test('the bot bundles into one file without Node.js modules', async () => {
   const { outputFiles, metafile } = await build({
-    entryPoints: [fileURLToPath(new URL('../../../src/bot/main.ts', import.meta.url))], bundle: true, write: false, metafile: true, format: 'esm', platform: 'neutral', logLevel: 'silent',
+    entryPoints: [fileURLToPath(new URL('../../../src/bot/main.ts', import.meta.url))], bundle: true, write: false, metafile: true, format: 'esm', platform: 'neutral', logLevel: 'silent', minifyWhitespace: true, legalComments: 'none',
   });
-  assert.ok(Object.keys(metafile.inputs).every(path => path.startsWith('src/')), 'only this repository\'s own code');
+  assert.deepEqual([...new Set(Object.keys(metafile.inputs).filter(path => !path.startsWith('src/')).map(path => /^node_modules\/([^/]+)/.exec(path)?.[1]))].sort(), ['parse5'], 'apart from this repository\'s own code only what reads the school\'s page');
   assert.doesNotMatch(outputFiles[0]!.text, /\bprocess\.|\brequire\(|from "node:/);
+});
+
+test('a menu typed for a cell is kept apart from the settings, shown beside the school\'s and given back with one button', async () => {
+  const w = world();
+  await w.press('f:dormitory:2026-12-30');
+  assert.match(w.edited[0]!.text, /^기숙사 12\/30\(수\) 식단\n\n아침\n\(비어 있음\)\n\n점심\n쌀밥\n미역국\n/);
+  await w.press('e:menu.dormitory.lunch@2026-12-30');
+  assert.match(w.asked[0]!.text, /점심의 메뉴를[\s\S]*지금:\n쌀밥\n미역국\n\n#menu\.dormitory\.lunch@2026-12-30$/, 'what is there now can be copied');
+  await w.say('잡곡밥\n 소고기  미역국 \n', w.asked[0]!.text);
+  assert.deepEqual(JSON.parse(w.state.menus!), { '2026-12-30': { dormitory: { lunch: ['잡곡밥', '소고기 미역국'] } } });
+  assert.equal(w.state.variable, undefined, 'the settings are not touched');
+  assert.match(w.sent[0]!.text, /저장했습니다: 점심 2줄[\s\S]*✏️ 점심\n잡곡밥/);
+  await w.press('m:meals');
+  assert.match(w.edited.at(-1)!.text, /- 12\/30\(수\) 기숙사: 점심/);
+  await w.press('f:dormitory:2026-12-30:only');
+  assert.deepEqual(JSON.parse(w.state.menus!)['2026-12-30'].dormitory, { breakfast: [], lunch: ['잡곡밥', '소고기 미역국'], dinner: [] }, 'the school\'s site is no longer needed that day');
+  w.state.school = undefined;
+  await w.press('f:dormitory:2026-12-30');
+  assert.doesNotMatch(w.edited.at(-1)!.text, /읽지 못했습니다/);
+  await w.press('f:dormitory:2026-12-30:undo:lunch');
+  assert.match(w.edited.at(-1)!.text, /점심\n\(읽지 못함\)[\s\S]*학교 사이트를 지금 읽지 못했습니다/);
+  await w.press('f:dormitory:2026-12-30:clear');
+  assert.equal(w.state.menus, '{}');
+  for (const data of ['f:dormitory:2026-12-20', 'f:snack:2026-12-27', 'f:cafe', 'e:menu.dormitory.western@2026-12-30']) { await w.press(data); assert.match(w.alerts.at(-1)!, /오래된/, data); }
+  await w.say('밥', '#menu.dormitory.lunch@2026-12-20');
+  assert.match(w.sent.at(-1)!.text, /이미 지난 날/);
+  assert.equal(w.state.menus, '{}');
+});
+
+test('several days are typed in one message, and one that cannot be read changes nothing', async () => {
+  const w = world();
+  await w.press('e:menus.snack');
+  await w.say('12/30 양식\n돈까스\n치즈돈까스\n12월 31일 정식:\n없음', w.asked[0]!.text);
+  assert.deepEqual(JSON.parse(w.state.menus!), { '2026-12-30': { snack: { western: ['돈까스', '치즈돈까스'] } }, '2026-12-31': { snack: { 'set-meal': [] } } });
+  const before = w.state.menus;
+  for (const [text, why] of [['돈까스', /첫 줄에/], ['2/10 정식\n밥', /이번 주와 다음 주/], ['1/2 정식\n밥', /학식 식단이 없습니다/], ['', /읽은 식단이 없습니다/]] as const) {
+    await w.say(text, w.asked[0]!.text);
+    assert.match(w.asked.at(-1)!.text, why, text);
+    assert.match(w.asked.at(-1)!.text, /아무것도 저장하지 않았습니다/);
+  }
+  assert.equal(w.state.menus, before);
+  await w.press('e:menus.teacher@2026-12-30');
+  await w.say('점심\n비빔밥', w.asked.at(-1)!.text);
+  assert.deepEqual(JSON.parse(w.state.menus!)['2026-12-30'].teacher, { lunch: ['비빔밥'] });
+});
+
+test('the picture of one dish is decided by its name and taken back alone', async () => {
+  const w = world();
+  await w.press('e:dish.hide');
+  await w.say('적도제\n커피차', w.asked[0]!.text);
+  assert.deepEqual(w.settings().art.dishes, { 적도제: 'hide', 커피차: 'hide' });
+  await w.say('적 도 제', '#dish.food');
+  assert.deepEqual(w.settings().art.dishes, { 커피차: 'hide', '적 도 제': 'food' }, 'the same dish spaced differently is one rule');
+  await w.say('콩불고기 = 제육볶음', '#dish.as');
+  assert.equal(w.settings().art.dishes['콩불고기'], 'as:제육볶음');
+  assert.deepEqual(w.photos.at(-1), { url: 'https://example.com/jeyuk-bokkeum.webp', text: '앞으로 콩불고기에는 이 그림이 나옵니다.', buttons: [] });
+  await w.say('콩불고기 = 없는음식', '#dish.as');
+  assert.match(w.asked.at(-1)!.text, /'없는음식' 그림이 없습니다/);
+  await w.press('m:dishes');
+  const undo = datas(w.edited.at(-1)!).find(data => data.startsWith('g:undo:0:'))!;
+  await w.press(undo);
+  assert.deepEqual(Object.keys(w.settings().art.dishes), ['적 도 제', '콩불고기']);
+  await w.press(undo);
+  assert.match(w.alerts.at(-1)!, /오래된/, 'the numbers have moved since');
+  await w.press('m:changes');
+  assert.match(w.edited.at(-1)!.text, /메뉴별 그림: 2개 정함 \(기본값: 자동\)/);
+});
+
+test('the text below the weekly posts, the title of an image and the models that read menus are changed by an answer', async () => {
+  const w = world();
+  await w.say('방학 잘 보내세요!\n\n다음 학기에 만나요', '#caption.note');
+  await w.say('해양대학교 학식 맛집', '#caption.tags.snack');
+  assert.deepEqual([w.settings().caption.note, w.settings().caption.tags.snack], ['방학 잘 보내세요!\n\n다음 학기에 만나요', '#해양대학교 #학식 #맛집']);
+  await w.say('', '#caption.note');
+  assert.equal(w.settings().caption.note, '방학 잘 보내세요!\n\n다음 학기에 만나요', 'a sticker clears nothing');
+  await w.say('학생식당', '#snack.name');
+  assert.equal(w.settings().restaurants.snack.name, '학생식당');
+  await w.say('아주 긴 식당 이름', '#snack.name');
+  assert.match(w.asked.at(-1)!.text, /6자까지/);
+  await w.say('gemma-4-26b-a4b-it', '#ai.reader');
+  assert.equal(w.settings().art.reader, '@cf/google/gemma-4-26b-a4b-it');
+  await w.say('gpt-9', '#ai.judge');
+  assert.match(w.asked.at(-1)!.text, /Cloudflare에 없는 모델입니다: gpt-9/);
+  await w.press('c:ai:default');
+  assert.equal(w.settings().art.reader, parseSettings(undefined).settings.art.reader);
+});
+
+test('the operator can check everything, run the code check again and have the schedule put back', async () => {
+  const w = world('{"posting":{"storyTime":"21:00"}}');
+  await w.press('m:health');
+  assert.match(w.edited[0]!.text, /✅ 주간 피드 예약: 매일 오후 6시\n⚠️ Story 예약: 밤 10시인데 설정은 밤 9시입니다/);
+  await w.press('v:check'); await w.press('v:ci');
+  assert.deepEqual(w.posted, [['check.yml', {}], ['ci.yml', {}]]);
+  await w.press('m:cron');
+  const go = datas(w.edited.at(-1)!).find(data => data.startsWith('v:cron:'))!;
+  await w.press(go);
+  assert.deepEqual(w.moved, ['restore weekly.yml 18:00 {"restaurant":"all","preview":"false","force":"false"}', 'restore daily.yml 21:00 {"preview":"false"}']);
+  assert.match(w.edited.at(-1)!.text, /✅ Story 예약: 매일 밤 9시/);
+  await w.press('v:cron:1');
+  assert.equal(w.moved.length, 2, 'an old confirmation repairs nothing');
+  const keyless = world(undefined, undefined, false);
+  await keyless.press('m:health');
+  assert.ok(!datas(keyless.edited[0]!).includes('m:cron'));
+});
+
+test('a run that never began is started late once the operator allows it, and only that day\'s', async () => {
+  const night = (settings: object, now = '2026-12-29T13:30:00Z') => { const w = world(JSON.stringify({ restartMissed: true, ...settings }), now); w.state.runs = [w.run('weekly.yml', '2026-12-29T09:00:34Z')]; return w; };
+  const w = night({});
+  await w.watch();
+  assert.deepEqual(w.posted, [['daily.yml', { preview: 'false' }]], 'as the clock would have: the settings still decide what is posted');
+  assert.equal(w.sent.length, 1);
+  assert.match(w.sent[0]!.text, /^⚠️ 예약된 실행이 시작되지 않아 봇이 대신 시작했습니다: 밤 10시 Story/);
+  const paused = night({ posting: { enabled: false } });
+  await paused.watch();
+  assert.deepEqual(paused.posted, []);
+  const yesterday = night({ posting: { storyTime: '23:00' } });
+  await yesterday.watch();
+  assert.deepEqual(yesterday.posted, [], 'tonight\'s own run is still to come');
+  const off = world(undefined, '2026-12-29T13:30:00Z'); off.state.runs = [];
+  await off.watch();
+  assert.deepEqual(off.posted, [], 'nothing starts by itself unless it was allowed');
+});
+
+test('the automatic reload can be told to the bot and stays when the balance is corrected', async () => {
+  const w = world();
+  w.state.credit = JSON.stringify({ won: 6_000, on: '2026-12-29', usd: 1.2458 });
+  await w.say('1,000원 10,000원', '#reload');
+  assert.deepEqual(JSON.parse(w.state.credit!).reload, { below: 1_000, add: 10_000 });
+  await w.say('5000', '#credit');
+  assert.deepEqual(JSON.parse(w.state.credit!), { won: 5_000, on: '2026-12-29', usd: 1.2458, reload: { below: 1_000, add: 10_000 } });
+  await w.say('없음', '#reload');
+  assert.match(w.sent.at(-1)!.text, /자동 충전은 없는 것으로 셉니다/);
+  await w.say('많이', '#reload');
+  assert.match(w.asked.at(-1)!.text, /금액을 읽지 못했습니다/);
 });

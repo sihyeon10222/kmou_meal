@@ -5,7 +5,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
 import sharp from 'sharp';
-import { CloudflareAiError, createFoodAi, cloudflareConfig, FOOD_DESCRIPTION_MODEL, FOOD_SELECTION_MODEL } from '../../../src/clients/cloudflare/food-ai.js';
+import { CloudflareAiError, createFoodAi, cloudflareConfig } from '../../../src/clients/cloudflare/food-ai.js';
+import { DEFAULT_READERS } from '../../../src/domain/reader-model.js';
 import { artMenus, createStoryArt, validateSelection, type StoryArtReport } from '../../../src/renderer/art/decorate.js';
 import { artMode } from '../../../src/domain/art.js';
 import { cutOutBackdrop, libraryPicture as cutLibraryPicture, removeSpill } from '../../../src/renderer/art/image-processing.js';
@@ -28,6 +29,8 @@ import { assetUrl } from '../../../src/config/paths.js';
 import { FOOD_LIBRARY_SIZE, bundledFoodLibrary, createFoodLibrary, extendFoodLibrary, menuKey, type FoodLibraryEntry } from '../../../src/renderer/art/food-library.js';
 import { DISH_RANK, dishRank, guessRank } from '../../../src/renderer/art/dish-rank.js';
 import type { FoodPainter } from '../../../src/renderer/art/decorate.js';
+
+const { reader: FOOD_SELECTION_MODEL, judge: FOOD_DESCRIPTION_MODEL } = DEFAULT_READERS;
 
 // Three full-width bands as a residence Story renders them; the menu text runs down the left.
 const layout: StoryArtLayout = {
@@ -1208,4 +1211,26 @@ test('dishes and 해양이 are switched off separately', async () => {
   const mascot = await createStoryArt({ mode: 'library', library, food: false }).decorate(data, layout, base);
   assert.deepEqual([mascot.report.selected, mascot.report.missing], [[], undefined], 'pictures left out on purpose are not missing');
   assert.ok(mascot.report.mascot && !Object.keys(mascot.report.placement!.plates).length);
+});
+
+test('a dish rule hides a picture, lends another one, names the main dish or vouches that a name is food', async () => {
+  const base = await plainBase(), data = storyDesignData('badaro');
+  for (const section of data.sections) section.items = section.key === 'dinner' ? ['백미밥', '제육볶음', '김치찌개', '궁보계정'] : ['백미밥', '별밤마실'];
+  const library = libraryOf(libraryEntry('jeyuk', '제육볶음'), { ...libraryEntry('jjigae', '김치찌개'), role: 'soup' });
+  const dinner = async (dishes: Record<string, string>) => (await createStoryArt({ mode: 'library', library, dishes }).decorate(data, layout, base)).report;
+  const shown = (report: StoryArtReport) => { const dish = report.selected?.find(({ meal }) => meal === 'dinner'); return dish && [dish.source, ...(dish.sides ?? []).map(({ source }) => source)]; };
+  assert.deepEqual(shown(await dinner({})), ['library:jeyuk', 'library:jjigae']);
+  assert.deepEqual(shown(await dinner({ 제육볶음: 'hide' })), ['library:jjigae']);
+  assert.deepEqual(shown(await dinner({ 김치찌개: 'main' })), ['library:jjigae', 'library:jeyuk']);
+  assert.deepEqual(shown(await dinner({ 제육볶음: 'hide', 김치찌개: 'hide', 궁보계정: 'as:제육볶음' })), ['library:jeyuk']);
+  const hidden = await dinner({ 별밤마실: 'hide', 백미밥: 'hide' });
+  assert.deepEqual(hidden.missing, undefined, 'a meal of which nothing is left asks for no picture');
+  const asked: string[] = [];
+  const cacheDir = await mkdtemp(join(tmpdir(), 'story-art-rules-'));
+  try {
+    const ai = { isFood: async (item: string) => { asked.push(item); return false; }, select: async (menus: Record<string, string[]>) => Object.fromEntries(Object.entries(menus).map(([meal, items]) => [meal, { item: items[0], description: 'Kung Pao chicken', library: 'jeyuk' }])) };
+    const { report } = await createStoryArt({ mode: 'generate', cacheDir, library, ai, dishes: { 궁보계정: 'main' } }).decorate(data, layout, base);
+    assert.ok(!asked.includes('궁보계정') && asked.includes('별밤마실'), 'the operator\'s word is not asked about again');
+    assert.equal(report.selected!.find(({ meal }) => meal === 'dinner')!.item, '궁보계정');
+  } finally { await rm(cacheDir, { recursive: true, force: true }); }
 });

@@ -49,6 +49,7 @@ jobs:
           DATE: ${{ inputs.date }}
           WEEK: ${{ inputs.week }}
           KMOU_SETTINGS: ${{ vars.KMOU_SETTINGS }}
+          KMOU_MENUS: ${{ vars.KMOU_MENUS }}
           # In a preview the settings never draw: only bundled pictures and those kept from earlier runs are shown.
           STORY_ART_MODE: auto
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}

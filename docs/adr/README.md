@@ -17,3 +17,4 @@
 | [0011](0011-vacation-publishing.md) | 방학에도 게시하고, 식단이 없는 식당은 쉼 | 채택 |
 | [0012](0012-one-weekly-post-per-restaurant.md) | 주간 게시물은 식당마다 하나씩 올림 | 채택 |
 | [0013](0013-settings-in-an-actions-variable.md) | 운영 설정은 GitHub Actions 변수 하나에 두고 텔레그램 봇으로 바꿈 | 채택 |
+| [0014](0014-operator-typed-menus.md) | 운영자가 적은 식단을 학교 식단보다 먼저 씀 | 채택 |

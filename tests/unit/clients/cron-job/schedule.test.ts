@@ -43,3 +43,25 @@ test('a refused key says what to check and is never repeated', async () => {
   await assert.rejects(account([], { status: 429 }).cron.daily('daily.yml'), /다 썼습니다/);
   await assert.rejects(new CronJobs('KEY', 'o/r', async () => { throw new Error('KEY'); }).daily('daily.yml'), (error: Error) => /연결하지 못했습니다/.test(error.message) && !error.cause);
 });
+
+test('a broken schedule is put back whole with a working token, a lost one is made anew and a second one is switched off', async () => {
+  const inputs = { preview: 'false' }, sent = (body: unknown) => (body as { job: { extendedData: { headers: Record<string, string>; body: string }; url: string; enabled: boolean; requestMethod: number } }).job;
+  const [story, weekly] = both();
+  const broken = account([{ ...story, enabled: false, schedule: daily(3) }, weekly!, { ...story, jobId: 9 }]);
+  await broken.cron.restore('daily.yml', 'Story', '22:00', 'NEW', inputs);
+  const job = sent(broken.calls[1]!.body);
+  assert.deepEqual([broken.calls[1]!.method, broken.calls[1]!.path, job.enabled, job.requestMethod, job.extendedData.headers.Authorization, JSON.parse(job.extendedData.body)], ['PATCH', 'jobs/1', true, 1, 'Bearer NEW', { ref: 'main', inputs }]);
+  assert.deepEqual(broken.calls[2], { method: 'PATCH', path: 'jobs/9', body: { job: { enabled: false } } });
+  assert.equal(await broken.cron.daily('weekly.yml'), '18:00', 'the other schedule is left alone');
+
+  const jobs = [weekly!] as Record<string, unknown>[], made: string[] = [];
+  const cron = new CronJobs('KEY', 'owner/repo', async (_, init) => {
+    made.push(init!.method!);
+    if (init!.method === 'PUT') jobs.push({ jobId: 7, ...(JSON.parse(String(init!.body)) as { job: object }).job });
+    return Response.json(init!.method === 'GET' ? { jobs } : { jobId: 7 });
+  });
+  await cron.restore('daily.yml', 'Story', '21:30', 'NEW', inputs);
+  assert.deepEqual(made, ['GET', 'PUT', 'GET']);
+  assert.equal(await cron.daily('daily.yml'), '21:30');
+  await assert.rejects(account(both(), { deaf: true }).cron.restore('daily.yml', 'Story', '21:00', 'NEW', inputs), /저장하지 않았습니다/);
+});
